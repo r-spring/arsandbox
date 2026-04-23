@@ -726,6 +726,9 @@ void printUsage(void)
 	std::cout<<"  -sm <snow melt rate>"<<std::endl;
 	std::cout<<"     Sets the rate at which snow melts in cm/s"<<std::endl;
 	std::cout<<"     Default: 0.0625 cm/s"<<std::endl;
+	std::cout<<"  -hemd <hand extractor max depth diff>"<<std::endl;
+	std::cout<<"     Sets the maximum blob depth difference for the hand extractor in depth units"<<std::endl;
+	std::cout<<"     Default: 4 depth units (handMaxDepthDist in the configuration file)"<<std::endl;
 	std::cout<<"  -rer <min rain elevation> <max rain elevation>"<<std::endl;
 	std::cout<<"     Sets the elevation range of the rain cloud level relative to the ground"<<std::endl;
 	std::cout<<"     plane in cm"<<std::endl;
@@ -1107,6 +1110,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			else if(strcasecmp(argv[i]+1,"weng")==0)
 				{
 				engineering=true;
+				}
+			else if(strcasecmp(argv[i]+1,"hemd")==0)
+				{
+				handMaxDepthDist=(unsigned int)atoi(nextArg("-hemd"));
 				}
 			else if(strcasecmp(argv[i]+1,"rer")==0)
 				{
