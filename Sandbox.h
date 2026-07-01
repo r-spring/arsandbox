@@ -235,6 +235,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	bool fistBumpEnabled; // Whether the fistbump energy-wave feature is active
 	GLfloat waveRingWidth; // Cached shockwave ring half-width for the shader/water push
 	GLfloat waveWaterStrength; // Decoupled, sf-scaled water-injection strength for shockwave rings
+	GLfloat shockwaveBasePlaneVec4[4]; // Normalized base plane (nx,ny,nz,-offset) for in-plane ring distance
 	mutable GridRequest gridRequest; // Structure holding pending grid read-back requests
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source

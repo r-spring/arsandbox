@@ -1183,6 +1183,19 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		for(int j=0;j<4;++j)
 			cameraIps.depthProjection.getMatrix()(i,j)*=sf;
 	basePlane=Geometry::Plane<double,3>(basePlane.getNormal(),basePlane.getOffset()*sf);
+
+	/* Precompute the normalized base plane (nx,ny,nz,-offset) in camera space for the fistbump ring's in-plane distance: */
+	{
+	Vector bn=basePlane.getNormal();
+	double bl=Geometry::mag(bn);
+	if(bl<1.0e-9)
+		bl=1.0;
+	shockwaveBasePlaneVec4[0]=GLfloat(bn[0]/bl);
+	shockwaveBasePlaneVec4[1]=GLfloat(bn[1]/bl);
+	shockwaveBasePlaneVec4[2]=GLfloat(bn[2]/bl);
+	shockwaveBasePlaneVec4[3]=GLfloat(-basePlane.getOffset()/bl);
+	}
+
 	for(int i=0;i<4;++i)
 		for(int j=0;j<3;++j)
 			basePlaneCorners[i][j]*=sf;
@@ -1553,15 +1566,15 @@ void Sandbox::frame(void)
 		}
 	
 	/* Gather active shockwaves to push to the surface renderers: */
-	GLfloat swWaves[8][4];
-	GLfloat swColors[8][4];
+	GLfloat swWaves[FistBump::kMaxShockwaves][4];
+	GLfloat swColors[FistBump::kMaxShockwaves][4];
 	int swCount=0;
 	if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
 		{
 		double now=Vrui::getApplicationTime();
 		const WaterTable2::ONTransform& bt=waterTable->getBaseTransform();
 		const std::vector<FistBump::Shockwave>& act=shockwaveManager->active();
-		for(std::vector<FistBump::Shockwave>::const_iterator wIt=act.begin();wIt!=act.end()&&swCount<8;++wIt)
+		for(std::vector<FistBump::Shockwave>::const_iterator wIt=act.begin();wIt!=act.end()&&swCount<FistBump::kMaxShockwaves;++wIt)
 			{
 			Point o3=bt.inverseTransform(Point(wIt->origin.x,wIt->origin.y,0.0));
 			swWaves[swCount][0]=GLfloat(o3[0]);
@@ -1581,6 +1594,7 @@ void Sandbox::frame(void)
 		{
 		rsIt->surfaceRenderer->setAnimationTime(Vrui::getApplicationTime());
 		rsIt->surfaceRenderer->setShockwaves(swCount,swWaves,swColors,waveRingWidth);
+		rsIt->surfaceRenderer->setShockwaveBasePlane(shockwaveBasePlaneVec4);
 		}
 	
 	/* Check if there is a control command on the control pipe: */
