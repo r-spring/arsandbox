@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <cstddef>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -104,6 +105,9 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "WaterRenderer.h"
 #include "PropertyGridCreator.h"
 #include "HandExtractor.h"
+#include "HandTracker.h"
+#include "FistBumpDetector.h"
+#include "Shockwave.h"
 #include "RemoteServer.h"
 #include "GlobalWaterTool.h"
 #include "LocalWaterTool.h"
@@ -338,9 +342,49 @@ void Sandbox::addWater(GLContextData& contextData) const
 			/* Render a rain disk approximating the hand: */
 			renderRainDisk(hIt->center,hIt->radius*Scalar(0.75),rainStrength/waterSpeed);
 			}
-		
+
 		glPopAttrib();
 		}
+	}
+
+void Sandbox::addShockwaveWater(GLContextData& contextData) const
+	{
+	if(shockwaveManager==0||waterTable==0||waterSpeed<=0.0)
+		return;
+	const std::vector<FistBump::Shockwave>& act=shockwaveManager->active();
+	if(act.empty())
+		return;
+	double now=Vrui::getApplicationTime();
+	glPushAttrib(GL_ENABLE_BIT);
+	glDisable(GL_CULL_FACE);
+	const WaterTable2::ONTransform& bt=waterTable->getBaseTransform();
+	Vector x=bt.inverseTransform(Vector(1,0,0));
+	Vector y=bt.inverseTransform(Vector(0,1,0));
+	for(std::vector<FistBump::Shockwave>::const_iterator wIt=act.begin();wIt!=act.end();++wIt)
+		{
+		double amp=wIt->amplitudeAt(now);
+		if(amp<=0.0)
+			continue;
+		double r=wIt->radiusAt(now);
+		double rInner=r-double(waveRingWidth);
+		if(rInner<0.0)
+			rInner=0.0;
+		double rOuter=r+double(waveRingWidth);
+		Point c=bt.inverseTransform(Point(wIt->origin.x,wIt->origin.y,0.0));
+		GLfloat strength=GLfloat(amp*double(waveWaterStrength)/waterSpeed);
+		glBegin(GL_QUAD_STRIP);
+		for(int i=0;i<=32;++i)
+			{
+			Scalar angle=Scalar(2)*Math::Constants<Scalar>::pi*Scalar(i)/Scalar(32);
+			Scalar ca=Math::cos(angle),sa=Math::sin(angle);
+			glVertexAttrib1fARB(1,strength);
+			glVertex(c+x*(ca*rOuter)+y*(sa*rOuter));
+			glVertexAttrib1fARB(1,strength);
+			glVertex(c+x*(ca*rInner)+y*(sa*rInner));
+			}
+		glEnd();
+		}
+	glPopAttrib();
 	}
 
 void Sandbox::pauseUpdatesCallback(GLMotif::ToggleButton::ValueChangedCallbackData* cbData)
@@ -733,6 +777,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
+	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),fistBumpEnabled(false),waveRingWidth(3.0f),waveWaterStrength(0.0f),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -774,6 +819,33 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double snowMelt=cfg.retrieveValue<double>("./snowMelt",0.0625);
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
+	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
+	int fistMaxFingers=cfg.retrieveValue<int>("./fistMaxFingers",1);
+	double fistHandMatchDist=cfg.retrieveValue<double>("./fistHandMatchDist",8.0);
+	double fistMinConfidence=cfg.retrieveValue<double>("./fistMinConfidence",0.5);
+	double fistMinClosingSpeed=cfg.retrieveValue<double>("./fistMinClosingSpeed",25.0);
+	double fistContactDistFactor=cfg.retrieveValue<double>("./fistContactDistFactor",1.1);
+	double fistCooldown=cfg.retrieveValue<double>("./fistCooldown",1.0);
+	double fistCooldownRadius=cfg.retrieveValue<double>("./fistCooldownRadius",10.0);
+	double fistMaxStrengthSpeed=cfg.retrieveValue<double>("./fistMaxStrengthSpeed",120.0);
+	unsigned int handMaxFgDepth=cfg.retrieveValue<unsigned int>("./handMaxFgDepth",0U);
+	unsigned int handMinBlobSize=cfg.retrieveValue<unsigned int>("./handMinBlobSize",700U);
+	unsigned int handMaxBlobSize=cfg.retrieveValue<unsigned int>("./handMaxBlobSize",150000U);
+	unsigned int handMaxDepthDist=cfg.retrieveValue<unsigned int>("./handMaxDepthDist",4U);
+	float handFistRoundness=cfg.retrieveValue<float>("./handFistRoundness",0.65f);
+	unsigned int handFistMinArea=cfg.retrieveValue<unsigned int>("./handFistMinArea",700U);
+	unsigned int handFistMaxArea=cfg.retrieveValue<unsigned int>("./handFistMaxArea",150000U);
+	double waveSpeed=cfg.retrieveValue<double>("./waveSpeed",30.0);
+	double waveMaxRadius=cfg.retrieveValue<double>("./waveMaxRadius",50.0);
+	waveRingWidth=cfg.retrieveValue<GLfloat>("./waveRingWidth",3.0f);
+	double waveLifetime=cfg.retrieveValue<double>("./waveLifetime",2.0);
+	double waveBaseAmplitude=cfg.retrieveValue<double>("./waveBaseAmplitude",1.0);
+	int waveMaxActive=cfg.retrieveValue<int>("./waveMaxActive",8);
+	Misc::FixedArray<GLfloat,3> waveColor;
+	waveColor[0]=0.3f;
+	waveColor[1]=0.6f;
+	waveColor[2]=1.0f;
+	waveColor=cfg.retrieveValue<Misc::FixedArray<GLfloat,3> >("./waveColor",waveColor);
 	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
 	
 	/* Process command line parameters: */
@@ -1189,11 +1261,52 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
-		
+
+		/* Tune segmentation and blob/fist acceptance so sand is separated from hands and fists are recognized: */
+		if(handMaxFgDepth!=0U)
+			handExtractor->setMaxFgDepth((HandExtractor::DepthPixel)handMaxFgDepth);
+		handExtractor->setBlobSizeRange(handMinBlobSize,handMaxBlobSize);
+		handExtractor->setMaxDepthDist(handMaxDepthDist);
+		handExtractor->setFistRoundness(handFistRoundness);
+		handExtractor->setFistAreaRange(handFistMinArea,handFistMaxArea);
+
+		/* Compute the decoupled, sf-scaled water-injection strength for shockwave rings (tracks world units like rainStrength): */
+		waveWaterStrength=cfg.retrieveValue<GLfloat>("./waveWaterStrength",0.1f)*GLfloat(sf);
+
 		/* Register a render function with the water table: */
 		addWaterFunction=Misc::createFunctionCall(this,&Sandbox::addWater);
 		waterTable->addRenderFunction(addWaterFunction);
 		addWaterFunctionRegistered=true;
+
+		/* Create the fistbump energy-wave detection pipeline: */
+		FistBump::HandTracker::Config htCfg;
+		htCfg.maxMatchDist=fistHandMatchDist;
+		htCfg.fistMaxFingers=fistMaxFingers;
+		handTracker=new FistBump::HandTracker(htCfg);
+		FistBump::FistBumpDetector::Config fdCfg;
+		fdCfg.minFistConfidence=fistMinConfidence;
+		fdCfg.minClosingSpeed=fistMinClosingSpeed;
+		fdCfg.contactDistFactor=fistContactDistFactor;
+		fdCfg.cooldown=fistCooldown;
+		fdCfg.cooldownRadius=fistCooldownRadius;
+		fdCfg.maxStrengthSpeed=fistMaxStrengthSpeed;
+		fistBumpDetector=new FistBump::FistBumpDetector(fdCfg);
+		FistBump::ShockwaveManager::Config swCfg;
+		swCfg.speed=waveSpeed;
+		swCfg.maxRadius=waveMaxRadius;
+		swCfg.ringWidth=waveRingWidth;
+		swCfg.baseAmplitude=waveBaseAmplitude;
+		swCfg.lifetime=waveLifetime;
+		swCfg.color[0]=waveColor[0];
+		swCfg.color[1]=waveColor[1];
+		swCfg.color[2]=waveColor[2];
+		swCfg.maxActive=std::size_t(waveMaxActive>0?(waveMaxActive>FistBump::kMaxShockwaves?FistBump::kMaxShockwaves:waveMaxActive):0);
+		shockwaveManager=new FistBump::ShockwaveManager(swCfg);
+		if(fistBumpEnabled)
+			{
+			addShockwaveWaterFunction=Misc::createFunctionCall(this,&Sandbox::addShockwaveWater);
+			waterTable->addRenderFunction(addShockwaveWaterFunction);
+			}
 		}
 	
 	/* Start streaming color and depth frames: */
@@ -1303,6 +1416,10 @@ Sandbox::~Sandbox(void)
 	delete waterTable;
 	delete depthImageRenderer;
 	delete addWaterFunction;
+	delete handTracker;
+	delete fistBumpDetector;
+	delete shockwaveManager;
+	delete addShockwaveWaterFunction;
 	delete[] pixelDepthCorrection;
 	delete remoteServer;
 	
@@ -1386,9 +1503,39 @@ void Sandbox::frame(void)
 	
 	if(handExtractor!=0)
 		{
-		/* Lock the most recent extracted hand list: */
-		handExtractor->lockNewExtractedHands();
-		
+		/* Lock the most recent extracted hand list (advances the triple buffer every frame); remember if this frame brought new hands: */
+		bool fistBumpNewHands=handExtractor->lockNewExtractedHands();
+
+		if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
+			{
+			double now=Vrui::getApplicationTime();
+
+			/* Only run the velocity-sensitive tracker+detector when the hand data is actually new, so speeds aren't measured on the render clock over stale frames: */
+			if(fistBumpNewHands)
+				{
+				const HandExtractor::HandList& hl=handExtractor->getLockedExtractedHands();
+				const WaterTable2::ONTransform& bt=waterTable->getBaseTransform();
+				std::vector<FistBump::HandSample> samples;
+				samples.reserve(hl.size());
+				for(HandExtractor::HandList::const_iterator hIt=hl.begin();hIt!=hl.end();++hIt)
+					{
+					Point ep=bt.transform(hIt->center);
+					FistBump::HandSample s;
+					s.center=FistBump::Vec2(ep[0],ep[1]);
+					s.radius=hIt->radius;
+					s.fingerCount=hIt->fingerCount;
+					samples.push_back(s);
+					}
+				handTracker->update(samples,now);
+				std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),now);
+				for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
+					shockwaveManager->spawn(*bIt,now);
+				}
+
+			/* Advance shockwave animation every frame regardless of hand-data freshness: */
+			shockwaveManager->update(now);
+			}
+
 		#if 0
 		
 		/* Register/unregister the rain rendering function based on whether hands have been detected: */
@@ -1405,9 +1552,36 @@ void Sandbox::frame(void)
 		#endif
 		}
 	
+	/* Gather active shockwaves to push to the surface renderers: */
+	GLfloat swWaves[8][4];
+	GLfloat swColors[8][4];
+	int swCount=0;
+	if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
+		{
+		double now=Vrui::getApplicationTime();
+		const WaterTable2::ONTransform& bt=waterTable->getBaseTransform();
+		const std::vector<FistBump::Shockwave>& act=shockwaveManager->active();
+		for(std::vector<FistBump::Shockwave>::const_iterator wIt=act.begin();wIt!=act.end()&&swCount<8;++wIt)
+			{
+			Point o3=bt.inverseTransform(Point(wIt->origin.x,wIt->origin.y,0.0));
+			swWaves[swCount][0]=GLfloat(o3[0]);
+			swWaves[swCount][1]=GLfloat(o3[1]);
+			swWaves[swCount][2]=GLfloat(o3[2]);
+			swWaves[swCount][3]=GLfloat(wIt->radiusAt(now));
+			swColors[swCount][0]=wIt->color[0];
+			swColors[swCount][1]=wIt->color[1];
+			swColors[swCount][2]=wIt->color[2];
+			swColors[swCount][3]=GLfloat(wIt->amplitudeAt(now));
+			++swCount;
+			}
+		}
+
 	/* Update all surface renderers: */
 	for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+		{
 		rsIt->surfaceRenderer->setAnimationTime(Vrui::getApplicationTime());
+		rsIt->surfaceRenderer->setShockwaves(swCount,swWaves,swColors,waveRingWidth);
+		}
 	
 	/* Check if there is a control command on the control pipe: */
 	if(controlPipeFd>=0)

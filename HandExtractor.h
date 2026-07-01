@@ -51,8 +51,9 @@ class HandExtractor
 		{
 		/* Elements: */
 		public:
-		Point center; // Hand's center in depth image space
-		double radius; // Hand's approximate radius in depth image space
+		Point center; // Hand's center in camera space (cm)
+		double radius; // Hand's approximate radius in camera space (cm)
+		int fingerCount; // Number of finger-tip corners detected for this hand (0 for a closed fist)
 		};
 	
 	typedef std::vector<Hand> HandList; // Type for lists of hand positions
@@ -94,7 +95,9 @@ class HandExtractor
 	int minCenterDist; // Minimum distance from snake's center to line defined by its head and tail to enter corner state
 	int minCornerExitDist; // Minimum distance between snake's head and tail to leave corner state
 	float minHandProbability; // Minimum probability rating at which to accept a blob as a hand
-	
+	float fistRoundness; // Minimum compactness (4*pi*A/P^2, 1.0=disk) to accept a blob as a closed fist
+	unsigned int minFistArea,maxFistArea; // Blob pixel-area range accepted as a fist
+
 	Threads::TripleBuffer<HandList> extractedHands; // Triple buffer of lists of extracted hands
 	HandsExtractedFunction* handsExtractedFunction; // Function called when a new list of extracted hands is ready
 	
@@ -127,9 +130,11 @@ class HandExtractor
 		}
 	unsigned int getMaxBlobSize(void) const // Returns the maximum number of pixels to consider a blob a hand candidate
 		{
-		return minBlobSize;
+		return maxBlobSize;
 		}
 	void setBlobSizeRange(unsigned int newMinBlobSize,unsigned int newMaxBlobSize); // Sets the range of numbers of pixels to consider a blob a hand candidate
+	void setFistRoundness(float newFistRoundness); // Sets the minimum roundness for a blob to be accepted as a fist
+	void setFistAreaRange(unsigned int newMinFistArea,unsigned int newMaxFistArea); // Sets the pixel-area range accepted as a fist
 	unsigned int getSnakeLength(void) const // Returns the length of the corner detection "snake"
 		{
 		return snakeLength;

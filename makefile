@@ -184,6 +184,9 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    PropertyGridCreator.cpp \
                    WaterRenderer.cpp \
                    HandExtractor.cpp \
+                   HandTracker.cpp \
+                   FistBumpDetector.cpp \
+                   Shockwave.cpp \
                    HuffmanBuilder.cpp \
                    IntraFrameCompressor.cpp \
                    InterFrameCompressor.cpp \

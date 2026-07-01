@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Misc/Utility.h>
 #include <Misc/FunctionCalls.h>
 #include <Math/Math.h>
+#include <Math/Constants.h>
 #include <Math/Interval.h>
 #include <Geometry/Vector.h>
 
@@ -277,6 +278,7 @@ HandExtractor::HandExtractor(const Size& sDepthFrameSize,const HandExtractor::Pi
 	 snakeLength(50),snake(0),
 	 maxCornerEnterDist(28),minCenterDist(10),minCornerExitDist(32),
 	 minHandProbability(0.15f),
+	 fistRoundness(0.65f),minFistArea(700),maxFistArea(150000),
 	 handsExtractedFunction(0)
 	{
 	/* Allocate the blob ID image: */
@@ -334,6 +336,17 @@ void HandExtractor::setBlobSizeRange(unsigned int newMinBlobSize,unsigned int ne
 	{
 	minBlobSize=newMinBlobSize;
 	maxBlobSize=newMaxBlobSize;
+	}
+
+void HandExtractor::setFistRoundness(float newFistRoundness)
+	{
+	fistRoundness=newFistRoundness;
+	}
+
+void HandExtractor::setFistAreaRange(unsigned int newMinFistArea,unsigned int newMaxFistArea)
+	{
+	minFistArea=newMinFistArea;
+	maxFistArea=newMaxFistArea;
 	}
 
 void HandExtractor::setSnakeLength(unsigned int newSnakeLength)
@@ -449,6 +462,7 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 	
 	/* Assign consecutive blob IDs to all root spans: */
 	unsigned int nextBlobId=0;
+	std::vector<unsigned int> blobArea; // Per-blob pixel area, indexed by blob ID
 	for(unsigned int i=0;i<numSpans;++i)
 		{
 		/* Check if the span is a root span: */
@@ -457,6 +471,7 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 			if(spans[i].numPixels>=minBlobSize&&spans[i].numPixels<=maxBlobSize)
 				{
 				spans[i].blobId=nextBlobId;
+				blobArea.push_back(spans[i].numPixels);
 				++nextBlobId;
 				}
 			}
@@ -608,6 +623,9 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 		unsigned int pixelIndex=0;
 		int firstCornerDist2=0;
 		unsigned int firstCornerStart=0;
+		long sumX=0; // Accumulator for boundary-centroid x
+		long sumY=0; // Accumulator for boundary-centroid y
+		double perimEuclid=0.0; // Euclidean boundary perimeter (diagonal steps weighted sqrt(2))
 		do
 			{
 			/* Check if the current snake sits on a corner: */
@@ -670,7 +688,11 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 				corner.y=snakeMid->y;
 				cornerDist2=centerElevation2;
 				}
-			
+
+			/* Accumulate the boundary centroid over the snake's center point: */
+			sumX+=snakeMid->x;
+			sumY+=snakeMid->y;
+
 			if(imgPtr!=0)
 				{
 				/* Draw the snake's center point: */
@@ -697,7 +719,10 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 			snakeTail->x=snakeHead->x+walkDx[walkDir];
 			snakeTail->y=snakeHead->y+walkDy[walkDir];
 			snakeTail->biPtr=snakeHead->biPtr+walkOffsets[walkDir];
-			
+
+			/* Accumulate the Euclidean perimeter (diagonal steps are sqrt(2) long): */
+			perimEuclid+=(walkDir&0x1U)?1.4142135623730951:1.0;
+
 			/* Move the snake head forward: */
 			snakeHead=snakeTail;
 			if(++snakeMid==snakeEnd)
@@ -869,12 +894,64 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 			Hand newHand;
 			newHand.center=depthProjection.transform(Point(center[0],center[1],depth));
 			newHand.radius=Geometry::dist(newHand.center,depthProjection.transform(Point(center[0]+radius,center[1],depth)));
+
+			/* Count the number of finger-tip corners (cornerType==1) found on this blob: */
+			int fingerCount=0;
+			for(std::vector<Corner>::const_iterator cIt=corners.begin();cIt!=corners.end();++cIt)
+				if(cIt->cornerType==1)
+					++fingerCount;
+			newHand.fingerCount=fingerCount;
+
 			hands.push_back(newHand);
 			
 			// DEBUGGING
 			// std::cout<<"Hand in camera space: "<<newHand.center[0]<<", "<<newHand.center[1]<<", "<<newHand.center[2]<<", "<<newHand.radius<<std::endl;
 			}
-		
+
+		/* Fist path: if the blob was not accepted as a splayed hand, accept it as a closed fist if it is round/compact enough. */
+		if(maxProb<=minHandProbability&&blobId<blobArea.size())
+			{
+			unsigned int area=blobArea[blobId];
+			unsigned int perimCount=pixelIndex; // Boundary pixel count (for the centroid divide)
+			float roundness=0.0f;
+			if(perimEuclid>0.0)
+				roundness=float(4.0*Math::Constants<double>::pi*double(area)/(perimEuclid*perimEuclid));
+			if(perimCount>0&&roundness>=fistRoundness&&area>=minFistArea&&area<=maxFistArea)
+				{
+				/* Boundary centroid in depth-image space (pixel centers): */
+				float cx=float(double(sumX)/double(perimCount))+0.5f;
+				float cy=float(double(sumY)/double(perimCount))+0.5f;
+
+				/* Clamp to the frame and sample a representative depth at the centroid: */
+				int icx=int(cx);
+				int icy=int(cy);
+				if(icx<0)
+					icx=0;
+				if(icx>=int(depthFrameSize[0]))
+					icx=int(depthFrameSize[0])-1;
+				if(icy<0)
+					icy=0;
+				if(icy>=int(depthFrameSize[1]))
+					icy=int(depthFrameSize[1])-1;
+				ptrdiff_t cOff=ptrdiff_t(icy)*ptrdiff_t(depthFrameSize[0])+ptrdiff_t(icx);
+				float fistDepth;
+				if(pixelDepthCorrection!=0)
+					fistDepth=pixelDepthCorrection[cOff].correct(float(depthFrame[cOff]));
+				else
+					fistDepth=float(depthFrame[cOff]);
+
+				/* Equivalent-circle radius in depth-image pixels: */
+				float fistRadius=Math::sqrt(float(area)/float(Math::Constants<double>::pi));
+
+				/* Store the fist in camera space, exactly like the splayed-hand path: */
+				Hand fistHand;
+				fistHand.center=depthProjection.transform(Point(cx,cy,fistDepth));
+				fistHand.radius=Geometry::dist(fistHand.center,depthProjection.transform(Point(cx+fistRadius,cy,fistDepth)));
+				fistHand.fingerCount=0;
+				hands.push_back(fistHand);
+				}
+			}
+
 		/* Clean up: */
 		corners.clear();
 		}

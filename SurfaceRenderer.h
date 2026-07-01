@@ -101,7 +101,11 @@ class SurfaceRenderer:public GLObject
 	
 	unsigned int surfaceSettingsVersion; // Version number of surface settings to invalidate surface rendering shader on changes
 	double animationTime; // Time value for water animation
-	
+	int numShockwaves; // Number of active fistbump energy-wave shockwaves (0..8)
+	GLfloat shockwaves[8][4]; // xyz=origin (camera space), w=radius
+	GLfloat shockwaveColors[8][4]; // rgb=glow color, a=amplitude
+	GLfloat shockwaveRingWidth; // Wavefront half-thickness (camera units)
+
 	/* Private methods: */
 	void shaderSourceFileChanged(const IO::FileMonitor::Event& event); // Callback called when one of the external shader source files is changed
 	void updateSinglePassSurfaceShader(const GLLightTracker& lt,DataItem* dataItem) const; // Updates the given single-pass surface rendering shader based on current renderer settings
@@ -129,6 +133,7 @@ class SurfaceRenderer:public GLObject
 	void setAdvectWaterTexture(bool newAdvectWaterTexture); // Sets the water texture coordinate advection flag
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setAnimationTime(double newAnimationTime); // Sets the time for water animation in seconds
+	void setShockwaves(int count,const GLfloat (*waves)[4],const GLfloat (*colors)[4],GLfloat ringWidth); // Sets active fistbump energy-wave shockwaves (camera-space origins)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings
 	#if 0
 	void renderGlobalAmbientHeightMap(GLuint heightColorMapTexture,GLContextData& contextData) const; // Renders the global ambient component of the surface as an illuminated height map in the current OpenGL context using the given pixel-corner elevation texture and 1D height color map

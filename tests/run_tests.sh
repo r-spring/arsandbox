@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+###############################################################################
+# Builds and runs the pure-logic unit tests for the fistbump energy-wave
+# feature. These have no Vrui/OpenGL dependency and run on a vanilla compiler.
+#
+# Usage: SARndbox-fork/tests/run_tests.sh
+###############################################################################
+set -euo pipefail
+
+# Move to the SARndbox-fork directory (parent of this script).
+cd "$(dirname "$0")/.."
+
+CXX="${CXX:-g++}"
+FLAGS="-std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I."
+
+# All pure-logic translation units. None define main(); the *_test.cpp files do.
+SRCS="HandTracker.cpp FistBumpDetector.cpp Shockwave.cpp"
+
+mkdir -p tests/build
+
+# Each test links against all three components (cheap, avoids per-test wiring).
+TESTS="HandTracker FistBumpDetector Shockwave"
+
+fail=0
+for t in $TESTS; do
+	echo "=== Building ${t}_test ==="
+	if ! $CXX $FLAGS $SRCS "tests/${t}_test.cpp" -o "tests/build/${t}_test"; then
+		echo "BUILD FAILED: ${t}_test"
+		fail=1
+		continue
+	fi
+	echo "=== Running ${t}_test ==="
+	if ! "./tests/build/${t}_test"; then
+		echo "TEST FAILED: ${t}_test"
+		fail=1
+	fi
+done
+
+if [ "$fail" -ne 0 ]; then
+	echo "SOME TESTS FAILED"
+	exit 1
+fi
+echo "ALL TESTS PASSED"

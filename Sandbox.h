@@ -73,6 +73,11 @@ class WaterTable2;
 class PropertyGridCreator;
 class HandExtractor;
 typedef Misc::FunctionCall<GLContextData&> AddWaterFunction;
+namespace FistBump {
+class HandTracker;
+class FistBumpDetector;
+class ShockwaveManager;
+}
 class RemoteServer;
 class WaterRenderer;
 
@@ -223,6 +228,13 @@ class Sandbox:public Vrui::Application,public GLObject
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table
 	bool addWaterFunctionRegistered; // Flag if the water adding function is currently registered with the water table
+	FistBump::HandTracker* handTracker; // Assigns identities+velocities to extracted hands
+	FistBump::FistBumpDetector* fistBumpDetector; // Recognizes fistbumps from tracked hands
+	FistBump::ShockwaveManager* shockwaveManager; // Pool of active energy-wave shockwaves
+	const AddWaterFunction* addShockwaveWaterFunction; // Water-pulse render function for shockwaves
+	bool fistBumpEnabled; // Whether the fistbump energy-wave feature is active
+	GLfloat waveRingWidth; // Cached shockwave ring half-width for the shader/water push
+	GLfloat waveWaterStrength; // Decoupled, sf-scaled water-injection strength for shockwave rings
 	mutable GridRequest gridRequest; // Structure holding pending grid read-back requests
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
@@ -248,6 +260,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	void toggleDEM(DEM* dem); // Sets or toggles the currently active DEM
 	void renderRainDisk(const Point& center,Scalar radius,GLfloat strength) const; // Renders a disk of rain, during rain processing
 	void addWater(GLContextData& contextData) const; // Function to render geometry that adds water to the water table
+	void addShockwaveWater(GLContextData& contextData) const; // Renders expanding water rings for active fistbump shockwaves
 	void pauseUpdatesCallback(GLMotif::ToggleButton::ValueChangedCallbackData* cbData);
 	void loadGridPropertyFileCallback(GLMotif::FileSelectionDialog::OKCallbackData* cbData);
 	void saveGridPropertyFileCallback(GLMotif::FileSelectionDialog::OKCallbackData* cbData);

@@ -97,7 +97,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			uniform mat4 projectionModelviewDepthProjection; // Transformation from depth image space to clip space\n";
 		
 		std::string vertexVaryings;
-		
+		vertexVaryings+="\tvarying vec3 shockwaveCc; // Camera-space position for energy-wave effect\n";
+
 		/* Assemble the vertex shader's main function: */
 		std::string vertexMain="\
 			void main()\n\
@@ -110,7 +111,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				vec4 vertexCc=depthProjection*vertexDic;\n\
 				vertexCc/=vertexCc.w;\n\
 				\n";
-		
+		vertexMain+="\t\t\t\tshockwaveCc=vertexCc.xyz;\n\t\t\t\t\n";
+
 		if(dem!=0)
 			{
 			/* Add declarations for DEM matching: */
@@ -273,8 +275,12 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Assemble the fragment shader's uniform and varying variables: */
 		std::string fragmentUniforms;
+		fragmentUniforms+="\tuniform int shockwaveCount;\n\tuniform vec4 shockwaves[8];\n\tuniform vec4 shockwaveColor[8];\n\tuniform float shockwaveRingWidth;\n";
 		std::string fragmentVaryings;
-		
+		fragmentVaryings+="\tvarying vec3 shockwaveCc;\n";
+		fragmentVaryings+="float shockwaveWarp(vec3 pos)\n\t{\n\tfloat d=0.0;\n\tfor(int i=0;i<8;++i)\n\t\t{\n\t\tif(i>=shockwaveCount)\n\t\t\tbreak;\n\t\tfloat dd=length(pos-shockwaves[i].xyz)-shockwaves[i].w;\n\t\tif(abs(dd)<shockwaveRingWidth)\n\t\t\td+=sign(dd)*cos(dd/shockwaveRingWidth*1.5707963)*shockwaveColor[i].a*0.08;\n\t\t}\n\treturn d;\n\t}\n";
+		fragmentVaryings+="vec3 shockwaveGlow(vec3 pos)\n\t{\n\tvec3 c=vec3(0.0);\n\tfor(int i=0;i<8;++i)\n\t\t{\n\t\tif(i>=shockwaveCount)\n\t\t\tbreak;\n\t\tfloat dd=length(pos-shockwaves[i].xyz)-shockwaves[i].w;\n\t\tif(abs(dd)<shockwaveRingWidth)\n\t\t\t{\n\t\t\tfloat f=cos(dd/shockwaveRingWidth*1.5707963);\n\t\t\tc+=shockwaveColor[i].rgb*(f*f*shockwaveColor[i].a);\n\t\t\t}\n\t\t}\n\treturn min(c,vec3(1.0));\n\t}\n";
+
 		/* Assemble the fragment shader's main function: */
 		std::string fragmentMain="\
 			void main()\n\
@@ -309,7 +315,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				/* Add height mapping code to the fragment shader's main function: */
 				fragmentMain+="\
 					/* Get the fragment's color from the height color map: */\n\
-					vec4 baseColor=texture1D(heightColorMapSampler,heightColorMapTexCoord);\n\
+					float hcmTC=heightColorMapTexCoord+shockwaveWarp(shockwaveCc);\n\
+					vec4 baseColor=texture1D(heightColorMapSampler,hcmTC);\n\
 					\n";
 				}
 			else
@@ -401,6 +408,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			}
 		
 		/* Finish the fragment shader's main function: */
+		fragmentMain+="\t\t\t\tbaseColor.rgb+=shockwaveGlow(shockwaveCc);\n";
 		fragmentMain+="\
 			/* Assign the final color to the fragment: */\n\
 			gl_FragColor=baseColor;\n\
@@ -417,7 +425,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
-		shader.setNumUniforms(16);
+		shader.setNumUniforms(24);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -465,6 +473,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			shader.setUniformLocation("waterOpacity");
 			shader.setUniformLocation("waterAnimationTime");
 			}
+		shader.setUniformLocation("shockwaveCount");
+		shader.setUniformLocation("shockwaves");
+		shader.setUniformLocation("shockwaveColor");
+		shader.setUniformLocation("shockwaveRingWidth");
 		shader.setUniformLocation("projectionModelviewDepthProjection");
 		}
 	catch(...)
@@ -567,8 +579,15 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 illuminate(false),
 	 waterTable(0),advectWaterTexture(false),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
-	 animationTime(0.0)
+	 animationTime(0.0),
+	 numShockwaves(0),shockwaveRingWidth(3.0f)
 	{
+	for(int i=0;i<8;++i)
+		for(int j=0;j<4;++j)
+			{
+			shockwaves[i][j]=0.0f;
+			shockwaveColors[i][j]=0.0f;
+			}
 	/* Check if the depth projection matrix retains right-handedness: */
 	const PTransform& depthProjection=depthImageRenderer->getDepthProjection();
 	Point p1=depthProjection.transform(Point(0,0,0));
@@ -751,6 +770,22 @@ void SurfaceRenderer::setAnimationTime(double newAnimationTime)
 	fileMonitor.processEvents();
 	}
 
+void SurfaceRenderer::setShockwaves(int count,const GLfloat (*waves)[4],const GLfloat (*colors)[4],GLfloat ringWidth)
+	{
+	if(count<0)
+		count=0;
+	if(count>8)
+		count=8;
+	numShockwaves=count;
+	shockwaveRingWidth=ringWidth>1.0e-3f?ringWidth:1.0e-3f;
+	for(int i=0;i<count;++i)
+		for(int j=0;j<4;++j)
+			{
+			shockwaves[i][j]=waves[i][j];
+			shockwaveColors[i][j]=colors[i][j];
+			}
+	}
+
 void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const
 	{
 	/* Get the data item: */
@@ -895,6 +930,12 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		dataItem->heightMapShader.uploadUniform(GLfloat(animationTime));
 		}
 	
+	/* Upload the fistbump energy-wave shockwaves: */
+	dataItem->heightMapShader.uploadUniform(GLint(numShockwaves));
+	dataItem->heightMapShader.uploadUniform4v(8,&shockwaves[0][0]);
+	dataItem->heightMapShader.uploadUniform4v(8,&shockwaveColors[0][0]);
+	dataItem->heightMapShader.uploadUniform(GLfloat(shockwaveRingWidth));
+
 	/* Upload the combined projection, modelview, and depth unprojection matrix: */
 	PTransform projectionModelviewDepthProjection=projectionModelview;
 	projectionModelviewDepthProjection*=depthImageRenderer->getDepthProjection();

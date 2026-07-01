@@ -61,9 +61,9 @@ void main()
 		}
 	
 	/* Melt snow into water: */
-	snowMelt=min(snowMelt,s);
-	dSnow=dSnow-snowMelt;
-	dWater=dWater+snowMelt/4.0; // Snow is four times fluffier than water
+	float snowMeltAmount=min(snowMelt,s); // Local: uniform snowMelt is read-only (strict GLSL/Mesa)
+	dSnow=dSnow-snowMeltAmount;
+	dWater=dWater+snowMeltAmount/4.0; // Snow is four times fluffier than water
 	
 	/* Update the snow height: */
 	s=max(s+dSnow,0.0);
