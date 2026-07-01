@@ -1,0 +1,34 @@
+#!/bin/bash
+###############################################################################
+# Run SARndbox off a fully SYNTHETIC Kinect stream — no physical Kinect, no
+# calibration. Renders a central hill that declines to 0 elevation at the box
+# edges, as a real 30fps stream. The control pipe is enabled so you can drive
+# worlds / color animations / fistbump via bin/*.sh scripts and pipe commands.
+#
+# Usage:
+#   tools/run-synth.sh [seconds] [-- extra SARndbox args]
+#   tools/run-synth.sh regen [seconds]     # force-regenerate the stream
+#
+# Examples:
+#   tools/run-synth.sh                 # 60s stream (generated if missing), run
+#   tools/run-synth.sh regen 120       # regenerate a 120s stream, then run
+###############################################################################
+set -e
+DIR="$(cd "$(dirname "$0")/.." && pwd)"   # arsandbox-5.1 root
+cd "$DIR"
+export LD_LIBRARY_PATH=/usr/local/lib:${LD_LIBRARY_PATH:-}
+
+REGEN=0
+if [ "${1:-}" = "regen" ]; then REGEN=1; shift; fi
+SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
+
+if [ ! -f tools/synth.depth ] || [ ! -f tools/synth.color ] || [ "$REGEN" = "1" ]; then
+	echo "Generating ${SECS}s synthetic stream (tools/synth.color/.depth)..."
+	tools/synth-kinect "$SECS" tools/synth
+fi
+
+cp tools/synth-boxlayout.txt etc/BoxLayout.txt
+
+echo "Launching SARndbox on the synthetic stream (windowed; press Esc to quit, F11 fullscreen)."
+echo "Control pipe: bin/pipe.fifo — try:  bin/next-world.sh   or   printf 'colorCycle 1 15\\n' > bin/pipe.fifo"
+exec ./bin/SARndbox -f tools/synth -uhm -cp bin/pipe.fifo "$@"
