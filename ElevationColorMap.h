@@ -39,11 +39,18 @@ class ElevationColorMap:public GLColorMap,public GLTextureObject
 	/* Elements: */
 	private:
 	GLfloat texturePlaneEq[4]; // Texture mapping plane equation in GLSL-compatible format
-	
+
+	/* Color cycling state: */
+	bool colorCyclingEnabled; // Flag to enable/disable color cycling
+	float colorCycleSpeed; // Speed of color cycling in cycles per second
+	float colorCyclePhase; // Current phase of color cycling (0.0 to 1.0)
+	GLfloat* originalColors; // Backup of original colors for restoration
+
 	/* Constructors and destructors: */
 	public:
 	ElevationColorMap(const char* heightMapName); // Creates an elevation color map by loading the given height map file
-	
+	~ElevationColorMap(); // Destructor
+
 	/* Methods from GLObject: */
 	virtual void initContext(GLContextData& contextData) const;
 	
@@ -53,6 +60,11 @@ class ElevationColorMap:public GLColorMap,public GLTextureObject
 	void calcTexturePlane(const DepthImageRenderer* depthImageRenderer); // Calculates the texture mapping plane for the given depth image renderer
 	void uploadTexturePlane(Shader& shader) const; // Uploads the texture mapping plane equation into a GLSL 4-vector at the next uniform location in the given shader
 	GLint bindTexture(GLContextData& contextData,TextureTracker& textureTracker) const; // Binds the elevation color map texture object to the next available texture unit and returns the unit's index
+
+	/* Color cycling methods: */
+	void setColorCycling(bool enabled, float speed=1.0f); // Enable/disable color cycling with optional speed
+	void updateColorCycle(float animationTime); // Update color cycling based on animation time
+	bool isColorCycling() const { return colorCyclingEnabled; } // Check if color cycling is enabled
 	};
 
 #endif

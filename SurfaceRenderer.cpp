@@ -425,7 +425,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
-		shader.setNumUniforms(25);
+		shader.setNumUniforms(27);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -472,6 +472,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			shader.setUniformLocation("waterCellSize");
 			shader.setUniformLocation("waterOpacity");
 			shader.setUniformLocation("waterAnimationTime");
+			shader.setUniformLocation("waterColor");
+			shader.setUniformLocation("waterReflectionColor");
 			}
 		shader.setUniformLocation("shockwaveCount");
 		shader.setUniformLocation("shockwaves");
@@ -591,6 +593,17 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 			}
 	for(int i=0;i<4;++i)
 		shockwaveBasePlane[i]=0.0f;
+
+	/* Initialize default water color to blue: */
+	waterColor[0]=0.0f;
+	waterColor[1]=0.0f;
+	waterColor[2]=1.0f;
+
+	/* Initialize default water reflection color to white: */
+	waterReflectionColor[0]=1.0f;
+	waterReflectionColor[1]=1.0f;
+	waterReflectionColor[2]=1.0f;
+
 	/* Check if the depth projection matrix retains right-handedness: */
 	const PTransform& depthProjection=depthImageRenderer->getDepthProjection();
 	Point p1=depthProjection.transform(Point(0,0,0));
@@ -764,11 +777,29 @@ void SurfaceRenderer::setWaterOpacity(GLfloat newWaterOpacity)
 	waterOpacity=newWaterOpacity;
 	}
 
+void SurfaceRenderer::setWaterColor(const GLfloat newWaterColor[3])
+	{
+	/* Set the new water color: */
+	for(int i=0;i<3;++i)
+		waterColor[i]=newWaterColor[i];
+	}
+
+void SurfaceRenderer::setWaterReflectionColor(const GLfloat newWaterReflectionColor[3])
+	{
+	/* Set the new water reflection color: */
+	for(int i=0;i<3;++i)
+		waterReflectionColor[i]=newWaterReflectionColor[i];
+	}
+
 void SurfaceRenderer::setAnimationTime(double newAnimationTime)
 	{
 	/* Set the new animation time: */
 	animationTime=newAnimationTime;
-	
+
+	/* Update color cycling if enabled: */
+	if(elevationColorMap!=0&&elevationColorMap->isColorCycling())
+		elevationColorMap->updateColorCycle(float(animationTime));
+
 	/* Poll the file monitor: */
 	fileMonitor.processEvents();
 	}
@@ -937,8 +968,14 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		
 		/* Upload the water animation time: */
 		dataItem->heightMapShader.uploadUniform(GLfloat(animationTime));
+
+		/* Upload the water color: */
+		dataItem->heightMapShader.uploadUniform3v(1,waterColor);
+
+		/* Upload the water reflection color: */
+		dataItem->heightMapShader.uploadUniform3v(1,waterReflectionColor);
 		}
-	
+
 	/* Upload the fistbump energy-wave shockwaves: */
 	dataItem->heightMapShader.uploadUniform(GLint(numShockwaves));
 	dataItem->heightMapShader.uploadUniform4v(8,&shockwaves[0][0]);

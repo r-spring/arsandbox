@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Misc/FileNameExtensions.h>
 #include <IO/ValueSource.h>
 #include <IO/OpenFile.h>
+#include <Math/Math.h>
 #include <GL/gl.h>
 #include <GL/GLContextData.h>
 
@@ -41,9 +42,16 @@ Methods of class ElevationColorMap:
 **********************************/
 
 ElevationColorMap::ElevationColorMap(const char* heightMapName)
+	:colorCyclingEnabled(false),colorCycleSpeed(1.0f),colorCyclePhase(0.0f),originalColors(0)
 	{
 	/* Load the given height map: */
 	load(heightMapName);
+	}
+
+ElevationColorMap::~ElevationColorMap(void)
+	{
+	/* Clean up allocated memory: */
+	delete[] originalColors;
 	}
 
 void ElevationColorMap::initContext(GLContextData& contextData) const
@@ -58,6 +66,17 @@ void ElevationColorMap::initContext(GLContextData& contextData) const
 
 void ElevationColorMap::load(const char* heightMapName)
 	{
+	/* Save the current color cycling state: */
+	bool wasCycling = colorCyclingEnabled;
+	float savedSpeed = colorCycleSpeed;
+
+	/* Clean up any existing original colors backup: */
+	delete[] originalColors;
+	originalColors=0;
+
+	/* Temporarily disable color cycling during load: */
+	colorCyclingEnabled = false;
+
 	/* Open the height map file: */
 	std::string fullHeightMapName;
 	if(heightMapName[0]=='/')
@@ -128,9 +147,15 @@ void ElevationColorMap::load(const char* heightMapName)
 	
 	/* Create the color map: */
 	setColors(heightMapKeys.size(),&heightMapColors[0],&heightMapKeys[0],256);
-	
+
 	/* Invalidate the color map texture object: */
 	++textureVersion;
+
+	/* Restore color cycling if it was enabled: */
+	if(wasCycling)
+		{
+		setColorCycling(true, savedSpeed);
+		}
 	}
 
 void ElevationColorMap::calcTexturePlane(const Plane& basePlane)
@@ -176,6 +201,75 @@ GLint ElevationColorMap::bindTexture(GLContextData& contextData,TextureTracker& 
 		
 		dataItem->textureObjectVersion=textureVersion;
 		}
-	
+
 	return unit;
+	}
+
+void ElevationColorMap::setColorCycling(bool enabled, float speed)
+	{
+	if(enabled&&!colorCyclingEnabled)
+		{
+		/* Starting color cycling - backup the original colors: */
+		int numEntries=getNumEntries();
+		if(originalColors==0)
+			{
+			originalColors=new GLfloat[numEntries*4];
+			const Color* colors=getColors();
+			const GLfloat* colorData=reinterpret_cast<const GLfloat*>(colors);
+			for(int i=0;i<numEntries*4;++i)
+				originalColors[i]=colorData[i];
+			}
+		}
+	else if(!enabled&&colorCyclingEnabled)
+		{
+		/* Stopping color cycling - restore the original colors: */
+		if(originalColors!=0)
+			{
+			int numEntries=getNumEntries();
+			Color* colors=const_cast<Color*>(getColors());
+			GLfloat* colorData=reinterpret_cast<GLfloat*>(colors);
+			for(int i=0;i<numEntries*4;++i)
+				colorData[i]=originalColors[i];
+
+			/* Invalidate the texture to force re-upload: */
+			++textureVersion;
+			}
+		}
+
+	colorCyclingEnabled=enabled;
+	colorCycleSpeed=speed;
+
+	/* Reset phase when enabling: */
+	if(enabled)
+		colorCyclePhase=0.0f;
+	}
+
+void ElevationColorMap::updateColorCycle(float animationTime)
+	{
+	if(!colorCyclingEnabled||originalColors==0)
+		return;
+
+	/* Update the phase based on animation time and speed: */
+	colorCyclePhase=animationTime*colorCycleSpeed;
+	colorCyclePhase=colorCyclePhase-Math::floor(colorCyclePhase); // Keep in range [0,1)
+
+	/* Calculate the shift amount in color entries: */
+	int numEntries=getNumEntries();
+	int shiftAmount=int(colorCyclePhase*float(numEntries));
+
+	/* Update the color map with cycled colors: */
+	Color* colors=const_cast<Color*>(getColors());
+	GLfloat* colorData=reinterpret_cast<GLfloat*>(colors);
+	for(int i=0;i<numEntries;++i)
+		{
+		/* Calculate source index with circular wrapping: */
+		int srcIndex=(i+shiftAmount)%numEntries;
+
+		/* Copy RGBA values: */
+		for(int j=0;j<4;++j)
+			colorData[i*4+j]=originalColors[srcIndex*4+j];
+		}
+
+	/* Invalidate the texture to force re-upload: */
+	++textureVersion;
 	}

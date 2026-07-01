@@ -387,6 +387,34 @@ void Sandbox::addShockwaveWater(GLContextData& contextData) const
 	glPopAttrib();
 	}
 
+void Sandbox::addGlobalWater(GLContextData& contextData) const
+	{
+	/* Bail out if there is nothing to add or remove, or if the simulation is not running: */
+	if(waterTable==0||waterSpeed<=0.0||globalWaterRate==0.0f)
+		return;
+
+	/* Render a single quad covering the entire water table domain into the water grid: */
+	glPushAttrib(GL_ENABLE_BIT);
+	glDisable(GL_CULL_FACE);
+
+	/* The domain is expressed in upright elevation-map space; map its corners back into camera space: */
+	const WaterTable2::ONTransform& bt=waterTable->getBaseTransform();
+	const WaterTable2::Box& dom=waterTable->getDomain();
+
+	/* Inject water uniformly at the per-step rate (same scaling by waterSpeed as rain/shockwave injection): */
+	GLfloat strength=globalWaterRate/GLfloat(waterSpeed);
+	glVertexAttrib1fARB(1,strength);
+
+	glBegin(GL_QUADS);
+	glVertex(bt.inverseTransform(Point(dom.min[0],dom.min[1],0.0)));
+	glVertex(bt.inverseTransform(Point(dom.max[0],dom.min[1],0.0)));
+	glVertex(bt.inverseTransform(Point(dom.max[0],dom.max[1],0.0)));
+	glVertex(bt.inverseTransform(Point(dom.min[0],dom.max[1],0.0)));
+	glEnd();
+
+	glPopAttrib();
+	}
+
 void Sandbox::pauseUpdatesCallback(GLMotif::ToggleButton::ValueChangedCallbackData* cbData)
 	{
 	pauseUpdates=cbData->set;
@@ -777,7 +805,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
-	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),fistBumpEnabled(false),waveRingWidth(3.0f),waveWaterStrength(0.0f),
+	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -846,7 +874,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	waveColor[1]=0.6f;
 	waveColor[2]=1.0f;
 	waveColor=cfg.retrieveValue<Misc::FixedArray<GLfloat,3> >("./waveColor",waveColor);
-	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
+	std::string controlPipeName=cfg.retrieveString("./controlPipeName","pipe.fifo");
 	
 	/* Process command line parameters: */
 	bool printHelp=false;
@@ -1320,6 +1348,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			addShockwaveWaterFunction=Misc::createFunctionCall(this,&Sandbox::addShockwaveWater);
 			waterTable->addRenderFunction(addShockwaveWaterFunction);
 			}
+
+		/* Register the full-domain faucet/drain render function (no-op while globalWaterRate is zero): */
+		addGlobalWaterFunction=Misc::createFunctionCall(this,&Sandbox::addGlobalWater);
+		waterTable->addRenderFunction(addGlobalWaterFunction);
 		}
 	
 	/* Start streaming color and depth frames: */
@@ -1433,6 +1465,7 @@ Sandbox::~Sandbox(void)
 	delete fistBumpDetector;
 	delete shockwaveManager;
 	delete addShockwaveWaterFunction;
+	delete addGlobalWaterFunction;
 	delete[] pixelDepthCorrection;
 	delete remoteServer;
 	
@@ -1757,6 +1790,97 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"Wrong number of arguments for evaporationRate control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"waterColor"))
+					{
+					if(tokens.size()==4)
+						{
+						/* Parse RGB color values: */
+						GLfloat waterColor[3];
+						waterColor[0]=GLfloat(atof(tokens[1].c_str()));
+						waterColor[1]=GLfloat(atof(tokens[2].c_str()));
+						waterColor[2]=GLfloat(atof(tokens[3].c_str()));
+
+						/* Set the water color on all surface renderers: */
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->setWaterColor(waterColor);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for waterColor control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"waterReflectionColor"))
+					{
+					if(tokens.size()==4)
+						{
+						/* Parse RGB color values: */
+						GLfloat waterReflectionColor[3];
+						waterReflectionColor[0]=GLfloat(atof(tokens[1].c_str()));
+						waterReflectionColor[1]=GLfloat(atof(tokens[2].c_str()));
+						waterReflectionColor[2]=GLfloat(atof(tokens[3].c_str()));
+
+						/* Set the water reflection color on all surface renderers: */
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->setWaterReflectionColor(waterReflectionColor);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for waterReflectionColor control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"colorCycle"))
+					{
+					if(tokens.size()>=2)
+						{
+						/* Parse the enable/disable parameter: */
+						int enable=atoi(tokens[1].c_str());
+						float speed=1.0f;
+
+						/* Check if there's an optional speed parameter: */
+						if(tokens.size()>=3)
+							speed=float(atof(tokens[2].c_str()));
+
+						/* Apply color cycling to all elevation color maps: */
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->elevationColorMap!=0)
+								rsIt->elevationColorMap->setColorCycling(enable!=0,speed);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for colorCycle control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"waveBurst"))
+					{
+					if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
+						{
+						double str=1.0;
+						if(tokens.size()>=2)
+							str=atof(tokens[1].c_str());
+						if(str<0.0)
+							str=0.0;
+						if(str>1.0)
+							str=1.0;
+						double now=Vrui::getApplicationTime();
+
+						/* Sandbox center in the detection plane (elevation-map xy): use the water table domain center. */
+						const WaterTable2::Box& dom=waterTable->getDomain();
+						FistBump::BumpEvent e;
+						e.position=FistBump::Vec2(0.5*(dom.min[0]+dom.max[0]),0.5*(dom.min[1]+dom.max[1]));
+						e.strength=str;
+						e.time=now;
+						shockwaveManager->spawn(e,now);
+						}
+					}
+				else if(isToken(tokens[0],"addWater"))
+					{
+					if(tokens.size()>=2)
+						{
+						globalWaterRate+=GLfloat(atof(tokens[1].c_str()));
+						if(globalWaterRate<-3.0f)
+							globalWaterRate=-3.0f;
+						if(globalWaterRate>3.0f)
+							globalWaterRate=3.0f;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for addWater control pipe command"<<std::endl;
 					}
 				else if(isToken(tokens[0],"colorMap"))
 					{

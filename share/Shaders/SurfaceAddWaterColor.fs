@@ -146,6 +146,8 @@ uniform sampler2DRect quantitySampler;
 uniform vec2 waterCellSize;
 uniform float waterOpacity;
 uniform float waterAnimationTime;
+uniform vec3 waterColor; // New uniform for water color
+uniform vec3 waterReflectionColor; // New uniform for water reflection color
 
 varying vec2 waterTexCoord; // Texture coordinate for water level texture
 
@@ -203,14 +205,13 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		                       (texture2DRect(quantitySampler,vec2(waterTexCoord.x,waterTexCoord.y-1.0)).r-
 		                        texture2DRect(quantitySampler,vec2(waterTexCoord.x,waterTexCoord.y+1.0)).r)*waterCellSize.x,
 		                       2.0*waterCellSize.x*waterCellSize.y));
-		float colorW=pow(dot(wn,normalize(vec3(0.075,0.075,1.0))),100.0)*1.0-0.0;
+		float specular=pow(dot(wn,normalize(vec3(0.075,0.075,1.0))),100.0);
 		
-		vec4 waterColor=vec4(colorW,colorW,1.0,1.0); // Water
-		// vec4 waterColor=vec4(1.0-colorW,1.0-colorW*2.0,0.0,1.0); // Lava
-		// vec4 waterColor=vec4(0.0,0.0,1.0,1.0); // Blue
+		/* Apply water color as base with colored specular highlights */
+		vec4 finalWaterColor=vec4(waterColor + waterReflectionColor * specular, 1.0);
 		
 		/* Mix the water color with the base surface color based on the water level: */
-		baseColor=mix(baseColor,waterColor,min((waterLevel-snowLevel)*waterOpacity,1.0));
+		baseColor=mix(baseColor,finalWaterColor,min((waterLevel-snowLevel)*waterOpacity,1.0));
 		}
 	}
 

@@ -98,7 +98,9 @@ class SurfaceRenderer:public GLObject
 	WaterTable2* waterTable; // Pointer to the water table object; if NULL, water is ignored
 	bool advectWaterTexture; // Flag whether water texture coordinates are advected to visualize water flow
 	GLfloat waterOpacity; // Scaling factor for water opacity
-	
+	GLfloat waterColor[3]; // RGB color for water rendering
+	GLfloat waterReflectionColor[3]; // RGB color for water reflections
+
 	unsigned int surfaceSettingsVersion; // Version number of surface settings to invalidate surface rendering shader on changes
 	double animationTime; // Time value for water animation
 	int numShockwaves; // Number of active fistbump energy-wave shockwaves (0..8)
@@ -133,6 +135,8 @@ class SurfaceRenderer:public GLObject
 	void setWaterTable(WaterTable2* newWaterTable); // Sets the pointer to the water table; NULL disables water handling
 	void setAdvectWaterTexture(bool newAdvectWaterTexture); // Sets the water texture coordinate advection flag
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
+	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)
+	void setWaterReflectionColor(const GLfloat newWaterReflectionColor[3]); // Sets the water reflection color (RGB values 0.0-1.0)
 	void setAnimationTime(double newAnimationTime); // Sets the time for water animation in seconds
 	void setShockwaves(int count,const GLfloat (*waves)[4],const GLfloat (*colors)[4],GLfloat ringWidth); // Sets active fistbump energy-wave shockwaves (camera-space origins)
 	void setShockwaveBasePlane(const GLfloat plane[4]); // Sets the base plane for in-plane ring distance

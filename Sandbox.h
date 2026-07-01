@@ -232,9 +232,11 @@ class Sandbox:public Vrui::Application,public GLObject
 	FistBump::FistBumpDetector* fistBumpDetector; // Recognizes fistbumps from tracked hands
 	FistBump::ShockwaveManager* shockwaveManager; // Pool of active energy-wave shockwaves
 	const AddWaterFunction* addShockwaveWaterFunction; // Water-pulse render function for shockwaves
+	const AddWaterFunction* addGlobalWaterFunction; // Full-domain faucet/drain render function
 	bool fistBumpEnabled; // Whether the fistbump energy-wave feature is active
 	GLfloat waveRingWidth; // Cached shockwave ring half-width for the shader/water push
 	GLfloat waveWaterStrength; // Decoupled, sf-scaled water-injection strength for shockwave rings
+	GLfloat globalWaterRate; // Persistent global add/remove rate for the addWater faucet/drain command
 	GLfloat shockwaveBasePlaneVec4[4]; // Normalized base plane (nx,ny,nz,-offset) for in-plane ring distance
 	mutable GridRequest gridRequest; // Structure holding pending grid read-back requests
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
@@ -262,6 +264,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	void renderRainDisk(const Point& center,Scalar radius,GLfloat strength) const; // Renders a disk of rain, during rain processing
 	void addWater(GLContextData& contextData) const; // Function to render geometry that adds water to the water table
 	void addShockwaveWater(GLContextData& contextData) const; // Renders expanding water rings for active fistbump shockwaves
+	void addGlobalWater(GLContextData& contextData) const; // Renders a full-domain quad that adds or removes water uniformly at globalWaterRate
 	void pauseUpdatesCallback(GLMotif::ToggleButton::ValueChangedCallbackData* cbData);
 	void loadGridPropertyFileCallback(GLMotif::FileSelectionDialog::OKCallbackData* cbData);
 	void saveGridPropertyFileCallback(GLMotif::FileSelectionDialog::OKCallbackData* cbData);
