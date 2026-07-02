@@ -128,6 +128,7 @@ class WaterTable2:public GLObject
 	GLfloat attenuation; // Attenuation factor for partial discharges
 	PropertyGridCreator* propertyGridCreator; // Pointer to property grid creation object used in engineering mode
 	GLfloat maxStepSize; // Maximum step size for each Runge-Kutta integration step
+	bool amortizeCfl; // Flag whether clients may re-use the stable step size measured by a frame's first simulation step for subsequent forced steps, instead of re-measuring on every step
 	PTransform waterTextureTransform; // Projective transformation from camera space to water level texture space
 	GLfloat waterTextureTransformMatrix[16]; // Same in GLSL-compatible format
 	std::vector<const AddWaterFunction*> renderFunctions; // A list of functions that are called after each water flow simulation step to locally add or remove water from the water table
@@ -184,6 +185,11 @@ class WaterTable2:public GLObject
 	void setPropertyGridCreator(PropertyGridCreator* newPropertyGridCreator); // Sets the property grid creator to be used in engineering mode
 	void forceMinStepSize(GLfloat newMinStepSize); // Forces the given minimum step size for all subsequent integration steps by limiting cell fluxes
 	void setMaxStepSize(GLfloat newMaxStepSize); // Sets the maximum step size for all subsequent integration steps
+	bool getAmortizeCfl(void) const // Returns true if the CFL step size measurement may be amortized over the simulation steps of a frame
+		{
+		return amortizeCfl;
+		}
+	void setAmortizeCfl(bool newAmortizeCfl); // Enables or disables amortization of the CFL step size measurement
 	const PTransform& getWaterTextureTransform(void) const // Returns the matrix transforming from camera space into water texture space
 		{
 		return waterTextureTransform;

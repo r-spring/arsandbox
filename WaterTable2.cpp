@@ -428,6 +428,7 @@ WaterTable2::WaterTable2(const Size& sSize,const GLfloat sCellSize[2])
 	maxPropagationSpeed[1]=maxPropagationSpeed[0]=1.0e10; // Ridiculously large
 	attenuation=127.0f/128.0f; // 31.0f/32.0f;
 	maxStepSize=1.0f;
+	amortizeCfl=true;
 	
 	/* Initialize snow pack simulation: */
 	snowLine=1000.0f;
@@ -488,6 +489,7 @@ WaterTable2::WaterTable2(const Size& sSize,const DepthImageRenderer* sDepthImage
 	maxPropagationSpeed[1]=maxPropagationSpeed[0]=1.0e10; // Ridiculously large
 	attenuation=127.0f/128.0f; // 31.0f/32.0f;
 	maxStepSize=1.0f;
+	amortizeCfl=true;
 	
 	/* Initialize the water deposit amount: */
 	waterDeposit=0.0f;
@@ -777,6 +779,11 @@ void WaterTable2::forceMinStepSize(GLfloat newMinStepSize)
 void WaterTable2::setMaxStepSize(GLfloat newMaxStepSize)
 	{
 	maxStepSize=newMaxStepSize;
+	}
+
+void WaterTable2::setAmortizeCfl(bool newAmortizeCfl)
+	{
+	amortizeCfl=newAmortizeCfl;
 	}
 
 void WaterTable2::addRenderFunction(const AddWaterFunction* newRenderFunction)

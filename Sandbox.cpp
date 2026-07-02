@@ -116,8 +116,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 #include "Config.h"
 
-// DEBUGGING
-// #include <Realtime/Time.h>
+#include <Realtime/Time.h>
 
 /**********************************
 Methods of class Sandbox::DataItem:
@@ -841,6 +840,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	waterSpeed=cfg.retrieveValue<double>("./waterSpeed",1.0);
 	waterMaxSteps=cfg.retrieveValue<unsigned int>("./waterMaxSteps",30U);
 	float waterMinTimeStep=cfg.retrieveValue<float>("./waterMinTimeStep",0.0f);
+	bool waterAmortizeCfl=cfg.retrieveValue<bool>("./waterAmortizeCfl",true);
 	Math::Interval<double> rainElevationRange=cfg.retrieveValue<Math::Interval<double> >("./rainElevationRange",Math::Interval<double>(-1000.0,1000.0));
 	rainStrength=cfg.retrieveValue<GLfloat>("./rainStrength",0.25f);
 	double snowLine=cfg.retrieveValue<double>("./snowLine",1000.0);
@@ -1300,6 +1300,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			waterTable->setMode(WaterTable2::Engineering);
 		if(waterMinTimeStep>0.0f)
 			waterTable->forceMinStepSize(waterMinTimeStep);
+		waterTable->setAmortizeCfl(waterAmortizeCfl);
 		snowLine=Math::clamp(snowLine,elevationRange.getMin(),elevationRange.getMax());
 		waterTable->setSnowLine(snowLine);
 		waterTable->setSnowMelt(snowMelt);
@@ -2112,38 +2113,45 @@ void Sandbox::display(GLContextData& contextData) const
 		/* Run the water flow simulation's main pass: */
 		GLfloat totalTimeStep=GLfloat(Vrui::getFrameTime()*waterSpeed);
 		
-		// DEBUGGING
-		// std::cout<<totalTimeStep<<',';
-		// Realtime::TimePointMonotonic timer;
+		/* Start the per-frame benchmark timer; one line per frame is printed if the SARNDBOX_BENCH environment variable is set: */
+		static const bool bench=getenv("SARNDBOX_BENCH")!=0;
+		Realtime::TimePointMonotonic benchTimer;
 		
 		unsigned int numSteps=0;
+		GLfloat safeStepSize=0.0f;
 		while(numSteps<waterMaxSteps&&totalTimeStep>1.0e-8f)
 			{
-			/* Run with a self-determined time step to maintain stability: */
-			waterTable->setMaxStepSize(totalTimeStep);
-			GLfloat timeStep=waterTable->runSimulationStep(false,contextData,textureTracker);
+			GLfloat timeStep;
+			if(waterTable->getAmortizeCfl()&&numSteps>0)
+				{
+				/* Amortize the CFL measurement: re-use the stable step size measured by this frame's first sub-step instead of re-measuring, and stalling the GL pipeline on a 1x1 glReadPixels, on every sub-step. */
+				/* The 0.8 safety margin guards against conditions changing mid-frame (water added by rain, hands, or shockwaves between sub-steps can locally increase wave speed and shrink the stable step size); clamping to the remaining time budget keeps the total simulated time per frame unchanged: */
+				waterTable->setMaxStepSize(Math::min(safeStepSize,totalTimeStep));
+				timeStep=waterTable->runSimulationStep(true,contextData,textureTracker);
+				}
+			else
+				{
+				/* Run with a self-determined time step to maintain stability: */
+				waterTable->setMaxStepSize(totalTimeStep);
+				timeStep=waterTable->runSimulationStep(false,contextData,textureTracker);
+				
+				/* Remember the measured stable step size, with a safety margin, for subsequent amortized sub-steps: */
+				safeStepSize=timeStep*0.8f;
+				}
 			totalTimeStep-=timeStep;
 			++numSteps;
 			}
 		
-		// DEBUGGING
-		// double elapsed(timer.setAndDiff());
-		// std::cout<<numSteps<<','<<elapsed<<','<<elapsed/numSteps<<std::endl;
-		
-		#if 0
-		if(totalTimeStep>1.0e-8f)
+		if(bench)
 			{
-			std::cout<<'.'<<std::flush;
-			/* Force the final step to avoid simulation slow-down: */
-			waterTable->setMaxStepSize(totalTimeStep);
-			GLfloat timeStep=waterTable->runSimulationStep(true,contextData,textureTracker);
-			totalTimeStep-=timeStep;
-			++numSteps;
+			/* Print a machine-parseable benchmark line for this frame; leftover>0.0 means the simulation ran out of time: */
+			static unsigned long benchFrame=0;
+			double elapsed(benchTimer.setAndDiff());
+			std::cerr<<"BENCH frame="<<benchFrame<<" ms="<<elapsed*1000.0<<" steps="<<numSteps<<" leftover="<<totalTimeStep<<std::endl;
+			++benchFrame;
 			}
-		#elif 1
-		if(totalTimeStep>1.0e-8f)
+		else if(totalTimeStep>1.0e-8f)
 			std::cout<<"Ran out of time by "<<totalTimeStep<<std::endl;
-		#endif
 		
 		/* Check if the grid request is active and wants water level data: */
 		if(request.isActive()&&request.waterLevelBuffer!=0)
