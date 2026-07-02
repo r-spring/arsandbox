@@ -278,6 +278,14 @@ bool NavField::getGradient(float x,float y,float& gradX,float& gradY) const
 		gradY=0.0f;
 		return false;
 		}
+	if(d0==0.0f)
+		{
+		/* Already at a kraken seed — no motion (the neighbour scan below
+		   would otherwise point toward a HIGHER-distance neighbour): */
+		gradX=0.0f;
+		gradY=0.0f;
+		return true;
+		}
 
 	static const int   dxOff[8]={-1, 0, 1,-1, 1,-1, 0, 1};
 	static const int   dyOff[8]={-1,-1,-1, 0, 0, 1, 1, 1};

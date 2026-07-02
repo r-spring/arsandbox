@@ -1525,6 +1525,9 @@ Sandbox::~Sandbox(void)
 	delete handExtractor;
 	delete abyssGame;
 	delete navField;
+	/* Deactivate any in-flight grid read-back so no display() callback can
+	   touch the bathymetry buffer after it is freed: */
+	gridRequest.getRequest();
 	delete[] abyssBathymetry;
 	delete crustField;
 	delete propertyGridCreator;
