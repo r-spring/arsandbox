@@ -168,7 +168,9 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 	#else
 	float b=texture2DRect(bathymetrySampler,vec2(waterTexCoord.x-0.5,waterTexCoord.y-0.5)).r;
 	#endif
-	float waterLevel=texture2DRect(quantitySampler,waterTexCoord).r-b;
+	/* Fetch the full water quantity (r = water surface height w, gb = partial discharges hu,hv): */
+	vec3 quantity=texture2DRect(quantitySampler,waterTexCoord).rgb;
+	float waterLevel=quantity.r-b;
 	
 	/* Retrieve the snow height above this fragment: */
 	float snowLevel=texture2DRect(snowSampler,waterTexCoord).r;
@@ -206,9 +208,66 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		                        texture2DRect(quantitySampler,vec2(waterTexCoord.x,waterTexCoord.y+1.0)).r)*waterCellSize.x,
 		                       2.0*waterCellSize.x*waterCellSize.y));
 		float specular=pow(dot(wn,normalize(vec3(0.075,0.075,1.0))),100.0);
-		
+
+		/* Effective water color / specular, possibly modified by the effects below.
+		   Both effects are exact no-ops when inactive (still water, non-red waterColor). */
+		vec3 effectiveWaterColor=waterColor;
+		float effectiveSpecular=specular;
+
+		/*******************************************************************
+		Living Lava gate: a red-dominant configured waterColor switches the
+		water into lava mode. Derived purely from existing uniforms.
+		*******************************************************************/
+		float lavaness=smoothstep(0.15,0.35,waterColor.r-max(waterColor.g,waterColor.b));
+
+		/*******************************************************************
+		Feature 1: Bioluminescent Wake - moving water glows toward the
+		reflection color; still water keeps the configured waterColor.
+		*******************************************************************/
+		/* Convert the flow flux (hu,hv) to velocity with a safe divide: */
+		float depth=max(waterLevel,0.05);
+		vec2 vel=quantity.gb/depth;
+		float speed=length(vel);
+		/* TUNE: glow ramps in between speed 2.0 (start) and 12.0 (full): */
+		float flowGlow=smoothstep(2.0,12.0,speed);
+		/* Fade the glow at the wet/dry boundary so thin films don't flicker: */
+		flowGlow*=smoothstep(0.0,0.3,waterLevel);
+		/* Lava must not glow like bioluminescence: */
+		flowGlow*=1.0-lavaness;
+		if(flowGlow>0.0)
+			{
+			/* Sparkle/shimmer: one octave of animated simplex noise.
+			   TUNE: 0.25 = sparkle spatial scale, 1.5 = shimmer speed: */
+			float sparkle=snoise(vec3(waterTexCoord*0.25,waterAnimationTime*1.5))*0.5+0.5;
+			/* Brighten the water toward the foam/glow (reflection) color: */
+			effectiveWaterColor=mix(effectiveWaterColor,waterReflectionColor,flowGlow*(0.6+0.4*sparkle));
+			}
+
+		/*******************************************************************
+		Feature 2: Living Lava - dark crust with incandescent cracks,
+		driven by slowly drifting turbulence. Contributes nothing when
+		lavaness==0.
+		*******************************************************************/
+		if(lavaness>0.0)
+			{
+			/* TUNE: 0.06 = crack pattern scale, 0.05 = slow crust drift speed: */
+			vec3 lavaPos=vec3(waterTexCoord*0.06,waterAnimationTime*0.05);
+			/* Two octaves of 1/f |noise| turbulence (cheap version of turb()): */
+			float crackNoise=abs(snoise(lavaPos))+abs(snoise(lavaPos*2.0))*0.5;
+			/* Incandescent veins where the turbulence folds toward zero.
+			   TUNE: 0.05..0.45 = noise band separating cracks from crust: */
+			float incandescence=1.0-smoothstep(0.05,0.45,crackNoise);
+			/* Dark basalt crust vs. emissive molten core: */
+			vec3 crustColor=vec3(0.15,0.02,0.0); /* TUNE: near-black red crust */
+			vec3 coreColor=mix(waterColor,waterReflectionColor,0.5);
+			vec3 lavaColor=mix(crustColor,coreColor,incandescence);
+			effectiveWaterColor=mix(effectiveWaterColor,lavaColor,lavaness);
+			/* Lava is matte - suppress the specular glint proportionally: */
+			effectiveSpecular*=1.0-lavaness;
+			}
+
 		/* Apply water color as base with colored specular highlights */
-		vec4 finalWaterColor=vec4(waterColor + waterReflectionColor * specular, 1.0);
+		vec4 finalWaterColor=vec4(effectiveWaterColor + waterReflectionColor * effectiveSpecular, 1.0);
 		
 		/* Mix the water color with the base surface color based on the water level: */
 		baseColor=mix(baseColor,finalWaterColor,min((waterLevel-snowLevel)*waterOpacity,1.0));
