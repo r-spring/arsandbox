@@ -1,0 +1,28 @@
+#!/bin/bash
+# Bioluminescence world for the AR Sandbox.
+# Midnight showpiece: near-black depths erupt in cyan, electric blue, and hot pink
+# at the surface — fast color cycling, minimal water. Run directly or via next-world.sh / previous-world.sh.
+
+export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+
+send() {
+	if [ ! -p "$PIPE" ]; then
+		echo "Control pipe not found: $PIPE"
+		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
+		exit 1
+	fi
+	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
+		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
+	sleep 0.12
+}
+
+echo "Switching to Bioluminescence world..."
+send "colorMap Bioluminescence.cpt"
+send "waterColor 0.0 0.02 0.06"
+send "waterReflectionColor 0.0 0.75 0.66"
+send "useContourLines off"
+send "colorCycle 1 12"
+send "waterSpeed 0.5"
+send "rainStrength 0.1"
+echo "Bioluminescence world applied."
+exit 0

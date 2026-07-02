@@ -1,0 +1,17 @@
+{
+  "buttons": {
+    "0": "next_world",
+    "1": "prev_world",
+    "2": "add_water",
+    "3": "reduce_water",
+    "4": "cycle_faster",
+    "5": "cycle_slower",
+    "6": "wave_burst"
+  },
+  "params": {
+    "water_step": 0.5,
+    "cycle_min": 2.0,
+    "cycle_max": 30.0,
+    "cycle_step": 4.0
+  }
+}

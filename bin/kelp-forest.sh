@@ -1,0 +1,29 @@
+#!/bin/bash
+# Kelp Forest world for the AR Sandbox.
+# Deep drop-off: dark emerald depths rising through olive greens to pale canopy,
+# slow drifting water with medium contour lines. Run directly or via next-world.sh / previous-world.sh.
+
+export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+
+send() {
+	if [ ! -p "$PIPE" ]; then
+		echo "Control pipe not found: $PIPE"
+		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
+		exit 1
+	fi
+	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
+		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
+	sleep 0.12
+}
+
+echo "Switching to Kelp Forest world..."
+send "colorMap KelpForest.cpt"
+send "waterColor 0.06 0.30 0.26"
+send "waterReflectionColor 0.30 0.55 0.45"
+send "useContourLines on"
+send "contourLineSpacing 5.0"
+send "colorCycle 1 3"
+send "waterSpeed 0.8"
+send "rainStrength 0.2"
+echo "Kelp Forest world applied."
+exit 0

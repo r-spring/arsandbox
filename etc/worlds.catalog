@@ -1,0 +1,18 @@
+# AR-Sandbox world catalog — master list of every world.
+# Format: id|script|theme|label
+# Lines starting with '#' and blank lines are ignored by parsers.
+# Do NOT delete entries; add new worlds here instead of editing worlds.list directly.
+# To change the active rotation use:  bin/curate-worlds.sh use <playlist|file>
+#                                  or bin/curate-worlds.sh set <id> [id...]
+
+coral-lagoon|/home/robert/src/arsandbox-5.1/bin/coral-lagoon.sh|nautical|Coral Lagoon
+kelp-forest|/home/robert/src/arsandbox-5.1/bin/kelp-forest.sh|nautical|Kelp Forest
+twilight-zone|/home/robert/src/arsandbox-5.1/bin/twilight-zone.sh|nautical|Twilight Zone
+bioluminescence|/home/robert/src/arsandbox-5.1/bin/bioluminescence.sh|nautical|Bioluminescence
+hydrothermal-vents|/home/robert/src/arsandbox-5.1/bin/hydrothermal-vents.sh|nautical|Hydrothermal Vents
+abyss|/home/robert/src/arsandbox-5.1/bin/abyss.sh|nautical|The Abyss
+neon|/home/robert/src/arsandbox-5.1/bin/neon.sh|fantasy|Neon
+arctic-crystal|/home/robert/src/arsandbox-5.1/bin/arctic-crystal-world.sh|fantasy|Arctic Crystal
+alien-toxic|/home/robert/src/arsandbox-5.1/bin/alien-toxic-world.sh|fantasy|Alien Toxic
+volcanic-inferno|/home/robert/src/arsandbox-5.1/bin/volcanic-inferno.sh|fantasy|Volcanic Inferno
+inverted-neon|/home/robert/src/arsandbox-5.1/bin/inverted-neon-world.sh|fantasy|Inverted Neon
