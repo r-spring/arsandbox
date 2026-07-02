@@ -46,8 +46,9 @@ static const double SX=BOX_W/double(W); // cm per pixel, x
 static const double SY=BOX_D/double(H); // cm per pixel, y
 static const double CX=double(W)/2.0;   // frame center px
 static const double CY=double(H)/2.0;   // frame center py
-static const double PEAK=25.0;   // hill peak elevation (cm)
-static const double RMAX=double(H)/2.0; // hill reaches 0 elevation at this radius (px)
+static const double PEAK=27.0;   // hill peak (cm): a small amount above the +25 colormap top (white), so only a small central cap exceeds it
+static const double EDGE=-6.0;   // frame-edge elevation (cm): a thin blue rim below sea level, so the whole colormap range shows as a shallow grade
+static const double RMAX=double(H)/2.0; // hill reaches EDGE elevation at this radius (px)
 static const double PI=3.14159265358979323846;
 /* Depth encoding: rawDepth (tenths of a mm) = (CAM_H - elevation)*10.
    depthProjection maps (px,py,rawDepth) -> camera (x,y,z) cm with z = -rawDepth/10.
@@ -60,9 +61,11 @@ static double hillElevation(int x,int y)
 	double r=std::sqrt(dx*dx+dy*dy);
 	double t=r/RMAX;
 	if(t>=1.0)
-		return 0.0;
-	/* Raised-cosine dome: 1 at center, 0 at r==RMAX. */
-	return PEAK*0.5*(1.0+std::cos(PI*t));
+		return EDGE;
+	/* Raised-cosine dome: PEAK at center, EDGE at r==RMAX — gives a shallow
+	   full-range grade so all colormap bands show, with only a small central
+	   cap above the +25 cm white line. */
+	return EDGE+(PEAK-EDGE)*0.5*(1.0+std::cos(PI*t));
 	}
 
 int main(int argc,char** argv)
