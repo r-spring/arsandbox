@@ -238,6 +238,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	const AddWaterFunction* addShockwaveWaterFunction; // Water-pulse render function for shockwaves
 	const AddWaterFunction* addGlobalWaterFunction; // Full-domain faucet/drain render function
 	bool fistBumpEnabled; // Whether the fistbump energy-wave feature is active
+	bool handHalosEnabled; // Whether tracked hands get glowing halo rings (uses spare shockwave slots)
 	GLfloat waveRingWidth; // Cached shockwave ring half-width for the shader/water push
 	GLfloat waveWaterStrength; // Decoupled, sf-scaled water-injection strength for shockwave rings
 	GLfloat globalWaterRate; // Persistent global add/remove rate for the addWater faucet/drain command

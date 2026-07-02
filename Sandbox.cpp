@@ -806,7 +806,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
-	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
+	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -850,6 +850,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
+	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
 	int fistMaxFingers=cfg.retrieveValue<int>("./fistMaxFingers",1);
 	double fistHandMatchDist=cfg.retrieveValue<double>("./fistHandMatchDist",8.0);
 	double fistMinConfidence=cfg.retrieveValue<double>("./fistMinConfidence",0.5);
@@ -1665,6 +1666,38 @@ void Sandbox::frame(void)
 			swColors[swCount][2]=wIt->color[2];
 			swColors[swCount][3]=GLfloat(wIt->amplitudeAt(now));
 			++swCount;
+			}
+
+		/* Fill remaining slots with per-hand halo rings so users see that the
+		   sandbox is tracking them. Halos live only in the shader uniform pool;
+		   they never touch the water table (addShockwaveWater iterates the
+		   shockwave manager, not these arrays). Bump waves take precedence for
+		   the limited slots: */
+		if(handHalosEnabled&&handTracker!=0)
+			{
+			/* Small fixed palette; each track keeps its color via its id: */
+			static const GLfloat haloColors[6][3]=
+				{
+				{0.2f,0.9f,1.0f},{1.0f,0.6f,0.1f},{0.5f,1.0f,0.3f},
+				{1.0f,0.3f,0.8f},{1.0f,1.0f,0.3f},{0.6f,0.4f,1.0f}
+				};
+			const std::vector<FistBump::TrackedHand>& hts=handTracker->tracks();
+			for(std::vector<FistBump::TrackedHand>::const_iterator hIt=hts.begin();hIt!=hts.end()&&swCount<FistBump::kMaxShockwaves;++hIt)
+				{
+				if(hIt->lost||hIt->matchedFrames<2)
+					continue;
+				Point h3=bt.inverseTransform(Point(hIt->center.x,hIt->center.y,0.0));
+				swWaves[swCount][0]=GLfloat(h3[0]);
+				swWaves[swCount][1]=GLfloat(h3[1]);
+				swWaves[swCount][2]=GLfloat(h3[2]);
+				swWaves[swCount][3]=GLfloat(hIt->radius*1.2); // Ring just outside the hand
+				const GLfloat* hc=haloColors[((hIt->id%6)+6)%6];
+				swColors[swCount][0]=hc[0];
+				swColors[swCount][1]=hc[1];
+				swColors[swCount][2]=hc[2];
+				swColors[swCount][3]=0.35f; // Gentle glow; slight warp is intentional (TUNE)
+				++swCount;
+				}
 			}
 		}
 
