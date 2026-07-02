@@ -181,6 +181,7 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    ElevationColorMap.cpp \
                    SurfaceRenderer.cpp \
                    WaterTable2.cpp \
+                   CrustField.cpp \
                    PropertyGridCreator.cpp \
                    WaterRenderer.cpp \
                    HandExtractor.cpp \

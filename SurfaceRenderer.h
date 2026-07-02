@@ -43,6 +43,7 @@ class ElevationColorMap;
 class GLLightTracker;
 class DEM;
 class WaterTable2;
+class CrustField;
 
 class SurfaceRenderer:public GLObject
 	{
@@ -96,6 +97,7 @@ class SurfaceRenderer:public GLObject
 	bool illuminate; // Flag whether the surface shall be illuminated
 	
 	WaterTable2* waterTable; // Pointer to the water table object; if NULL, water is ignored
+	CrustField* crustField; // Pointer to the crust bloom ("sparkling crustaceans") overlay; if NULL, crust is ignored
 	bool advectWaterTexture; // Flag whether water texture coordinates are advected to visualize water flow
 	GLfloat waterOpacity; // Scaling factor for water opacity
 	GLfloat waterColor[3]; // RGB color for water rendering
@@ -133,6 +135,7 @@ class SurfaceRenderer:public GLObject
 	void setDemDistScale(GLfloat newDemDistScale); // Sets the deviation from DEM to surface to saturate the deviation color map
 	void setIlluminate(bool newIlluminate); // Sets the illumination flag
 	void setWaterTable(WaterTable2* newWaterTable); // Sets the pointer to the water table; NULL disables water handling
+	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setAdvectWaterTexture(bool newAdvectWaterTexture); // Sets the water texture coordinate advection flag
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)

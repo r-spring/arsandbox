@@ -104,6 +104,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "SurfaceRenderer.h"
 #include "WaterRenderer.h"
 #include "PropertyGridCreator.h"
+#include "CrustField.h"
 #include "HandExtractor.h"
 #include "HandTracker.h"
 #include "FistBumpDetector.h"
@@ -803,6 +804,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 depthImageRenderer(0),
 	 waterTable(0),
 	 propertyGridCreator(0),
+	 crustField(0),crustCmScale(1.0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
@@ -874,6 +876,13 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	waveColor[1]=0.6f;
 	waveColor[2]=1.0f;
 	waveColor=cfg.retrieveValue<Misc::FixedArray<GLfloat,3> >("./waveColor",waveColor);
+	/* Crust bloom ("sparkling crustaceans") parameters (cm/sec values are scaled by the sandbox scale factor below): */
+	bool crustEnabled=cfg.retrieveValue<bool>("./crustEnabled",true);
+	bool haveCrustBandCenter=cfg.hasTag("./crustBandCenter");
+	double crustBandCenter=cfg.retrieveValue<double>("./crustBandCenter",0.0);
+	double crustBandWidth=cfg.retrieveValue<double>("./crustBandWidth",12.0);
+	double crustBloomTime=cfg.retrieveValue<double>("./crustBloomTime",4.0);
+	double crustDisturbThreshold=cfg.retrieveValue<double>("./crustDisturbThreshold",0.3);
 	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
 	
 	/* Process command line parameters: */
@@ -1309,7 +1318,19 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		/* Create the property grid creator object: */
 		propertyGridCreator=new PropertyGridCreator(*waterTable,*camera);
 		waterTable->setPropertyGridCreator(propertyGridCreator);
-		
+
+		/* Create the crust bloom ("sparkling crustaceans") overlay, matching the water grid size: */
+		crustCmScale=sf; // Remember the cm->world scale factor for later control-pipe commands
+		crustField=new CrustField(wtSize,waterTable);
+		crustField->setElevationRange(GLfloat(elevationRange.getMin()),GLfloat(elevationRange.getMax()));
+		if(haveCrustBandCenter)
+			crustField->setBand(GLfloat(crustBandCenter*sf),GLfloat(0.5*crustBandWidth*sf));
+		else
+			crustField->setBand(GLfloat((elevationRange.getMin()+elevationRange.getMax())*0.5),GLfloat(0.5*crustBandWidth*sf));
+		crustField->setBloomTime(float(crustBloomTime));
+		crustField->setDisturbThreshold(GLfloat(crustDisturbThreshold*sf));
+		crustField->setEnabled(crustEnabled);
+
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
 
@@ -1411,6 +1432,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			else
 				{
 				rsIt->surfaceRenderer->setWaterTable(waterTable);
+				rsIt->surfaceRenderer->setCrustField(crustField);
 				rsIt->surfaceRenderer->setAdvectWaterTexture(true);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
@@ -1478,6 +1500,7 @@ Sandbox::~Sandbox(void)
 	
 	/* Delete helper objects: */
 	delete handExtractor;
+	delete crustField;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -2059,6 +2082,53 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for dippingBedThickness control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"crust"))
+					{
+					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						{
+						if(crustField!=0)
+							crustField->setEnabled(isToken(tokens[1],"on"));
+						}
+					else
+						std::cerr<<"Wrong argument for crust control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"crustReset"))
+					{
+					if(crustField!=0)
+						crustField->reset();
+					}
+				else if(isToken(tokens[0],"crustBand"))
+					{
+					if(tokens.size()==3)
+						{
+						double centerCm=atof(tokens[1].c_str());
+						double widthCm=atof(tokens[2].c_str());
+						if(crustField!=0)
+							crustField->setBand(GLfloat(centerCm*crustCmScale),GLfloat(0.5*widthCm*crustCmScale));
+						}
+					else
+						std::cerr<<"Wrong number of arguments for crustBand control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"crustBloomTime"))
+					{
+					if(tokens.size()==2)
+						{
+						if(crustField!=0)
+							crustField->setBloomTime(float(atof(tokens[1].c_str())));
+						}
+					else
+						std::cerr<<"Wrong number of arguments for crustBloomTime control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"crustDisturb"))
+					{
+					if(tokens.size()==2)
+						{
+						if(crustField!=0)
+							crustField->setDisturbThreshold(GLfloat(atof(tokens[1].c_str())*crustCmScale));
+						}
+					else
+						std::cerr<<"Wrong number of arguments for crustDisturb control pipe command"<<std::endl;
+					}
 				else
 					std::cerr<<"Unrecognized control pipe command "<<tokens[0]<<std::endl;
 				}
@@ -2170,7 +2240,11 @@ void Sandbox::display(GLContextData& contextData) const
 		/* Finish an active grid request: */
 		if(request.isActive())
 			request.complete();
-		
+
+		/* Advance the crust bloom ("sparkling crustaceans") overlay using the real frame time: */
+		if(crustField!=0)
+			crustField->runSteps(contextData,textureTracker,GLfloat(Vrui::getFrameTime()));
+
 		/* Mark the water simulation state as up-to-date for this frame: */
 		dataItem->waterTableTime=Vrui::getApplicationTime();
 		}

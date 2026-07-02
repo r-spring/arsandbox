@@ -45,6 +45,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ElevationColorMap.h"
 #include "DEM.h"
 #include "WaterTable2.h"
+#include "CrustField.h"
 #include "ShaderHelper.h"
 #include "Config.h"
 
@@ -405,8 +406,20 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addWaterColor(gl_FragCoord.xy,baseColor);\n\
 					\n";
 				}
+
+			/* Add the crust bloom ("sparkling crustaceans") overlay on top of the water color: */
+			if(crustField!=0)
+				{
+				fragmentDeclarations+="\
+					void addCrustColor(in vec2,inout vec4);\n";
+				shader.addShader(compileFragmentShader("SurfaceAddCrust"));
+				fragmentMain+="\
+					/* Add the bioluminescent crust bloom overlay: */\n\
+					addCrustColor(gl_FragCoord.xy,baseColor);\n\
+					\n";
+				}
 			}
-		
+
 		/* Finish the fragment shader's main function: */
 		fragmentMain+="\t\t\t\tbaseColor.rgb+=shockwaveGlow(shockwaveCc);\n";
 		fragmentMain+="\
@@ -425,8 +438,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
-		/* Must cover the worst-case lockstep walk below (currently 25 registered on the widest path); grow this if uniforms are added: */
-		shader.setNumUniforms(27);
+		/* Must cover the worst-case lockstep walk below (currently 26 registered on the widest path, incl. crustSampler); grow this if uniforms are added: */
+		shader.setNumUniforms(28);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -475,6 +488,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			shader.setUniformLocation("waterAnimationTime");
 			shader.setUniformLocation("waterColor");
 			shader.setUniformLocation("waterReflectionColor");
+
+			/* Query the crust bloom overlay uniform (registered inside the water block, after the water uniforms): */
+			if(crustField!=0)
+				shader.setUniformLocation("crustSampler");
 			}
 		shader.setUniformLocation("shockwaveCount");
 		shader.setUniformLocation("shockwaves");
@@ -581,7 +598,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 dippingBedPlane(Plane::Vector(0,0,1),0.0f),dippingBedThickness(1),
 	 dem(0),demDistScale(1.0f),
 	 illuminate(false),
-	 waterTable(0),advectWaterTexture(false),waterOpacity(2.0f),
+	 waterTable(0),crustField(0),advectWaterTexture(false),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f)
@@ -622,6 +639,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddContourLines.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceIlluminate.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddWaterColor.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
+	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddCrust.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.startPolling();
 	}
 
@@ -763,6 +781,12 @@ void SurfaceRenderer::setIlluminate(bool newIlluminate)
 void SurfaceRenderer::setWaterTable(WaterTable2* newWaterTable)
 	{
 	waterTable=newWaterTable;
+	++surfaceSettingsVersion;
+	}
+
+void SurfaceRenderer::setCrustField(CrustField* newCrustField)
+	{
+	crustField=newCrustField;
 	++surfaceSettingsVersion;
 	}
 
@@ -975,6 +999,10 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 
 		/* Upload the water reflection color: */
 		dataItem->heightMapShader.uploadUniform3v(1,waterReflectionColor);
+
+		/* Bind the crust bloom state texture (matches the crustSampler registration inside the water block): */
+		if(crustField!=0)
+			dataItem->heightMapShader.uploadUniform(crustField->bindStateTexture(contextData,textureTracker,true));
 		}
 
 	/* Upload the fistbump energy-wave shockwaves: */
