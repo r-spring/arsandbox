@@ -425,6 +425,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
+		/* Must cover the worst-case lockstep walk below (currently 25 registered on the widest path); grow this if uniforms are added: */
 		shader.setNumUniforms(27);
 		
 		/* Query common uniform variables: */
@@ -859,15 +860,15 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		try
 			{
 			updateSinglePassSurfaceShader(*contextData.getLightTracker(),dataItem);
+
+			/* Mark the shader as up-to-date only after a successful rebuild, so a failed rebuild is retried next frame instead of being latched with a stale uniform layout: */
+			dataItem->surfaceSettingsVersion=surfaceSettingsVersion;
+			dataItem->lightTrackerVersion=contextData.getLightTracker()->getVersion();
 			}
 		catch(const std::runtime_error& err)
 			{
 			Misc::formattedUserError("SurfaceRenderer::renderSinglePass: Caught exception %s while rebuilding surface shader",err.what());
 			}
-		
-		/* Mark the shader as up-to-date: */
-		dataItem->surfaceSettingsVersion=surfaceSettingsVersion;
-		dataItem->lightTrackerVersion=contextData.getLightTracker()->getVersion();
 		}
 	
 	/* Install the single-pass surface shader: */

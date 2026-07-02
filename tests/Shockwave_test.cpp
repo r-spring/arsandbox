@@ -65,7 +65,7 @@ int main(void)
 	CHECK_NEAR(w.speed,10.0,1e-9);
 	}
 
-	/* Strength clamped to [0,1]. */
+	/* Strength clamped to [0,1]; zero/negative-strength bumps are ignored. */
 	{
 	ShockwaveManager::Config c;
 	c.speed=1; c.maxRadius=10; c.ringWidth=1; c.baseAmplitude=1.0;
@@ -74,7 +74,7 @@ int main(void)
 	BumpEvent e1; e1.position=Vec2(0,0); e1.strength=2.0; e1.time=0; m.spawn(e1,0);
 	CHECK_NEAR(m.active()[0].baseAmplitude,1.0,1e-9);  /* clamped high */
 	BumpEvent e2; e2.position=Vec2(0,0); e2.strength=-1.0; e2.time=0; m.spawn(e2,0);
-	CHECK_NEAR(m.active()[1].baseAmplitude,0.0,1e-9);  /* clamped low */
+	CHECK(m.active().size()==std::size_t(1));          /* zero/negative-strength spawn is ignored, not pooled */
 	}
 
 	/* update() retires expired waves. */

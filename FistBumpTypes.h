@@ -74,8 +74,9 @@ struct TrackedHand
 	double fistConfidence; // Smoothed 0..1; high => looks like a fist
 	bool lost;             // true if not matched this frame (recently-lost)
 	double lastSeenTime;   // Time (s) of the last frame this hand was matched
+	int matchedFrames;     // Number of frames this track has been matched (age)
 	TrackedHand(void):id(-1),radius(0.0),fingerCount(0),fistConfidence(0.0),
-	                  lost(false),lastSeenTime(0.0){}
+	                  lost(false),lastSeenTime(0.0),matchedFrames(0){}
 	};
 
 /* Emitted by FistBumpDetector when a bump is recognized. */

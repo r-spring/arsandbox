@@ -858,11 +858,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double fistMaxStrengthSpeed=cfg.retrieveValue<double>("./fistMaxStrengthSpeed",120.0);
 	unsigned int handMaxFgDepth=cfg.retrieveValue<unsigned int>("./handMaxFgDepth",0U);
 	unsigned int handMinBlobSize=cfg.retrieveValue<unsigned int>("./handMinBlobSize",700U);
-	unsigned int handMaxBlobSize=cfg.retrieveValue<unsigned int>("./handMaxBlobSize",150000U);
+	unsigned int handMaxBlobSize=cfg.retrieveValue<unsigned int>("./handMaxBlobSize",20000U);
 	unsigned int handMaxDepthDist=cfg.retrieveValue<unsigned int>("./handMaxDepthDist",4U);
-	float handFistRoundness=cfg.retrieveValue<float>("./handFistRoundness",0.65f);
+	float handFistRoundness=cfg.retrieveValue<float>("./handFistRoundness",0.7f);
 	unsigned int handFistMinArea=cfg.retrieveValue<unsigned int>("./handFistMinArea",700U);
-	unsigned int handFistMaxArea=cfg.retrieveValue<unsigned int>("./handFistMaxArea",150000U);
+	unsigned int handFistMaxArea=cfg.retrieveValue<unsigned int>("./handFistMaxArea",20000U);
 	double waveSpeed=cfg.retrieveValue<double>("./waveSpeed",30.0);
 	double waveMaxRadius=cfg.retrieveValue<double>("./waveMaxRadius",50.0);
 	waveRingWidth=cfg.retrieveValue<GLfloat>("./waveRingWidth",3.0f);
@@ -874,7 +874,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	waveColor[1]=0.6f;
 	waveColor[2]=1.0f;
 	waveColor=cfg.retrieveValue<Misc::FixedArray<GLfloat,3> >("./waveColor",waveColor);
-	std::string controlPipeName=cfg.retrieveString("./controlPipeName","pipe.fifo");
+	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
 	
 	/* Process command line parameters: */
 	bool printHelp=false;
@@ -1245,7 +1245,16 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	snowMelt*=sf;
 	evaporationRate*=sf;
 	demDistScale*=sf;
-	
+
+	/* Geometric and speed fistbump/wave parameters live in world units and scale with the scale factor like rainStrength: */
+	fistHandMatchDist*=sf;
+	fistMinClosingSpeed*=sf;
+	fistCooldownRadius*=sf;
+	fistMaxStrengthSpeed*=sf;
+	waveSpeed*=sf;
+	waveMaxRadius*=sf;
+	waveRingWidth*=GLfloat(sf);
+
 	/* Create the frame filter object: */
 	frameFilter=new FrameFilter(frameSize,numAveragingSlots,pixelDepthCorrection,cameraIps.depthProjection,basePlane);
 	frameFilter->setValidElevationInterval(cameraIps.depthProjection,basePlane,elevationRange.getMin(),elevationRange.getMax());
@@ -1439,6 +1448,17 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		controlPipeFd=open(controlPipeName.c_str(),O_RDONLY|O_NONBLOCK);
 		if(controlPipeFd<0)
 			std::cerr<<"Unable to open control pipe "<<controlPipeName<<"; ignoring"<<std::endl;
+		else
+			{
+			/* Ensure that the opened file is actually a FIFO: */
+			struct stat controlPipeStat;
+			if(fstat(controlPipeFd,&controlPipeStat)!=0||!S_ISFIFO(controlPipeStat.st_mode))
+				{
+				std::cerr<<"Control pipe "<<controlPipeName<<" is not a FIFO; ignoring"<<std::endl;
+				close(controlPipeFd);
+				controlPipeFd=-1;
+				}
+			}
 		}
 	
 	/* Inhibit the screen saver: */
@@ -1559,6 +1579,8 @@ void Sandbox::frame(void)
 			/* Only run the velocity-sensitive tracker+detector when the hand data is actually new, so speeds aren't measured on the render clock over stale frames: */
 			if(fistBumpNewHands)
 				{
+				/* Time-stamp tracker/detector updates with the depth frame's capture time so speeds aren't distorted by the render clock: */
+				double captureTime=handExtractor->getLockedTimeStamp();
 				const HandExtractor::HandList& hl=handExtractor->getLockedExtractedHands();
 				const WaterTable2::ONTransform& bt=waterTable->getBaseTransform();
 				std::vector<FistBump::HandSample> samples;
@@ -1572,8 +1594,8 @@ void Sandbox::frame(void)
 					s.fingerCount=hIt->fingerCount;
 					samples.push_back(s);
 					}
-				handTracker->update(samples,now);
-				std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),now);
+				handTracker->update(samples,captureTime);
+				std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),captureTime);
 				for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
 					shockwaveManager->spawn(*bIt,now);
 				}
@@ -1638,10 +1660,26 @@ void Sandbox::frame(void)
 		ssize_t readResult=read(controlPipeFd,commandBuffer,sizeof(commandBuffer)-1);
 		if(readResult>0)
 			{
-			commandBuffer[readResult]='\0';
-			
+			/* Append the new chunk to any partial line carried over from previous reads: */
+			controlPipeCarry.append(commandBuffer,size_t(readResult));
+
+			/* Extract all complete lines and keep the partial remainder for the next read: */
+			std::string completeLines;
+			std::string::size_type lastNewline=controlPipeCarry.rfind('\n');
+			if(lastNewline!=std::string::npos)
+				{
+				completeLines=controlPipeCarry.substr(0,lastNewline+1);
+				controlPipeCarry.erase(0,lastNewline+1);
+				}
+			else if(controlPipeCarry.size()>16384)
+				{
+				/* Protect against unbounded growth if the pipe never delivers a newline: */
+				std::cerr<<"Discarding overlong control pipe input without a newline"<<std::endl;
+				controlPipeCarry.clear();
+				}
+
 			/* Extract commands line-by-line: */
-			const char* cPtr=commandBuffer;
+			const char* cPtr=completeLines.c_str();
 			while(*cPtr!='\0')
 				{
 				/* Split the current line into tokens and skip empty lines: */
@@ -1868,6 +1906,8 @@ void Sandbox::frame(void)
 						e.time=now;
 						shockwaveManager->spawn(e,now);
 						}
+					else
+						std::cerr<<"waveBurst control pipe command ignored: fistbump feature disabled or water simulation off"<<std::endl;
 					}
 				else if(isToken(tokens[0],"addWater"))
 					{

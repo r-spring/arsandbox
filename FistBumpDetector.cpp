@@ -104,6 +104,7 @@ void FistBumpDetector::recordFire(const Vec2& p,double time)
 void FistBumpDetector::reset(void)
 	{
 	recentFires_.clear();
+	firedPairs_.clear();
 	prevTracks_.clear();
 	hasPrev_=false;
 	prevTime_=0.0;
@@ -124,6 +125,29 @@ std::vector<BumpEvent> FistBumpDetector::update(const std::vector<TrackedHand>& 
 	recentFires_.swap(kept);
 	}
 
+	/* Rearm bookkeeping: a fired pair stays suppressed only while both of its
+	   hands are still present in the track list (active or recently-lost); a
+	   fully vanished id releases the pair. Separation-based rearming happens
+	   in the contact loop below. */
+	{
+	std::vector<std::pair<int,int> > keptPairs;
+	for(std::size_t k=0;k<firedPairs_.size();++k)
+		{
+		bool loPresent=false;
+		bool hiPresent=false;
+		for(std::size_t i=0;i<tracks.size();++i)
+			{
+			if(tracks[i].id==firedPairs_[k].first)
+				loPresent=true;
+			if(tracks[i].id==firedPairs_[k].second)
+				hiPresent=true;
+			}
+		if(loPresent&&hiPresent)
+			keptPairs.push_back(firedPairs_[k]);
+		}
+	firedPairs_.swap(keptPairs);
+	}
+
 	/* Candidate bumps found this frame, tagged with the pair's hand ids so that
 	   pairs sharing a hand (e.g. three fists touching) collapse to a single
 	   event, while spatially-distinct simultaneous bumps both survive. */
@@ -136,12 +160,14 @@ std::vector<BumpEvent> FistBumpDetector::update(const std::vector<TrackedHand>& 
 		};
 	std::vector<Cand> cands;
 
-	/* (B) CONTACT candidates: fist pairs in this frame that are closing and in contact. */
+	/* (B) CONTACT candidates: fist pairs in this frame that are closing and in
+	   contact. Tracks must be at least two frames old so that a spurious
+	   single-frame detection cannot fire a bump. */
 	std::vector<std::size_t> candidates;
 	for(std::size_t i=0;i<tracks.size();++i)
 		{
 		const TrackedHand& h=tracks[i];
-		if(!h.lost&&h.fistConfidence>=config.minFistConfidence)
+		if(!h.lost&&h.fistConfidence>=config.minFistConfidence&&h.matchedFrames>=2)
 			candidates.push_back(i);
 		}
 	for(std::size_t ci=0;ci<candidates.size();++ci)
@@ -154,6 +180,25 @@ std::vector<BumpEvent> FistBumpDetector::update(const std::vector<TrackedHand>& 
 			if(!pairClosing(a,b,d,closingSpeed))
 				continue;
 			double contactDist=config.contactDistFactor*(a.radius+b.radius);
+			/* Rearm/hysteresis: a pair that already fired must separate beyond
+			   the contact distance before it may fire again; until then it is
+			   suppressed no matter how long the fists stay pressed together. */
+			{
+			int idLo=a.id<b.id?a.id:b.id;
+			int idHi=a.id<b.id?b.id:a.id;
+			bool stillTouching=false;
+			for(std::vector<std::pair<int,int> >::iterator fpIt=firedPairs_.begin();fpIt!=firedPairs_.end();++fpIt)
+				if(fpIt->first==idLo&&fpIt->second==idHi)
+					{
+					if(d>contactDist)
+						firedPairs_.erase(fpIt); /* Separated: rearm the pair */
+					else
+						stillTouching=true; /* Still touching: no re-fire */
+					break;
+					}
+			if(stillTouching)
+				continue;
+			}
 			if(closingSpeed>=config.minClosingSpeed&&d<=contactDist)
 				{
 				Cand c;
@@ -180,11 +225,11 @@ std::vector<BumpEvent> FistBumpDetector::update(const std::vector<TrackedHand>& 
 		for(std::size_t i=0;i<prevTracks_.size();++i)
 			{
 			const TrackedHand& h=prevTracks_[i];
-			if(!h.lost&&h.fistConfidence>=config.minFistConfidence)
+			if(!h.lost&&h.fistConfidence>=config.minFistConfidence&&h.matchedFrames>=2)
 				prevCandidates.push_back(i);
 			}
 
-		const double mergeProximityFactor=2.0;
+		const double mergeProximityFactor=1.3;
 		for(std::size_t ci=0;ci<prevCandidates.size();++ci)
 			for(std::size_t cj=ci+1;cj<prevCandidates.size();++cj)
 				{
@@ -214,13 +259,23 @@ std::vector<BumpEvent> FistBumpDetector::update(const std::vector<TrackedHand>& 
 					if(!aActive||!bActive)
 						{
 						Vec2 mid=(a.center+b.center)*0.5;
-						bool merged=!aActive&&!bActive;
-						if(!merged)
+						/* Both vanished: only believable as a merge if the pair
+						   could have physically reached contact since the previous
+						   frame at its closing speed; otherwise a glitched frame
+						   that drops all tracks would fire a phantom bump at a
+						   stale midpoint. */
+						bool merged=(!aActive&&!bActive)&&d<=contactDist+closingSpeed*(time-prevTime_);
+						if(!merged&&(aActive||bActive))
 							{
-							/* Exactly one survived: require it near the prior midpoint. */
+							/* Exactly one survived: a real blob merge leaves the
+							   surviving track near the prior midpoint AND grown,
+							   since two merged fists form a bigger blob (~sqrt(2)
+							   times the equivalent radius); a hand merely leaving
+							   the frame leaves an unchanged survivor behind. */
 							int survId=aActive?a.id:b.id;
+							double maxPrevRadius=a.radius>b.radius?a.radius:b.radius;
 							for(std::size_t ti=0;ti<tracks.size();++ti)
-								if(!tracks[ti].lost&&tracks[ti].id==survId&&dist(tracks[ti].center,mid)<=contactDist)
+								if(!tracks[ti].lost&&tracks[ti].id==survId&&dist(tracks[ti].center,mid)<=0.5*contactDist&&tracks[ti].radius>=1.2*maxPrevRadius)
 									{
 									merged=true;
 									mid=tracks[ti].center;
@@ -269,6 +324,8 @@ std::vector<BumpEvent> FistBumpDetector::update(const std::vector<TrackedHand>& 
 		newFires.push_back(Fire{c.pos,time});
 		usedIds.push_back(c.idA);
 		usedIds.push_back(c.idB);
+		/* Record the normalized pair so it cannot re-fire until it separates: */
+		firedPairs_.push_back(std::make_pair(c.idA<c.idB?c.idA:c.idB,c.idA<c.idB?c.idB:c.idA));
 		}
 	for(std::size_t k=0;k<newFires.size();++k)
 		recordFire(newFires[k].pos,newFires[k].time);

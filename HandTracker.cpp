@@ -138,6 +138,7 @@ const std::vector<TrackedHand>& HandTracker::update(const std::vector<HandSample
 		tracks_[i].fingerCount=s.fingerCount;
 		tracks_[i].lost=false;
 		tracks_[i].lastSeenTime=time;
+		++tracks_[i].matchedFrames;
 		}
 
 	/* Step 3 (new tracks): Spawn a fresh track for every unmatched sample: */
@@ -151,9 +152,13 @@ const std::vector<TrackedHand>& HandTracker::update(const std::vector<HandSample
 		h.velocity=Vec2(0,0);
 		h.radius=samples[j].radius;
 		h.fingerCount=samples[j].fingerCount;
-		h.fistConfidence=(samples[j].fingerCount<=config.fistMaxFingers)?1.0:0.0;
+		/* Seed the confidence EMA from zero so a brand-new track cannot appear
+		   fully fist-confident on its very first frame: */
+		double rawFist=(samples[j].fingerCount<=config.fistMaxFingers)?1.0:0.0;
+		h.fistConfidence=rawFist*(1.0-config.fistSmoothing);
 		h.lost=false;
 		h.lastSeenTime=time;
+		h.matchedFrames=1;
 		tracks_.push_back(h);
 		}
 

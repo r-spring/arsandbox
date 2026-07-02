@@ -4,6 +4,8 @@
 # calibration. Renders a central hill that declines to 0 elevation at the box
 # edges, as a real 30fps stream. The control pipe is enabled so you can drive
 # worlds / color animations / fistbump via bin/*.sh scripts and pipe commands.
+# The synthetic box layout is passed via -slf, so the live calibration file
+# etc/BoxLayout.txt is never touched.
 #
 # Usage:
 #   tools/run-synth.sh [seconds] [-- extra SARndbox args]
@@ -27,8 +29,6 @@ if [ ! -f tools/synth.depth ] || [ ! -f tools/synth.color ] || [ "$REGEN" = "1" 
 	tools/synth-kinect "$SECS" tools/synth
 fi
 
-cp tools/synth-boxlayout.txt etc/BoxLayout.txt
-
 echo "Launching SARndbox on the synthetic stream (windowed; press Esc to quit, F11 fullscreen)."
 echo "Control pipe: bin/pipe.fifo — try:  bin/next-world.sh   or   printf 'colorCycle 1 15\\n' > bin/pipe.fifo"
-exec ./bin/SARndbox -f tools/synth -uhm -cp bin/pipe.fifo "$@"
+exec ./bin/SARndbox -f tools/synth -uhm -slf "$DIR/tools/synth-boxlayout.txt" -cp bin/pipe.fifo "$@"

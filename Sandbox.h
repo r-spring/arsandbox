@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #ifndef SANDBOX_INCLUDED
 #define SANDBOX_INCLUDED
 
+#include <string>
 #include <Threads/Mutex.h>
 #include <Threads/TripleBuffer.h>
 #include <Math/Interval.h>
@@ -256,6 +257,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLMotif::TextFieldSlider* waterRoughnessSlider;
 	GLMotif::TextFieldSlider* waterAbsorptionSlider;
 	int controlPipeFd; // File descriptor of an optional named pipe to send control commands to a running AR Sandbox
+	std::string controlPipeCarry; // Partial last line carried between control pipe reads
 	
 	/* Private methods: */
 	void rawDepthFrameDispatcher(const Kinect::FrameBuffer& frameBuffer); // Callback receiving raw depth frames from the Kinect camera; forwards them to the frame filter and rain maker objects

@@ -88,6 +88,10 @@ void ShockwaveManager::spawn(const BumpEvent& e,double time)
 	if(s>1.0)
 		s=1.0;
 
+	/* Ignore zero-strength bumps; an invisible wave would still evict a live ring from the pool: */
+	if(s<=0.0)
+		return;
+
 	Shockwave w;
 	w.origin=e.position;
 	w.startTime=time;

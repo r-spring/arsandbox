@@ -1,14 +1,20 @@
 #!/bin/bash
-# Improved neon world script with error handling
+# Neon world script: switch to the NeonRainbow colormap.
+# Anchors the control pipe next to this script (like the other world scripts)
+# so it works no matter the caller's working directory.
 
-# Use non-blocking write with timeout
-if command -v timeout >/dev/null 2>&1; then
-    # Use timeout command if available
-    timeout 1s bash -c 'echo "colormap NeonRainbow.cpt" > pipe.fifo' 2>/dev/null
-else
-    # Fallback: try to write with error handling
-    echo "colormap NeonRainbow.cpt" > pipe.fifo 2>/dev/null || true
-fi
+export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
 
-# Exit successfully regardless of write result
+send() {
+	if [ ! -p "$PIPE" ]; then
+		echo "Control pipe not found: $PIPE"
+		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
+		exit 1
+	fi
+	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
+		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
+	sleep 0.12
+}
+
+send "colormap NeonRainbow.cpt"
 exit 0

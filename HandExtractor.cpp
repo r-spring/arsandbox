@@ -252,18 +252,19 @@ void* HandExtractor::extractorThreadMethod(void)
 		lastInputFrameVersion=inputFrameVersion;
 		}
 		
-		/* Prepare a new output hand list: */
-		HandList& newHandList=extractedHands.startNewValue();
+		/* Prepare a new output hand list, stamped with the depth frame's capture time: */
+		TimestampedHandList& newVal=extractedHands.startNewValue();
+		newVal.timeStamp=frame.timeStamp;
 		
 		/* Extract hands from the new input frame: */
-		extractHands(frame.getData<DepthPixel>(),newHandList,0);
+		extractHands(frame.getData<DepthPixel>(),newVal.hands,0);
 		
 		/* Finalize the new extracted hands list in the output buffer: */
 		extractedHands.postNewValue();
 		
 		/* Pass the new output frame to the registered receiver: */
 		if(handsExtractedFunction!=0)
-			(*handsExtractedFunction)(newHandList);
+			(*handsExtractedFunction)(newVal.hands);
 		}
 	
 	return 0;
@@ -626,6 +627,7 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 		long sumX=0; // Accumulator for boundary-centroid x
 		long sumY=0; // Accumulator for boundary-centroid y
 		double perimEuclid=0.0; // Euclidean boundary perimeter (diagonal steps weighted sqrt(2))
+		double sumDepth=0.0; // Accumulator for depth-corrected depth along the blob boundary
 		do
 			{
 			/* Check if the current snake sits on a corner: */
@@ -689,9 +691,11 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 				cornerDist2=centerElevation2;
 				}
 
-			/* Accumulate the boundary centroid over the snake's center point: */
+			/* Accumulate the boundary centroid and boundary depth over the snake's center point: */
 			sumX+=snakeMid->x;
 			sumY+=snakeMid->y;
+			ptrdiff_t bOff=ptrdiff_t(snakeMid->y)*ptrdiff_t(depthFrameSize[0])+ptrdiff_t(snakeMid->x);
+			sumDepth+=pixelDepthCorrection!=0?double(pixelDepthCorrection[bOff].correct(float(depthFrame[bOff]))):double(depthFrame[bOff]);
 
 			if(imgPtr!=0)
 				{
@@ -933,12 +937,13 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 					icy=0;
 				if(icy>=int(depthFrameSize[1]))
 					icy=int(depthFrameSize[1])-1;
+				/* Sample depth at the centroid only if it actually lies inside this blob and is a valid foreground pixel; otherwise fall back to the average boundary depth (blob ID image has a one-pixel border, hence the +1 offsets): */
 				ptrdiff_t cOff=ptrdiff_t(icy)*ptrdiff_t(depthFrameSize[0])+ptrdiff_t(icx);
 				float fistDepth;
-				if(pixelDepthCorrection!=0)
-					fistDepth=pixelDepthCorrection[cOff].correct(float(depthFrame[cOff]));
+				if(blobIdImage[(ptrdiff_t(icy)+1)*ptrdiff_t(biStride)+(ptrdiff_t(icx)+1)]==blobId&&depthFrame[cOff]<=maxFgDepth)
+					fistDepth=pixelDepthCorrection!=0?pixelDepthCorrection[cOff].correct(float(depthFrame[cOff])):float(depthFrame[cOff]);
 				else
-					fistDepth=float(depthFrame[cOff]);
+					fistDepth=float(sumDepth/double(perimCount));
 
 				/* Equivalent-circle radius in depth-image pixels: */
 				float fistRadius=Math::sqrt(float(area)/float(Math::Constants<double>::pi));
@@ -948,7 +953,10 @@ void HandExtractor::extractHands(const HandExtractor::DepthPixel* depthFrame,Han
 				fistHand.center=depthProjection.transform(Point(cx,cy,fistDepth));
 				fistHand.radius=Geometry::dist(fistHand.center,depthProjection.transform(Point(cx+fistRadius,cy,fistDepth)));
 				fistHand.fingerCount=0;
-				hands.push_back(fistHand);
+
+				/* Only accept blobs whose camera-space radius is plausible for a closed fist (in cm, world units): */
+				if(fistHand.radius>=3.0&&fistHand.radius<=12.0)
+					hands.push_back(fistHand);
 				}
 			}
 

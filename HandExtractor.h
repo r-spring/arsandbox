@@ -57,6 +57,15 @@ class HandExtractor
 		};
 	
 	typedef std::vector<Hand> HandList; // Type for lists of hand positions
+
+	struct TimestampedHandList // Hand list stamped with its depth frame's capture time
+		{
+		/* Elements: */
+		public:
+		double timeStamp; // Capture time of the depth frame the hands were extracted from
+		HandList hands; // The extracted hands
+		};
+
 	typedef Misc::FunctionCall<const HandList&> HandsExtractedFunction; // Type for functions called when a new hand list has been extracted
 	
 	private:
@@ -98,7 +107,7 @@ class HandExtractor
 	float fistRoundness; // Minimum compactness (4*pi*A/P^2, 1.0=disk) to accept a blob as a closed fist
 	unsigned int minFistArea,maxFistArea; // Blob pixel-area range accepted as a fist
 
-	Threads::TripleBuffer<HandList> extractedHands; // Triple buffer of lists of extracted hands
+	Threads::TripleBuffer<TimestampedHandList> extractedHands; // Triple buffer of time-stamped lists of extracted hands
 	HandsExtractedFunction* handsExtractedFunction; // Function called when a new list of extracted hands is ready
 	
 	/* Private methods: */
@@ -162,7 +171,11 @@ class HandExtractor
 		}
 	const HandList& getLockedExtractedHands(void) const // Returns the most recently locked output list of extracted hands
 		{
-		return extractedHands.getLockedValue();
+		return extractedHands.getLockedValue().hands;
+		}
+	double getLockedTimeStamp(void) const // Returns the capture time of the depth frame from which the most recently locked hand list was extracted
+		{
+		return extractedHands.getLockedValue().timeStamp;
 		}
 	};
 

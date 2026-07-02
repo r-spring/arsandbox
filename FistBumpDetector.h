@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #ifndef FISTBUMPDETECTOR_INCLUDED
 #define FISTBUMPDETECTOR_INCLUDED
 
+#include <utility>
 #include <vector>
 
 #include "FistBumpTypes.h"
@@ -56,6 +57,7 @@ class FistBumpDetector
 		double time;
 		};
 	std::vector<Fire> recentFires_;
+	std::vector<std::pair<int,int> > firedPairs_; // Pairs (min id,max id) that fired and have not yet separated
 	/* Snapshot of the previous frame's tracks, for merge detection: */
 	std::vector<TrackedHand> prevTracks_;
 	double prevTime_;
