@@ -418,6 +418,23 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addCrustColor(gl_FragCoord.xy,baseColor);\n\
 					\n";
 				}
+
+			/* Add the abyss creature overlay (whale-vs-kraken silhouettes) on top: */
+			if(abyssEnabled)
+				{
+				/* The main fragment unit needs its own declaration of the
+				   water texture-coordinate varying to pass it to the overlay
+				   (the external shader files re-declare it privately): */
+				fragmentVaryings+="\
+					varying vec2 waterTexCoord; // Texture coordinate for water level texture\n";
+				fragmentDeclarations+="\
+					void addAbyssColor(in vec2,inout vec4);\n";
+				shader.addShader(compileFragmentShader("SurfaceAddAbyss"));
+				fragmentMain+="\
+					/* Add the abyss creature overlay: */\n\
+					addAbyssColor(waterTexCoord,baseColor);\n\
+					\n";
+				}
 			}
 
 		/* Finish the fragment shader's main function: */
@@ -438,8 +455,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
-		/* Must cover the worst-case lockstep walk below (currently 26 registered on the widest path, incl. crustSampler); grow this if uniforms are added: */
-		shader.setNumUniforms(28);
+		/* Must cover the worst-case lockstep walk below (currently 29 registered on the widest path, incl. crustSampler + 3 abyss creature uniforms); grow this if uniforms are added: */
+		shader.setNumUniforms(31);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -492,6 +509,14 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			/* Query the crust bloom overlay uniform (registered inside the water block, after the water uniforms): */
 			if(crustField!=0)
 				shader.setUniformLocation("crustSampler");
+
+			/* Query the abyss creature overlay uniforms (after crustSampler, before the shockwave block — order matches the uploads in renderSinglePass): */
+			if(abyssEnabled)
+				{
+				shader.setUniformLocation("creatureCount");
+				shader.setUniformLocation("creaturePos");
+				shader.setUniformLocation("creatureParam");
+				}
 			}
 		shader.setUniformLocation("shockwaveCount");
 		shader.setUniformLocation("shockwaves");
@@ -601,7 +626,8 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 waterTable(0),crustField(0),advectWaterTexture(false),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
-	 numShockwaves(0),shockwaveRingWidth(3.0f)
+	 numShockwaves(0),shockwaveRingWidth(3.0f),
+	 abyssEnabled(false),numCreatures(0)
 	{
 	for(int i=0;i<8;++i)
 		for(int j=0;j<4;++j)
@@ -611,6 +637,12 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 			}
 	for(int i=0;i<4;++i)
 		shockwaveBasePlane[i]=0.0f;
+	for(int i=0;i<6;++i)
+		for(int j=0;j<4;++j)
+			{
+			creaturePositions[i][j]=0.0f;
+			creatureParams[i][j]=0.0f;
+			}
 
 	/* Initialize default water color to blue: */
 	waterColor[0]=0.0f;
@@ -640,6 +672,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceIlluminate.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddWaterColor.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddCrust.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
+	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddAbyss.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.startPolling();
 	}
 
@@ -788,6 +821,30 @@ void SurfaceRenderer::setCrustField(CrustField* newCrustField)
 	{
 	crustField=newCrustField;
 	++surfaceSettingsVersion;
+	}
+
+void SurfaceRenderer::setAbyssEnabled(bool newAbyssEnabled)
+	{
+	if(abyssEnabled!=newAbyssEnabled)
+		{
+		abyssEnabled=newAbyssEnabled;
+		++surfaceSettingsVersion;
+		}
+	}
+
+void SurfaceRenderer::setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4])
+	{
+	numCreatures=count;
+	if(numCreatures>6)
+		numCreatures=6;
+	if(numCreatures<0)
+		numCreatures=0;
+	for(int i=0;i<numCreatures;++i)
+		for(int j=0;j<4;++j)
+			{
+			creaturePositions[i][j]=positions[i][j];
+			creatureParams[i][j]=params[i][j];
+			}
 	}
 
 void SurfaceRenderer::setAdvectWaterTexture(bool newAdvectWaterTexture)
@@ -1003,6 +1060,14 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		/* Bind the crust bloom state texture (matches the crustSampler registration inside the water block): */
 		if(crustField!=0)
 			dataItem->heightMapShader.uploadUniform(crustField->bindStateTexture(contextData,textureTracker,true));
+
+		/* Upload the abyss creature uniforms (matches the registration order after crustSampler): */
+		if(abyssEnabled)
+			{
+			dataItem->heightMapShader.uploadUniform(GLint(numCreatures));
+			dataItem->heightMapShader.uploadUniform4v(6,&creaturePositions[0][0]);
+			dataItem->heightMapShader.uploadUniform4v(6,&creatureParams[0][0]);
+			}
 		}
 
 	/* Upload the fistbump energy-wave shockwaves: */

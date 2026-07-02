@@ -73,6 +73,8 @@ class SurfaceRenderer;
 class WaterTable2;
 class PropertyGridCreator;
 class CrustField;
+class NavField;
+class AbyssGame;
 class HandExtractor;
 typedef Misc::FunctionCall<GLContextData&> AddWaterFunction;
 namespace FistBump {
@@ -229,6 +231,17 @@ class Sandbox:public Vrui::Application,public GLObject
 	PropertyGridCreator* propertyGridCreator; // Object to create water simulation property grids from color camera images
 	CrustField* crustField; // Bioluminescent crust bloom ("sparkling crustaceans") overlay; NULL if water simulation is off
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
+	NavField* navField; // Whale-vs-kraken navigation field; NULL if the abyss game is disabled
+	AbyssGame* abyssGame; // Whale-vs-kraken game state; NULL if the abyss game is disabled
+	bool abyssEnabled; // Whether the abyss game overlay is currently active (toggled via control pipe)
+	double abyssSeaLevel; // Virtual sea level for whale navigability (world units)
+	double abyssWhaleDraft; // Whale draft below sea level (world units)
+	GLfloat abyssCreatureSize; // Creature render scale (water-grid cells per body unit)
+	GLfloat* abyssBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered) for the nav field
+	volatile bool abyssBathymetryReady; // Set by the grid read-back callback when abyssBathymetry holds fresh data
+	bool abyssBathymetryPending; // True while a grid read-back request is in flight
+	double abyssNextTerrainTime; // Next application time to request a terrain read-back
+	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table
 	bool addWaterFunctionRegistered; // Flag if the water adding function is currently registered with the water table

@@ -110,6 +110,10 @@ class SurfaceRenderer:public GLObject
 	GLfloat shockwaveColors[8][4]; // rgb=glow color, a=amplitude
 	GLfloat shockwaveRingWidth; // Wavefront half-thickness (camera units)
 	GLfloat shockwaveBasePlane[4]; // Base plane (nx,ny,nz,-offset), normalized, camera space (cm)
+	bool abyssEnabled; // Whether the abyss creature overlay (whale-vs-kraken) composites into the surface shader
+	int numCreatures; // Number of active abyss creatures (0..6)
+	GLfloat creaturePositions[6][4]; // xy=position (water-grid texel space), z=heading (radians), w=animPhase
+	GLfloat creatureParams[6][4]; // x=species (0=whale,1=kraken), y=scale (water-grid cells/body unit), z=glow, w=fightFlash
 
 	/* Private methods: */
 	void shaderSourceFileChanged(const IO::FileMonitor::Event& event); // Callback called when one of the external shader source files is changed
@@ -143,6 +147,8 @@ class SurfaceRenderer:public GLObject
 	void setAnimationTime(double newAnimationTime); // Sets the time for water animation in seconds
 	void setShockwaves(int count,const GLfloat (*waves)[4],const GLfloat (*colors)[4],GLfloat ringWidth); // Sets active fistbump energy-wave shockwaves (camera-space origins)
 	void setShockwaveBasePlane(const GLfloat plane[4]); // Sets the base plane for in-plane ring distance
+	void setAbyssEnabled(bool newAbyssEnabled); // Enables/disables the abyss creature overlay (triggers shader rebuild)
+	void setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4]); // Sets active abyss creatures (water-grid texel space)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings
 	#if 0
 	void renderGlobalAmbientHeightMap(GLuint heightColorMapTexture,GLContextData& contextData) const; // Renders the global ambient component of the surface as an illuminated height map in the current OpenGL context using the given pixel-corner elevation texture and 1D height color map

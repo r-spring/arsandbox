@@ -1,0 +1,185 @@
+/***********************************************************************
+AbyssGame - Whale-vs-kraken creature simulation for the Into the Deep
+AR Sandbox feature (Phase 3). Owns creature state and game logic:
+whales spawn in shallows and descend toward krakens via NavField
+gradient-following; krakens lurk in deep basins; contact triggers a
+fight whose outcome is tilted by how the crowd has sculpted the terrain.
+Pure CPU logic, no Vrui/OpenGL dependency. Part of the SARndbox
+Into the Deep feature.
+Copyright (c) 2026.
+
+This file is part of the Augmented Reality Sandbox (SARndbox).
+
+The Augmented Reality Sandbox is free software; you can redistribute it
+and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation; either version 2 of the
+License, or (at your option) any later version.
+
+The Augmented Reality Sandbox is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with the Augmented Reality Sandbox; if not, write to the Free Software
+Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
+***********************************************************************/
+
+#ifndef ABYSSGAME_INCLUDED
+#define ABYSSGAME_INCLUDED
+
+#include <random>
+#include <vector>
+
+/* Forward declaration — full definition in NavField.h */
+class NavField;
+
+class AbyssGame
+	{
+	/* Embedded classes: */
+	public:
+	static const int maxCreatures=6;
+
+	struct Creature
+		{
+		int   species;    // 0 = whale, 1 = kraken
+		float x,y;        // nav-grid coordinates
+		float heading;    // radians, 0 = +X direction
+		float animPhase;  // accumulates with speed; drives shader animation
+		float scale;      // render scale multiplier (1.0 = nominal)
+		float glow;       // 0..1; raised when highlighted or fighting
+		float fightFlash; // 0..1; pulses at ~4 Hz during FIGHT state
+		int   state;      // internal state enum, exposed for debugging/telemetry
+		};
+
+	/* Creature state enum values (stored in Creature::state): */
+	enum WhaleState
+		{
+		WHALE_WANDER    = 0,
+		WHALE_DESCEND   = 1,
+		WHALE_DIG_HINT  = 2,
+		WHALE_ENGAGE    = 3,
+		WHALE_FIGHT     = 4,
+		WHALE_RESPAWN   = 5
+		};
+
+	enum KrakenState
+		{
+		KRAKEN_LURK     = 10,
+		KRAKEN_REVEALED = 11,
+		KRAKEN_FIGHT    = 12,
+		KRAKEN_RESPAWN  = 13
+		};
+
+	/* Constructors and destructors: */
+	explicit AbyssGame(unsigned int randomSeed);
+
+	/* Methods: */
+
+	/* Set the desired creature counts; clamped so total <= maxCreatures. */
+	void setCounts(int newNumWhales,int newNumKrakens);
+
+	/* Despawn all creatures and respawn them at default positions. */
+	void reset(void);
+
+	/* Advance the simulation by timeStep seconds.
+	   Calls navField.setSources() with current kraken positions and
+	   navField.recompute() as needed, then drives creature state machines. */
+	void update(double timeStep,NavField& navField);
+
+	/* Creature read-back: */
+	int             getNumCreatures(void) const;
+	const Creature& getCreature(int index) const;
+
+	/* Sonar-ping hook: returns true exactly once per frame when a fight
+	   strike occurs this frame, writing the nav-grid position of the strike
+	   into pingX/pingY (caller should forward to waveBurst). */
+	bool pollSonarPing(float& pingX,float& pingY);
+
+	/* Manual spawn helpers (called from control-pipe handlers): */
+	void spawnWhale(void);
+	void spawnKraken(void);
+
+	/* Optional terrain elevation hint (nav-grid resolution, row-major).
+	   Call alongside navField.updateTerrain() when terrain changes.
+	   Used to bias whale spawns toward shallow edges and kraken spawns
+	   toward the deepest basins.  If never called, placement falls back
+	   to navigability-mask heuristics. */
+	void setTerrainHint(const float* elevations,int w,int h);
+
+	/* Elements: */
+	private:
+
+	/* ---- per-creature internal state (parallel to creatures[]) ---- */
+	struct CreaturePriv
+		{
+		double fightTimer;   // seconds remaining in FIGHT state
+		double respawnTimer; // counts down to respawn
+		int    fightPartner; // index of the opponent during FIGHT/RESPAWN
+		float  wanderAngle;  // current wander-turn target (radians)
+		double wanderTimer;  // seconds until next wander direction change
+		float  hintX,hintY; // cached DIG_HINT position
+		float  spawnX,spawnY;// home spawn point (re-used on respawn)
+		};
+
+	/* ---- members ---- */
+	int numWhales;
+	int numKrakens;
+
+	std::vector<Creature>     creatures;   // flat array, whales first
+	std::vector<CreaturePriv> priv;        // same indexing as creatures[]
+
+	std::mt19937 rng;
+
+	/* Terrain hint (nav-grid resolution): */
+	int             hintW,hintH;
+	std::vector<float> terrainHint; // empty until setTerrainHint() is called
+
+	/* Sonar ping: set by update(), consumed by pollSonarPing(). */
+	bool  pendingPing;
+	float pingX_,pingY_;
+
+	/* True when kraken positions have changed and navField needs recompute. */
+	bool navDirty;
+
+	/* False until the first population happened with a usable nav field;
+	   creatures placed before any terrain arrived are re-homed once. */
+	bool spawnsValid;
+
+	/* Kraken source cells passed to NavField last frame (cell-snapped keys);
+	   setSources is skipped while these are unchanged. */
+	std::vector<int> lastSrcCells;
+
+	/* ---- private helpers ---- */
+
+	/* Place a new creature in the array, choosing an appropriate spawn point. */
+	void initWhale(int index,NavField& navField);
+	void initKraken(int index,NavField& navField);
+
+	/* Find a spawn position in the navigable shallows (high elevation
+	   navigable cell near a non-navigable region boundary).
+	   Returns false if the nav field has no navigable cells. */
+	bool findShallowSpawn(NavField& navField,float& outX,float& outY);
+
+	/* Find a spawn position in the deep basins (maximally distant navigable
+	   cell from all edges, or lowest elevation cell if terrain hint present). */
+	bool findDeepSpawn(NavField& navField,float& outX,float& outY);
+
+	/* Compute whale fighting strength: f(channel bottleneck + depth drop). */
+	float whaleStrength(int wIdx,NavField& navField) const;
+
+	/* Compute kraken fighting strength: f(lair depth + enclosure fraction). */
+	float krakenStrength(int kIdx,NavField& navField) const;
+
+	/* Resolve fight between whale wIdx and kraken kIdx.
+	   Kills one, schedules respawn for the other. */
+	void resolveFight(int wIdx,int kIdx,NavField& navField);
+
+	/* Update a single whale creature given index. */
+	void updateWhale(int i,double dt,NavField& navField);
+
+	/* Update a single kraken creature given index. */
+	void updateKraken(int i,double dt,NavField& navField);
+	};
+
+#endif

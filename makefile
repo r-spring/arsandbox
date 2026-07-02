@@ -188,6 +188,8 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    HandTracker.cpp \
                    FistBumpDetector.cpp \
                    Shockwave.cpp \
+                   NavField.cpp \
+                   AbyssGame.cpp \
                    HuffmanBuilder.cpp \
                    IntraFrameCompressor.cpp \
                    InterFrameCompressor.cpp \

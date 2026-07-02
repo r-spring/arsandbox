@@ -105,6 +105,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "WaterRenderer.h"
 #include "PropertyGridCreator.h"
 #include "CrustField.h"
+#include "NavField.h"
+#include "AbyssGame.h"
 #include "HandExtractor.h"
 #include "HandTracker.h"
 #include "FistBumpDetector.h"
@@ -805,6 +807,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
+	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
+	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
@@ -884,6 +888,13 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double crustBandWidth=cfg.retrieveValue<double>("./crustBandWidth",12.0);
 	double crustBloomTime=cfg.retrieveValue<double>("./crustBloomTime",4.0);
 	double crustDisturbThreshold=cfg.retrieveValue<double>("./crustDisturbThreshold",0.3);
+	/* Abyss whale-vs-kraken game parameters (cm values are scaled by the sandbox scale factor below): */
+	abyssEnabled=cfg.retrieveValue<bool>("./abyssGame",false);
+	double abyssSeaLevelCm=cfg.retrieveValue<double>("./abyssSeaLevel",0.0);
+	double abyssWhaleDraftCm=cfg.retrieveValue<double>("./abyssWhaleDraft",2.0);
+	int abyssNumWhales=cfg.retrieveValue<int>("./abyssNumWhales",1);
+	int abyssNumKrakens=cfg.retrieveValue<int>("./abyssNumKrakens",1);
+	abyssCreatureSize=cfg.retrieveValue<GLfloat>("./abyssCreatureSize",16.0f);
 	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
 	
 	/* Process command line parameters: */
@@ -1332,6 +1343,16 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		crustField->setDisturbThreshold(GLfloat(crustDisturbThreshold*sf));
 		crustField->setEnabled(crustEnabled);
 
+		/* Create the whale-vs-kraken abyss game (nav field + creature sim); it reads
+		   terrain via the grid read-back path and needs the water simulation: */
+		abyssSeaLevel=abyssSeaLevelCm*sf;
+		abyssWhaleDraft=abyssWhaleDraftCm*sf;
+		navField=new NavField;
+		navField->setSeaLevel(float(abyssSeaLevel),float(abyssWhaleDraft));
+		abyssGame=new AbyssGame(20260702u);
+		abyssGame->setCounts(abyssNumWhales,abyssNumKrakens);
+		abyssBathymetry=new GLfloat[size_t(wtSize[0]-1)*size_t(wtSize[1]-1)];
+
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
 
@@ -1434,6 +1455,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				{
 				rsIt->surfaceRenderer->setWaterTable(waterTable);
 				rsIt->surfaceRenderer->setCrustField(crustField);
+				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
 				rsIt->surfaceRenderer->setAdvectWaterTexture(true);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
@@ -1501,6 +1523,9 @@ Sandbox::~Sandbox(void)
 	
 	/* Delete helper objects: */
 	delete handExtractor;
+	delete abyssGame;
+	delete navField;
+	delete[] abyssBathymetry;
 	delete crustField;
 	delete propertyGridCreator;
 	delete waterTable;
@@ -1578,6 +1603,14 @@ bool isToken(const std::string& token,const char* pattern)
 	}
 
 }
+
+void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,void* userData)
+	{
+	/* Called from display() after the bathymetry grid has been written into
+	   abyssBathymetry; flag it for consumption by the next frame() call: */
+	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
+	thisPtr->abyssBathymetryReady=true;
+	}
 
 void Sandbox::frame(void)
 	{
@@ -1701,12 +1734,81 @@ void Sandbox::frame(void)
 			}
 		}
 
+	/* Update the whale-vs-kraken abyss game and gather creature uniforms: */
+	GLfloat crPos[6][4];
+	GLfloat crParam[6][4];
+	int crCount=0;
+	if(abyssEnabled&&abyssGame!=0&&navField!=0&&waterTable!=0)
+		{
+		double now=Vrui::getApplicationTime();
+
+		/* Feed freshly read-back terrain to the nav field and the spawn heuristics: */
+		if(abyssBathymetryReady)
+			{
+			const Size& wts=waterTable->getSize();
+			navField->updateTerrain(abyssBathymetry,int(wts[0])-1,int(wts[1])-1);
+			abyssGame->setTerrainHint(abyssBathymetry,int(wts[0])-1,int(wts[1])-1);
+			abyssBathymetryReady=false;
+			abyssBathymetryPending=false;
+			}
+
+		/* Request a fresh terrain grid a few times per second (the read-back
+		   happens in display() via the shared GridRequest slot): */
+		if(!abyssBathymetryPending&&now>=abyssNextTerrainTime)
+			{
+			if(gridRequest.requestGrids(abyssBathymetry,0,0,&Sandbox::abyssReadBackCallback,this))
+				{
+				abyssBathymetryPending=true;
+				abyssNextTerrainTime=now+0.25;
+				}
+			}
+
+		/* Advance the creature simulation: */
+		abyssGame->update(Vrui::getFrameTime(),*navField);
+
+		/* Fire a sonar ping (energy-wave burst) on a fight strike: */
+		float pingNavX,pingNavY;
+		if(abyssGame->pollSonarPing(pingNavX,pingNavY)&&fistBumpEnabled&&shockwaveManager!=0)
+			{
+			const WaterTable2::Box& dom=waterTable->getDomain();
+			double wx=dom.min[0]+(double(pingNavX)+0.5)/double(navField->getWidth())*(dom.max[0]-dom.min[0]);
+			double wy=dom.min[1]+(double(pingNavY)+0.5)/double(navField->getHeight())*(dom.max[1]-dom.min[1]);
+			FistBump::BumpEvent e;
+			e.position=FistBump::Vec2(wx,wy);
+			e.strength=0.8;
+			e.time=now;
+			shockwaveManager->spawn(e,now);
+			}
+
+		/* Convert live creatures from nav-grid to water-grid texel coordinates: */
+		const Size& wts=waterTable->getSize();
+		float navToWaterX=float(wts[0])/float(navField->getWidth());
+		float navToWaterY=float(wts[1])/float(navField->getHeight());
+		int numLive=abyssGame->getNumCreatures();
+		for(int i=0;i<numLive&&crCount<6;++i)
+			{
+			const AbyssGame::Creature& c=abyssGame->getCreature(i);
+			if(c.state==AbyssGame::WHALE_RESPAWN||c.state==AbyssGame::KRAKEN_RESPAWN)
+				continue;
+			crPos[crCount][0]=c.x*navToWaterX;
+			crPos[crCount][1]=c.y*navToWaterY;
+			crPos[crCount][2]=c.heading;
+			crPos[crCount][3]=c.animPhase;
+			crParam[crCount][0]=GLfloat(c.species);
+			crParam[crCount][1]=abyssCreatureSize*c.scale;
+			crParam[crCount][2]=c.glow;
+			crParam[crCount][3]=c.fightFlash;
+			++crCount;
+			}
+		}
+
 	/* Update all surface renderers: */
 	for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
 		{
 		rsIt->surfaceRenderer->setAnimationTime(Vrui::getApplicationTime());
 		rsIt->surfaceRenderer->setShockwaves(swCount,swWaves,swColors,waveRingWidth);
 		rsIt->surfaceRenderer->setShockwaveBasePlane(shockwaveBasePlaneVec4);
+		rsIt->surfaceRenderer->setCreatures(crCount,crPos,crParam);
 		}
 	
 	/* Check if there is a control command on the control pipe: */
@@ -2161,6 +2263,53 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"Wrong number of arguments for crustDisturb control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"abyss"))
+					{
+					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						{
+						if(abyssGame!=0)
+							{
+							abyssEnabled=isToken(tokens[1],"on");
+							for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+								if(rsIt->surfaceRenderer!=0)
+									rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled);
+							}
+						else
+							std::cerr<<"abyss control pipe command ignored: water simulation off"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong argument for abyss control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"abyssReset"))
+					{
+					if(abyssGame!=0)
+						abyssGame->reset();
+					}
+				else if(isToken(tokens[0],"abyssSeaLevel"))
+					{
+					if(tokens.size()>=2&&tokens.size()<=3)
+						{
+						if(navField!=0)
+							{
+							abyssSeaLevel=atof(tokens[1].c_str())*crustCmScale;
+							if(tokens.size()==3)
+								abyssWhaleDraft=atof(tokens[2].c_str())*crustCmScale;
+							navField->setSeaLevel(float(abyssSeaLevel),float(abyssWhaleDraft));
+							}
+						}
+					else
+						std::cerr<<"Wrong number of arguments for abyssSeaLevel control pipe command (expected <seaLevelCm> [<whaleDraftCm>])"<<std::endl;
+					}
+				else if(isToken(tokens[0],"spawnWhale"))
+					{
+					if(abyssGame!=0)
+						abyssGame->spawnWhale();
+					}
+				else if(isToken(tokens[0],"spawnKraken"))
+					{
+					if(abyssGame!=0)
+						abyssGame->spawnKraken();
 					}
 				else
 					std::cerr<<"Unrecognized control pipe command "<<tokens[0]<<std::endl;
