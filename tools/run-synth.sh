@@ -11,9 +11,15 @@
 #   tools/run-synth.sh [seconds] [-- extra SARndbox args]
 #   tools/run-synth.sh regen [seconds]     # force-regenerate the stream
 #
+# Environment:
+#   SANDBOX_GPU=nvidia   render via NVIDIA PRIME offload (sets
+#                        __NV_PRIME_RENDER_OFFLOAD=1 and
+#                        __GLX_VENDOR_LIBRARY_NAME=nvidia); unset = default GPU
+#
 # Examples:
 #   tools/run-synth.sh                 # 60s stream (generated if missing), run
 #   tools/run-synth.sh regen 120       # regenerate a 120s stream, then run
+#   SANDBOX_GPU=nvidia tools/run-synth.sh   # run on the NVIDIA GPU via PRIME
 ###############################################################################
 set -e
 DIR="$(cd "$(dirname "$0")/.." && pwd)"   # arsandbox-5.1 root
@@ -27,6 +33,14 @@ SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
 if [ ! -f tools/synth.depth ] || [ ! -f tools/synth.color ] || [ "$REGEN" = "1" ]; then
 	echo "Generating ${SECS}s synthetic stream (tools/synth.color/.depth)..."
 	tools/synth-kinect "$SECS" tools/synth
+fi
+
+if [ "${SANDBOX_GPU:-}" = "nvidia" ]; then
+	export __NV_PRIME_RENDER_OFFLOAD=1
+	export __GLX_VENDOR_LIBRARY_NAME=nvidia
+	echo "GPU mode: NVIDIA PRIME render offload"
+else
+	echo "GPU mode: default (set SANDBOX_GPU=nvidia for NVIDIA PRIME offload)"
 fi
 
 echo "Launching SARndbox on the synthetic stream (windowed; press Esc to quit, F11 fullscreen)."
