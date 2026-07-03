@@ -237,6 +237,10 @@ class Sandbox:public Vrui::Application,public GLObject
 	double abyssSeaLevel; // Virtual sea level for whale navigability (world units)
 	double abyssWhaleDraft; // Whale draft below sea level (world units)
 	GLfloat abyssCreatureSize; // Creature render scale (water-grid cells per body unit)
+	std::string worldNextCommand; // Shell command run by the "Next World" key event (empty disables)
+	std::string worldPrevCommand; // Shell command run by the "Previous World" key event (empty disables)
+	bool kbCycleOn; // Shadow state: whether keyboard-controlled color cycling is on
+	float kbCycleSpeed; // Shadow state: current keyboard-controlled color cycle speed
 	GLfloat* abyssBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered) for the nav field
 	volatile bool abyssBathymetryReady; // Set by the grid read-back callback when abyssBathymetry holds fresh data
 	bool abyssBathymetryPending; // True while a grid read-back request is in flight

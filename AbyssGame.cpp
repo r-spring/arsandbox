@@ -321,10 +321,15 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	float sy=static_cast<float>(navField.getHeight())/2.0f;
 	findShallowSpawn(navField,sx,sy);
 
-	/* Jitter slightly so multiple whales don't stack. */
+	/* Jitter slightly so multiple whales don't stack — but never off the
+	   navigable region (a whale on non-navigable sand can never descend): */
 	std::uniform_real_distribution<float> jit(-1.5f,1.5f);
-	sx+=jit(rng);
-	sy+=jit(rng);
+	float jx=jit(rng),jy=jit(rng);
+	if(navField.isNavigable(sx+jx,sy+jy))
+		{
+		sx+=jx;
+		sy+=jy;
+		}
 
 	c.x=sx;
 	c.y=sy;
@@ -365,9 +370,14 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	float ky=static_cast<float>(navField.getHeight())/2.0f;
 	findDeepSpawn(navField,kx,ky);
 
+	/* Jitter, but never off the navigable region: */
 	std::uniform_real_distribution<float> jit(-1.0f,1.0f);
-	kx+=jit(rng);
-	ky+=jit(rng);
+	float jx=jit(rng),jy=jit(rng);
+	if(navField.isNavigable(kx+jx,ky+jy))
+		{
+		kx+=jx;
+		ky+=jy;
+		}
 
 	c.x=kx;
 	c.y=ky;
@@ -959,6 +969,10 @@ void AbyssGame::update(double timeStep,NavField& navField)
 	   up so creatures don't idle at the grid centre forever: */
 	if(!spawnsValid)
 		{
+		/* Terrain may have arrived since last frame; the early-idle return
+		   below skips the recompute in the sources block, so refresh the
+		   nav mask here (no-op when nothing is dirty): */
+		navField.recompute();
 		float probeX,probeY;
 		if(findShallowSpawn(navField,probeX,probeY))
 			{
@@ -1004,6 +1018,25 @@ void AbyssGame::update(double timeStep,NavField& navField)
 		{
 		initKraken(static_cast<int>(creatures.size()),navField);
 		++actualKrakens;
+		}
+
+	/* No usable terrain yet: idle in place with animation only. Running the
+	   full state machines here would fight the bogus center-stacked
+	   placement (instant ENGAGE/FIGHT between creatures at the fallback
+	   spawn) before the real terrain arrives: */
+	if(!spawnsValid)
+		{
+		for(int i=0;i<static_cast<int>(creatures.size());++i)
+			{
+			Creature& c=creatures[i];
+			c.state=(c.species==0)?int(WHALE_WANDER):int(KRAKEN_LURK);
+			c.glow=(c.species==0)?WANDER_GLOW:0.1f;
+			c.fightFlash=0.0f;
+			c.animPhase+=static_cast<float>(timeStep);
+			priv[i].fightPartner=-1;
+			}
+		pendingPing=false;
+		return;
 		}
 
 	/* Restore the whales-first ordering the index ranges below rely on;

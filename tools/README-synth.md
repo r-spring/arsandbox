@@ -4,9 +4,10 @@
 `.color` + `.depth` pair in the exact `Kinect::FrameSaver` format) so
 SARndbox can run **without a physical Kinect and without calibration**.
 
-The scene is a straight-down depth camera over a sandbox: **a central hill
-that declines smoothly to 0 elevation at the box edges**, streamed at 30 fps
-with mild per-pixel sensor noise (a real stream, not a static frame). The
+The scene is a straight-down depth camera over a sandbox: **a planar slope
+tilted from a 26 cm high left edge down to 0 cm at the right edge**, streamed
+at 30 fps with mild per-pixel sensor noise (a real stream, not a static
+frame). The
 generator also emits a matching `BoxLayout.txt` so the geometry is
 self-consistent.
 
@@ -44,7 +45,7 @@ printf 'waterColor 0.2 0.8 1.0\n' > bin/pipe.fifo
 printf 'addWater 0.5\n'    > bin/pipe.fifo      # faucet (negative drains)
 printf 'waveBurst 1.0\n'   > bin/pipe.fifo      # fire a fistbump energy wave from the center
 ```
-Fistbump proper (two hands) can't be exercised from this static-hill stream —
+Fistbump proper (two hands) can't be exercised from this static-terrain stream —
 use `waveBurst` to test the energy-wave rendering, or synthesize a stream with
 moving blobs later.
 
@@ -54,8 +55,9 @@ moving blobs later.
 - Color uses the raw (non-Theora) path: `streamHeaderSize=0`, so the reader
   synthesizes gray from a per-frame timestamp only — no color pixels are
   written. SARndbox ignores color for the sandbox.
-- Geometry: camera 100 cm above a flat sandbox; hill peak +25 cm at center,
-  0 at the frame's half-height radius. Depth encoded as tenths of a mm; the
-  affine depth projection + BoxLayout base plane (`z=-100`) are kept in sync
-  by the generator. Edit the `static const` constants at the top of
-  `synth-kinect.cpp` to change the hill or box size.
+- Geometry: camera 100 cm above the sandbox; terrain ramps linearly from
+  +26 cm at the left edge down to 0 cm at the right edge (a tilted plane).
+  Depth encoded as tenths of a mm; the affine depth projection + BoxLayout
+  base plane (`z=-100`) are kept in sync by the generator. Edit the
+  `HIGH`/`LOW` (and other `static const`) constants at the top of
+  `synth-kinect.cpp` to change the slope or box size.

@@ -193,8 +193,11 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 	/* Darkness gate: compute perceived brightness of the current surface.
 	   Creatures are only visible on dark deep water/abyss — they fade out
 	   smoothly over bright shallow colours (sand, lit water). */
+	/* TUNE: water rendering (reflection + wake) lifts even deep zones to
+	   ~0.5 luma, so the gate window sits well above the bare-colormap
+	   values it was first designed for: */
 	float luma = dot(baseColor.rgb, vec3(0.299, 0.587, 0.114));
-	float darknessGate = 1.0 - smoothstep(0.25, 0.55, luma);
+	float darknessGate = 1.0 - smoothstep(0.5, 0.8, luma);
 
 	/* Early-out: nothing to draw if we are over a bright surface AND
 	   there are no creatures (avoids all uniform reads on shallow sand). */

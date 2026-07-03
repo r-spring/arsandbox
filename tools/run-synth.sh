@@ -1,9 +1,10 @@
 #!/bin/bash
 ###############################################################################
 # Run SARndbox off a fully SYNTHETIC Kinect stream — no physical Kinect, no
-# calibration. Renders a central hill that declines to 0 elevation at the box
-# edges, as a real 30fps stream. The control pipe is enabled so you can drive
-# worlds / color animations / fistbump via bin/*.sh scripts and pipe commands.
+# calibration. Renders a planar slope tilted from a 26 cm high left edge down
+# to a 0 cm right edge, as a real 30fps stream. The control pipe is enabled
+# so you can drive worlds / color animations / fistbump via bin/*.sh scripts
+# and pipe commands.
 # The synthetic box layout is passed via -slf, so the live calibration file
 # etc/BoxLayout.txt is never touched.
 #
@@ -30,9 +31,15 @@ REGEN=0
 if [ "${1:-}" = "regen" ]; then REGEN=1; shift; fi
 SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
 
-if [ ! -f tools/synth.depth ] || [ ! -f tools/synth.color ] || [ "$REGEN" = "1" ]; then
-	echo "Generating ${SECS}s synthetic stream (tools/synth.color/.depth)..."
-	tools/synth-kinect "$SECS" tools/synth
+# Scene selection: SYNTH_SCENE=ramp (default; static slope) or abyss
+# (whale-vs-kraken game test: shelf/ridge/basin + a channel that digs itself
+# open at t=20..30s). Each scene keeps its own stream files.
+SCENE="${SYNTH_SCENE:-ramp}"
+if [ "$SCENE" = "ramp" ]; then PFX=tools/synth; else PFX="tools/synth-$SCENE"; fi
+
+if [ ! -f "$PFX.depth" ] || [ ! -f "$PFX.color" ] || [ "$REGEN" = "1" ]; then
+	echo "Generating ${SECS}s synthetic stream ($PFX.color/.depth, scene=$SCENE)..."
+	tools/synth-kinect "$SECS" "$PFX" "$SCENE"
 fi
 
 if [ "${SANDBOX_GPU:-}" = "nvidia" ]; then
@@ -45,4 +52,13 @@ fi
 
 echo "Launching SARndbox on the synthetic stream (windowed; press Esc to quit, F11 fullscreen)."
 echo "Control pipe: bin/pipe.fifo — try:  bin/next-world.sh   or   printf 'colorCycle 1 15\\n' > bin/pipe.fifo"
-exec ./bin/SARndbox -f tools/synth -uhm -slf "$DIR/tools/synth-boxlayout.txt" -cp bin/pipe.fifo "$@"
+
+# Hold the control pipe open for writing for the app's lifetime: a FIFO with
+# no writer reads EOF at startup, after which SARndbox's CommandDispatcher
+# closes the pipe and never accepts commands again.
+[ -p bin/pipe.fifo ] || mkfifo bin/pipe.fifo
+sleep 100000 > bin/pipe.fifo &
+PIPE_KEEPALIVE=$!
+trap 'kill $PIPE_KEEPALIVE 2>/dev/null' EXIT
+
+./bin/SARndbox -f "$PFX" -uhm -slf "$DIR/$PFX-boxlayout.txt" -cp bin/pipe.fifo "$@"

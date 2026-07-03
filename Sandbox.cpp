@@ -808,6 +808,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
+	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
@@ -895,6 +896,9 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	int abyssNumWhales=cfg.retrieveValue<int>("./abyssNumWhales",1);
 	int abyssNumKrakens=cfg.retrieveValue<int>("./abyssNumKrakens",1);
 	abyssCreatureSize=cfg.retrieveValue<GLfloat>("./abyssCreatureSize",16.0f);
+	/* Shell commands run by the world-switching key events (relative to the CWD the app was launched from): */
+	worldNextCommand=cfg.retrieveString("./worldNextCommand","bin/next-world.sh");
+	worldPrevCommand=cfg.retrieveString("./worldPrevCommand","bin/previous-world.sh");
 	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
 	
 	/* Process command line parameters: */
@@ -1487,6 +1491,19 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	addEventTool("Pause Topography",0,0);
 	addEventTool("Set Roughness",0,1);
 	addEventTool("Set Absorption",0,2);
+
+	/* Festival keyboard actions (bind to number keys via the per-application
+	   Vrui config, e.g. ~/.config/Vrui-14.1/Applications/SARndbox.cfg; the
+	   generated tool class names are VruiApplicationEventToolClass3..10 in
+	   this registration order — keep repo copy etc/vrui-app-SARndbox.cfg in sync): */
+	addEventTool("Previous World",0,3);
+	addEventTool("Next World",0,4);
+	addEventTool("Color Cycle Slower",0,5);
+	addEventTool("Color Cycle Faster",0,6);
+	addEventTool("Wave Burst",0,7);
+	addEventTool("Spawn Whale",0,8);
+	addEventTool("Spawn Kraken",0,9);
+	addEventTool("Abyss Reset",0,10);
 	
 	if(!controlPipeName.empty())
 		{
@@ -1768,6 +1785,28 @@ void Sandbox::frame(void)
 
 		/* Advance the creature simulation: */
 		abyssGame->update(Vrui::getFrameTime(),*navField);
+
+		/* Optional state dump for headless debugging (SARNDBOX_ABYSS_DEBUG=1): */
+		static const bool abyssDebug=getenv("SARNDBOX_ABYSS_DEBUG")!=0;
+		if(abyssDebug)
+			{
+			static double nextDump=0.0;
+			if(now>=nextDump)
+				{
+				nextDump=now+2.0;
+				std::cerr<<"[abyss t="<<now<<"]";
+				for(int i=0;i<abyssGame->getNumCreatures();++i)
+					{
+					const AbyssGame::Creature& c=abyssGame->getCreature(i);
+					std::cerr<<" #"<<i<<(c.species==0?" whale":" kraken")
+					         <<" st="<<c.state
+					         <<" ("<<c.x<<","<<c.y<<")"
+					         <<" d="<<navField->getDistance(c.x,c.y)
+					         <<" g="<<c.glow;
+					}
+				std::cerr<<std::endl;
+				}
+			}
 
 		/* Fire a sonar ping (energy-wave burst) on a fight strike: */
 		float pingNavX,pingNavY;
@@ -2716,7 +2755,90 @@ void Sandbox::eventCallback(Vrui::Application::EventID eventId,Vrui::InputDevice
 				/* Update absorption rate: */
 				if(propertyGridCreator!=0)
 					propertyGridCreator->requestAbsorptionGrid(GLfloat(waterAbsorptionSlider->getValue()));
-				
+
+				break;
+
+			case 3:
+				/* Previous world (run the curated world-rotation script in the background): */
+				if(!worldPrevCommand.empty())
+					{
+					std::string cmd=worldPrevCommand+" >/dev/null 2>&1 &";
+					if(system(cmd.c_str())!=0)
+						{ /* Script missing or failed to launch; not fatal */ }
+					}
+				break;
+
+			case 4:
+				/* Next world: */
+				if(!worldNextCommand.empty())
+					{
+					std::string cmd=worldNextCommand+" >/dev/null 2>&1 &";
+					if(system(cmd.c_str())!=0)
+						{ /* Script missing or failed to launch; not fatal */ }
+					}
+				break;
+
+			case 5:
+				/* Color cycle slower; below the floor, turn cycling off: */
+				kbCycleSpeed/=1.5f;
+				if(kbCycleSpeed<2.0f)
+					{
+					kbCycleSpeed=10.0f;
+					kbCycleOn=false;
+					}
+				for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+					if(rsIt->elevationColorMap!=0)
+						rsIt->elevationColorMap->setColorCycling(kbCycleOn,kbCycleSpeed);
+				break;
+
+			case 6:
+				/* Color cycle faster; first press turns cycling on at base speed: */
+				if(!kbCycleOn)
+					{
+					kbCycleOn=true;
+					kbCycleSpeed=10.0f;
+					}
+				else
+					{
+					kbCycleSpeed*=1.5f;
+					if(kbCycleSpeed>60.0f)
+						kbCycleSpeed=60.0f;
+					}
+				for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+					if(rsIt->elevationColorMap!=0)
+						rsIt->elevationColorMap->setColorCycling(kbCycleOn,kbCycleSpeed);
+				break;
+
+			case 7:
+				/* Wave burst (sonar ping) at the sandbox center: */
+				if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
+					{
+					double now=Vrui::getApplicationTime();
+					const WaterTable2::Box& dom=waterTable->getDomain();
+					FistBump::BumpEvent e;
+					e.position=FistBump::Vec2(0.5*(dom.min[0]+dom.max[0]),0.5*(dom.min[1]+dom.max[1]));
+					e.strength=1.0;
+					e.time=now;
+					shockwaveManager->spawn(e,now);
+					}
+				break;
+
+			case 8:
+				/* Spawn a whale: */
+				if(abyssGame!=0)
+					abyssGame->spawnWhale();
+				break;
+
+			case 9:
+				/* Spawn a kraken: */
+				if(abyssGame!=0)
+					abyssGame->spawnKraken();
+				break;
+
+			case 10:
+				/* Reset the abyss game: */
+				if(abyssGame!=0)
+					abyssGame->reset();
 				break;
 			}
 		}

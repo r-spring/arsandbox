@@ -5,11 +5,15 @@ Kinect::FrameSaver) so SARndbox can be run WITHOUT a physical Kinect and
 WITHOUT calibration, via:  SARndbox -f <prefix>
 
 The synthetic scene is a straight-down depth camera looking at a sandbox:
-a single central hill that declines smoothly to 0 elevation at the box
-edges. It is a real multi-frame stream at 30 fps (with realistic per-pixel
-sensor noise), NOT a static frame, so the water sim / frame averaging run
-as with a live sensor. Also emits a matching BoxLayout so the geometry is
-self-consistent.
+a slope tilted across the box — the terrain ramps from a 26 cm high edge
+on the left down to 0 cm (base plane / sea level) on the right, the same
+tilt in every row. The ramp is piecewise so the drab top of the default
+colormap (grayscale 14..25 cm, dark-red blend 9..14 cm) is squeezed into
+narrow strips on the left and the colorful 0..9 cm bands (green, sand,
+brown, red) get most of the frame width. It is a real multi-frame stream at
+30 fps (with realistic per-pixel sensor noise), NOT a static frame, so the
+water sim / frame averaging run as with a live sensor. Also emits a
+matching BoxLayout so the geometry is self-consistent.
 
 Usage: synth-kinect [seconds=60] [prefix=tools/synth]
 Copyright (c) 2026. GNU GPL v2 or later.
@@ -18,6 +22,7 @@ Copyright (c) 2026. GNU GPL v2 or later.
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -46,32 +51,91 @@ static const double SX=BOX_W/double(W); // cm per pixel, x
 static const double SY=BOX_D/double(H); // cm per pixel, y
 static const double CX=double(W)/2.0;   // frame center px
 static const double CY=double(H)/2.0;   // frame center py
-static const double PEAK=27.0;   // hill peak (cm): a small amount above the +25 colormap top (white), so only a small central cap exceeds it
-static const double EDGE=-6.0;   // frame-edge elevation (cm): a thin blue rim below sea level, so the whole colormap range shows as a shallow grade
-static const double RMAX=double(H)/2.0; // hill reaches EDGE elevation at this radius (px)
-static const double PI=3.14159265358979323846;
+static const double HIGH=26.0;   // left-edge elevation (cm): just above the +25 colormap top (white), so the high end shows a thin white cap
+static const double LOW=0.0;     // right-edge elevation (cm): the base plane / sea level (green land-start of the colormap)
+/* Piecewise ramp breakpoints: the default colormap is grayscale from 14cm up
+   and a drab dark-red->gray blend from 9..14cm, so give those bands only a
+   sliver of width and spread the colorful 0..9cm range over the rest. */
+static const double E1=14.0;     // bottom of the gray/white summit band (cm)
+static const double T1=0.10;     // fraction of frame width for the gray/white band
+static const double E2=9.0;      // bottom of the dark-red->gray blend band (cm)
+static const double T2=0.25;     // cumulative width fraction up to the end of that blend band
 /* Depth encoding: rawDepth (tenths of a mm) = (CAM_H - elevation)*10.
    depthProjection maps (px,py,rawDepth) -> camera (x,y,z) cm with z = -rawDepth/10.
    Flat sand (elev 0) -> rawDepth 1000 -> z=-100; a +25cm hill -> rawDepth 750 -> z=-75. */
 
-static double hillElevation(int x,int y)
+static double hillElevation(int x,int /*y*/)
 	{
-	double dx=double(x)-CX;
-	double dy=double(y)-CY;
-	double r=std::sqrt(dx*dx+dy*dy);
-	double t=r/RMAX;
-	if(t>=1.0)
-		return EDGE;
-	/* Raised-cosine dome: PEAK at center, EDGE at r==RMAX — gives a shallow
-	   full-range grade so all colormap bands show, with only a small central
-	   cap above the +25 cm white line. */
-	return EDGE+(PEAK-EDGE)*0.5*(1.0+std::cos(PI*t));
+	/* Slope across the box: HIGH at the left column (x==0) ramping down to
+	   LOW at the right column (x==W-1). Independent of y, so every row is the
+	   same tilt — a sloping hill, not a central mound. Piecewise-linear in
+	   three segments so the drab gray/white and dark-red map bands stay
+	   narrow and the colorful low bands get most of the frame. */
+	double t=double(x)/double(W-1); // 0 at left, 1 at right
+	if(t<T1)
+		return HIGH+(E1-HIGH)*(t/T1);
+	if(t<T2)
+		return E1+(E2-E1)*((t-T1)/(T2-T1));
+	return E2+(LOW-E2)*((t-T2)/(1.0-T2));
+	}
+
+/* ---- "abyss" scene: whale-vs-kraken game test (Into the Deep Phase 3) ----
+   A shallow shelf on the left (whale zone, below sea level), a sand ridge in
+   the middle (above the navigable line: the barrier), and a deep basin on the
+   right (kraken lair). A channel through the ridge at mid-height "digs
+   itself" between DIG_START and DIG_END seconds, simulating the crowd opening
+   a path: the whale should go DIG_HINT -> DESCEND -> ENGAGE -> FIGHT.
+   Below-zero terrain also gives the colormap dark low bands, so creatures
+   pass the shader's darkness gate. All elevations in cm. */
+static const double SHORE_E=8.0;     // left-edge shore elevation
+static const double SHELF_E=-8.0;    // whale shelf elevation (navigable at seaLevel 0 / draft 2)
+static const double RIDGE_E=6.0;     // barrier ridge elevation (non-navigable)
+static const double BASIN_E=-26.0;   // kraken basin floor (keep above the -30 colormap bottom)
+static const double CHANNEL_E=-8.0;  // dug channel floor elevation
+static const int    SHORE_X0=0,SHORE_X1=60;    // shore ramp band (px)
+static const int    RIDGE_X0=200,RIDGE_X1=280; // ridge band (px)
+static const int    BASIN_X0=340;              // basin floor from here to the right edge
+static const int    CHANNEL_HALF=28;           // channel half-height (px) around the mid row
+static const double DIG_START=20.0;  // seconds: channel starts opening
+static const double DIG_END=30.0;    // seconds: channel fully open
+
+static double abyssElevation(int x,int y,double t)
+	{
+	/* Dig progress 0..1: */
+	double dig=(t-DIG_START)/(DIG_END-DIG_START);
+	if(dig<0.0) dig=0.0;
+	if(dig>1.0) dig=1.0;
+
+	if(x<SHORE_X1)
+		{
+		/* Shore ramp: SHORE_E at the left edge down to SHELF_E: */
+		double s=double(x-SHORE_X0)/double(SHORE_X1-SHORE_X0);
+		return SHORE_E+(SHELF_E-SHORE_E)*s;
+		}
+	if(x<RIDGE_X0)
+		return SHELF_E; // whale shelf
+	if(x<RIDGE_X1)
+		{
+		/* Ridge band; the channel corridor at mid-height digs down over time: */
+		if(std::abs(y-int(CY))<=CHANNEL_HALF)
+			return RIDGE_E+(CHANNEL_E-RIDGE_E)*dig;
+		return RIDGE_E;
+		}
+	if(x<BASIN_X0)
+		{
+		/* Descent from the ridge foot down to the basin floor: */
+		double s=double(x-RIDGE_X1)/double(BASIN_X0-RIDGE_X1);
+		return SHELF_E+(BASIN_E-SHELF_E)*s;
+		}
+	return BASIN_E; // kraken basin
 	}
 
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope) or "abyss" (whale-vs-kraken test w/ timed channel dig)
+	bool abyssScene=strcmp(scene,"abyss")==0;
 	const int fps=30;
 	const int nframes=seconds*fps;
 	Size depthSize(W,H);
@@ -122,17 +186,30 @@ int main(int argc,char** argv)
 	/* Depth frame writer (writes its own sub-header). Color is raw (handled above). */
 	DepthFrameWriter depthWriter(*df,depthSize);
 
-	/* Precompute the static hill's base raw-depth per pixel. */
+	/* Precompute the scene's base raw-depth per pixel (t=0 state): */
 	std::vector<int> baseRaw(size_t(W)*H);
 	for(int y=0;y<H;++y)
 		for(int x=0;x<W;++x)
-			baseRaw[size_t(y)*W+x]=int((CAM_H-hillElevation(x,y))*10.0+0.5);
+			{
+			double e=abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
+			baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
+			}
 
 	/* Emit the frames. */
 	unsigned int seed=2463534242u;
 	for(int f=0;f<nframes;++f)
 		{
 		double ts=double(f)/double(fps);
+
+		/* Abyss scene: the ridge channel digs itself open between DIG_START
+		   and DIG_END — refresh just the channel band while it changes: */
+		if(abyssScene&&ts>=DIG_START&&ts<=DIG_END+0.5)
+			{
+			int y0=int(CY)-CHANNEL_HALF,y1=int(CY)+CHANNEL_HALF;
+			for(int y=y0;y<=y1;++y)
+				for(int x=RIDGE_X0;x<RIDGE_X1;++x)
+					baseRaw[size_t(y)*W+x]=int((CAM_H-abyssElevation(x,y,ts))*10.0+0.5);
+			}
 
 		/* Depth frame: hill + small per-pixel sensor noise (~+-2mm). */
 		FrameBuffer depth(depthSize,size_t(W)*H*sizeof(FrameSource::DepthPixel));
