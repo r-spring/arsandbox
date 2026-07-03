@@ -18,8 +18,8 @@ send() {
 
 echo "Switching to Twilight Zone world..."
 send "colorMap TwilightZone.cpt"
-send "waterColor 0.03 0.10 0.34"
-send "waterReflectionColor 0.15 0.28 0.55"
+send "waterColor 0.16 0.25 0.45"
+send "waterReflectionColor 0.24 0.68 0.77"
 send "useContourLines off"
 send "colorCycle 1 4"
 send "waterSpeed 0.6"

@@ -62,6 +62,44 @@ static const float FIGHT_RNG_SCALE         = 0.3f;  // max drama-RNG additive to
 /* Enclosure scan radius around kraken lair (nav cells): */
 static const int   ENCLOSURE_RADIUS        = 3;
 
+/* ---- Fight choreography (upgrade 1) ---- */
+static const float FIGHT_ORBIT_RADIUS      = 1.5f;  // nav-cells; circling-duel orbit radius
+static const float FIGHT_ORBIT_SPEED_MIN   = 1.2f;  // rad/s; orbital angular speed at fight start
+static const float FIGHT_ORBIT_SPEED_MAX   = 4.5f;  // rad/s; orbital angular speed as timer runs out
+static const float FIGHT_LUNGE_AMOUNT      = 1.1f;  // nav-cells; peak inward dash toward opponent
+static const float FIGHT_LUNGE_WIDTH       = 0.14f; // fraction of duration each lunge envelope spans
+/* Lunge trigger points, as fraction of fightTimer remaining (fight duration). */
+static const float FIGHT_LUNGE_FRACS[3]    = {0.75f,0.45f,0.15f};
+static const float FIGHT_FLASH_LUNGE_GAIN  = 0.6f;  // extra fightFlash added at a lunge peak
+static const float FIGHT_FLASH_SHIMMER     = 0.35f; // low-level 4Hz shimmer amplitude between lunges
+
+/* ---- Victory lap (upgrade 2) ---- */
+static const float VICTORY_DURATION        = 2.5f;  // seconds of celebratory circling
+static const float VICTORY_SPEED           = 4.5f;  // nav-cells/s during the victory lap
+static const float VICTORY_TURN_RATE       = 4.0f;  // rad/s heading spin (tight circle)
+static const float VICTORY_GLOW            = 0.95f; // elevated glow during the victory lap
+
+/* ---- Idle micro-behaviour (upgrade 3) ---- */
+static const float WHALE_SLAP_INTERVAL_MIN = 6.0f;  // seconds; min gap between whale tail slaps
+static const float WHALE_SLAP_INTERVAL_MAX =12.0f;  // seconds; max gap between whale tail slaps
+static const float WHALE_SLAP_DURATION     = 0.6f;  // seconds; length of a tail-slap event
+static const float WHALE_SLAP_GLOW_PEAK    = 0.6f;  // peak glow blip during a tail slap
+static const float WHALE_SLAP_ANIM_SURGE   = 6.0f;  // extra animPhase advance rate during a slap
+static const float KRAKEN_FLARE_INTERVAL_MIN=8.0f;  // seconds; min gap between tentacle flares
+static const float KRAKEN_FLARE_INTERVAL_MAX=15.0f; // seconds; max gap between tentacle flares
+static const float KRAKEN_FLARE_DURATION   = 0.8f;  // seconds; length of a tentacle-flare event
+static const float KRAKEN_FLARE_GLOW_PEAK  = 0.4f;  // peak glow during a tentacle flare
+static const float KRAKEN_FLARE_GLOW_BASE  = 0.1f;  // baseline lurk glow the flare rises from
+
+/* ---- Dig-hint nose bump (upgrade 4) ---- */
+static const float DIG_BUMP_PERIOD         = 2.0f;  // seconds per nudge-and-recoil cycle
+static const float DIG_BUMP_AMOUNT         = 1.0f;  // nav-cells; peak nudge toward the gap
+
+/* Shared pi constants (file scope; the per-function TWO_PI locals below
+   pre-date this and are left untouched to keep diffs local). */
+static const float ABYSS_PI     = 3.14159265358979f;
+static const float ABYSS_TWO_PI = 6.28318530717959f;
+
 /***************************
 Methods of class AbyssGame:
 ***************************/
@@ -301,11 +339,18 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	c.animPhase =0.0f;
 
 	CreaturePriv p;
-	p.fightTimer  =0.0;
-	p.respawnTimer=0.0;
-	p.fightPartner=-1;
+	p.fightTimer   =0.0;
+	p.fightDuration=0.0;
+	p.respawnTimer =0.0;
+	p.fightPartner =-1;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
+	p.orbitCx=0.0f;
+	p.orbitCy=0.0f;
+	p.orbitAngle=0.0f;
+	p.victoryTimer=0.0;
+	p.microActive =0.0;
+	p.bumpPhase   =0.0f;
 
 	std::uniform_real_distribution<float> angleDist(0.0f,
 	    2.0f*3.14159265358979f);
@@ -316,6 +361,11 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	p.wanderAngle=c.heading+turnDist(rng);
 	std::uniform_real_distribution<double> timerDist(0.5,WANDER_TURN_INTERVAL);
 	p.wanderTimer=timerDist(rng);
+
+	/* Seed the first tail-slap countdown. */
+	std::uniform_real_distribution<double> slapDist(WHALE_SLAP_INTERVAL_MIN,
+	    WHALE_SLAP_INTERVAL_MAX);
+	p.microTimer=slapDist(rng);
 
 	float sx=static_cast<float>(navField.getWidth())/2.0f;
 	float sy=static_cast<float>(navField.getHeight())/2.0f;
@@ -353,11 +403,18 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	c.animPhase =0.0f;
 
 	CreaturePriv p;
-	p.fightTimer  =0.0;
-	p.respawnTimer=0.0;
-	p.fightPartner=-1;
+	p.fightTimer   =0.0;
+	p.fightDuration=0.0;
+	p.respawnTimer =0.0;
+	p.fightPartner =-1;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
+	p.orbitCx=0.0f;
+	p.orbitCy=0.0f;
+	p.orbitAngle=0.0f;
+	p.victoryTimer=0.0;
+	p.microActive =0.0;
+	p.bumpPhase   =0.0f;
 
 	std::uniform_real_distribution<float> angleDist(0.0f,
 	    2.0f*3.14159265358979f);
@@ -365,6 +422,11 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.wanderAngle=c.heading;
 	std::uniform_real_distribution<double> timerDist(1.0,3.0);
 	p.wanderTimer=timerDist(rng);
+
+	/* Seed the first tentacle-flare countdown. */
+	std::uniform_real_distribution<double> flareDist(KRAKEN_FLARE_INTERVAL_MIN,
+	    KRAKEN_FLARE_INTERVAL_MAX);
+	p.microTimer=flareDist(rng);
 
 	float kx=static_cast<float>(navField.getWidth())/2.0f;
 	float ky=static_cast<float>(navField.getHeight())/2.0f;
@@ -534,10 +596,12 @@ void AbyssGame::resolveFight(int wIdx,int kIdx,NavField& navField)
 		priv[kIdx].fightPartner=-1;
 
 		creatures[wIdx].state=WHALE_WANDER;
-		creatures[wIdx].glow =WANDER_GLOW;
+		creatures[wIdx].glow =VICTORY_GLOW;
 		creatures[wIdx].fightFlash=0.0f;
 		priv[wIdx].fightPartner=-1;
-		/* Whale wanders victorious at the fight site — natural. */
+		/* Victory lap: winning whale does a tight, bright celebratory circle
+		   at the fight site before settling back into its normal wander. */
+		priv[wIdx].victoryTimer=VICTORY_DURATION;
 		}
 	else
 		{
@@ -549,10 +613,108 @@ void AbyssGame::resolveFight(int wIdx,int kIdx,NavField& navField)
 		priv[wIdx].fightPartner=-1;
 
 		creatures[kIdx].state=KRAKEN_LURK;
-		creatures[kIdx].glow =0.1f;
+		creatures[kIdx].glow =VICTORY_GLOW;
 		creatures[kIdx].fightFlash=0.0f;
 		priv[kIdx].fightPartner=-1;
+		/* Victory lap: winning kraken does a tight, bright celebratory circle
+		   before sinking back to its normal lurking drift. */
+		priv[kIdx].victoryTimer=VICTORY_DURATION;
 		}
+	}
+
+/* ---------------------------------------------------------------
+   Fight-choreography helpers (file-local; no heap, no state)
+   --------------------------------------------------------------- */
+
+namespace {
+
+/* Bell-shaped 0..1 envelope centred on `center` with half-width `width`,
+   evaluated at `t` (all in the same units, here fraction-of-duration). */
+inline float lungeBell(float t,float center,float width)
+	{
+	if(width<=0.0f) return 0.0f;
+	float u=(t-center)/width;
+	return std::exp(-u*u);
+	}
+
+/* Combined lunge intensity 0..1 at fight-progress fraction `frac01`
+   (0 at the start of the fight, 1 at resolution). Peaks near each entry of
+   FIGHT_LUNGE_FRACS, which are expressed as fightTimer-remaining fractions
+   (so remainingFrac = 1 - frac01). */
+inline float lungeIntensity(float frac01)
+	{
+	float remaining=1.0f-frac01;
+	float best=0.0f;
+	for(int l=0;l<3;++l)
+		{
+		float b=lungeBell(remaining,FIGHT_LUNGE_FRACS[l],FIGHT_LUNGE_WIDTH);
+		if(b>best) best=b;
+		}
+	return best;
+	}
+
+} // anonymous namespace
+
+/* ---------------------------------------------------------------
+   Circling-duel orbit + lunge motion (shared by both combatants)
+   --------------------------------------------------------------- */
+
+void AbyssGame::stepFightOrbit(int i,double dt,NavField& navField)
+	{
+	Creature&     c=creatures[i];
+	CreaturePriv& p=priv[i];
+
+	/* Fight progress in [0,1]: 0 at fight start, 1 at resolution. Guard
+	   against a zero/garbage duration (shouldn't happen, but keep robust). */
+	float frac01=0.0f;
+	if(p.fightDuration>1.0e-4)
+		{
+		frac01=static_cast<float>(1.0-p.fightTimer/p.fightDuration);
+		if(frac01<0.0f) frac01=0.0f;
+		if(frac01>1.0f) frac01=1.0f;
+		}
+
+	/* Angular speed ramps up as the fight runs down (frac01 -> 1). */
+	float omega=FIGHT_ORBIT_SPEED_MIN
+	    +(FIGHT_ORBIT_SPEED_MAX-FIGHT_ORBIT_SPEED_MIN)*frac01;
+	p.orbitAngle+=omega*static_cast<float>(dt);
+	while(p.orbitAngle> ABYSS_PI) p.orbitAngle-=ABYSS_TWO_PI;
+	while(p.orbitAngle<-ABYSS_PI) p.orbitAngle+=ABYSS_TWO_PI;
+
+	/* Lunge pulls the combatant inward toward the opponent (shrinks radius). */
+	float lunge=lungeIntensity(frac01);
+	float radius=FIGHT_ORBIT_RADIUS-FIGHT_LUNGE_AMOUNT*lunge;
+	if(radius<0.0f) radius=0.0f;
+
+	float ca=std::cos(p.orbitAngle);
+	float sa=std::sin(p.orbitAngle);
+	float nx=p.orbitCx+radius*ca;
+	float ny=p.orbitCy+radius*sa;
+
+	/* Clamp to the grid (orbit may relax navigability like ENGAGE does). */
+	float maxX=static_cast<float>(navField.getWidth() -1);
+	float maxY=static_cast<float>(navField.getHeight()-1);
+	if(nx<0.0f) nx=0.0f;
+	if(nx>maxX) nx=maxX;
+	if(ny<0.0f) ny=0.0f;
+	if(ny>maxY) ny=maxY;
+	c.x=nx;
+	c.y=ny;
+
+	/* Heading tracks the orbital (tangential) motion so the renderer shows the
+	   creature banking around its opponent; +90 deg from the radial bearing. */
+	c.heading=std::atan2(sa,ca)+0.5f*ABYSS_PI;
+
+	/* fightFlash: low-level 4 Hz shimmer between lunges, spiking at each lunge. */
+	float phase=static_cast<float>(p.fightTimer*FIGHT_FLASH_FREQ);
+	float shimmer=0.5f+FIGHT_FLASH_SHIMMER*std::sin(phase*ABYSS_TWO_PI)-FIGHT_FLASH_SHIMMER;
+	float flash=shimmer+FIGHT_FLASH_LUNGE_GAIN*lunge;
+	if(flash<0.0f) flash=0.0f;
+	if(flash>1.0f) flash=1.0f;
+	c.fightFlash=flash;
+
+	c.glow=FIGHT_GLOW;
+	c.animPhase+=static_cast<float>(WHALE_SPEED_ENGAGE*dt)*(0.5f+lunge);
 	}
 
 /* ---------------------------------------------------------------
@@ -605,12 +767,11 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				return;
 				}
 
-			/* Stay locked to fight partner until timer expires. */
+			/* Circling duel: both combatants orbit their cached midpoint on
+			   opposite sides, ramping angular speed and lunging inward at
+			   fixed points; stepFightOrbit writes position/heading/flash. */
 			p.fightTimer-=dt;
-			float phase=static_cast<float>(p.fightTimer*FIGHT_FLASH_FREQ);
-			c.fightFlash=0.5f+0.5f*std::sin(phase*TWO_PI);
-			c.glow=FIGHT_GLOW;
-			c.animPhase+=static_cast<float>(WHALE_SPEED_ENGAGE*dt);
+			stepFightOrbit(i,dt,navField);
 
 			if(p.fightTimer<=0.0)
 				resolveFight(i,p.fightPartner,navField);
@@ -619,6 +780,34 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 
 		case WHALE_WANDER:
 			{
+			/* Victory lap (upgrade 2): a just-won whale circles tightly and
+			   brightly for VICTORY_DURATION before resuming normal wandering.
+			   This runs before the descend/engage checks so the celebration
+			   isn't interrupted by an immediate new engagement. */
+			if(p.victoryTimer>0.0)
+				{
+				p.victoryTimer-=dt;
+				c.heading+=VICTORY_TURN_RATE*static_cast<float>(dt);
+				while(c.heading> 3.14159265f) c.heading-=TWO_PI;
+				while(c.heading<-3.14159265f) c.heading+=TWO_PI;
+				float vspeed=VICTORY_SPEED;
+				float vnx=c.x+std::cos(c.heading)*vspeed*static_cast<float>(dt);
+				float vny=c.y+std::sin(c.heading)*vspeed*static_cast<float>(dt);
+				float vmaxX=static_cast<float>(navField.getWidth() -1);
+				float vmaxY=static_cast<float>(navField.getHeight()-1);
+				if(vnx<0.0f) vnx=0.0f;
+				if(vnx>vmaxX) vnx=vmaxX;
+				if(vny<0.0f) vny=0.0f;
+				if(vny>vmaxY) vny=vmaxY;
+				/* Celebration relaxes navigability (like ENGAGE), still clamped. */
+				c.x=vnx;
+				c.y=vny;
+				c.animPhase+=vspeed*static_cast<float>(dt);
+				c.glow=VICTORY_GLOW;
+				c.fightFlash=0.0f;
+				return;
+				}
+
 			/* Check whether any navigable path to a kraken now exists. */
 			if(navField.getDistance(c.x,c.y)>=0.0f)
 				{
@@ -642,6 +831,38 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 					p.fightPartner=k;
 					return;
 					}
+				}
+
+			/* Idle micro-behaviour (upgrade 3): whale tail slap. Every
+			   WHALE_SLAP_INTERVAL_{MIN,MAX} seconds the whale briefly pauses,
+			   flicks its tail (animPhase surge) and blips its glow
+			   0.2 -> 0.6 -> 0.2 over WHALE_SLAP_DURATION seconds. */
+			if(p.microActive>0.0)
+				{
+				/* Progress 0..1 through the slap; triangular glow envelope. */
+				float sprog=1.0f-static_cast<float>(p.microActive/WHALE_SLAP_DURATION);
+				if(sprog<0.0f) sprog=0.0f;
+				if(sprog>1.0f) sprog=1.0f;
+				float tri=1.0f-std::fabs(2.0f*sprog-1.0f); // 0->1->0
+				c.glow=WANDER_GLOW+(WHALE_SLAP_GLOW_PEAK-WANDER_GLOW)*tri;
+				/* Tail flick: surge animPhase, hold position (the pause). */
+				c.animPhase+=WHALE_SLAP_ANIM_SURGE*static_cast<float>(dt);
+				p.microActive-=dt;
+				if(p.microActive<=0.0)
+					{
+					p.microActive=0.0;
+					std::uniform_real_distribution<double> slapDist(
+					    WHALE_SLAP_INTERVAL_MIN,WHALE_SLAP_INTERVAL_MAX);
+					p.microTimer=slapDist(rng);
+					c.glow=WANDER_GLOW;
+					}
+				return;
+				}
+			p.microTimer-=dt;
+			if(p.microTimer<=0.0)
+				{
+				p.microActive=WHALE_SLAP_DURATION;
+				return;
 				}
 
 			/* Meander: steer toward wanderAngle, update direction occasionally. */
@@ -765,18 +986,42 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 			   time below; dt alone would be a constant, not a pulse). */
 			float pulse=0.5f+0.5f*std::sin(c.animPhase*5.0f);
 			c.glow=DIG_HINT_GLOW*(0.7f+0.3f*pulse);
-			/* Subtle drift toward hint position. */
+
+			/* Direction toward the gap (unit vector). */
 			float dx=p.hintX-c.x;
 			float dy=p.hintY-c.y;
 			float d2=dx*dx+dy*dy;
-			if(d2>0.25f)
+			float ux=1.0f,uy=0.0f;
+			if(d2>1.0e-6f)
 				{
 				float d=std::sqrt(d2);
-				float speed=WHALE_SPEED_WANDER*0.3f;
-				c.x+=dx/d*speed*static_cast<float>(dt);
-				c.y+=dy/d*speed*static_cast<float>(dt);
+				ux=dx/d;
+				uy=dy/d;
 				c.heading=std::atan2(dy,dx);
 				}
+
+			/* Nose bump (upgrade 4): oscillate ~DIG_BUMP_AMOUNT cells along the
+			   gap direction with period DIG_BUMP_PERIOD, so the whale visibly
+			   nudges toward the gap and recoils — 'trying to dig'. Drive it by
+			   the phase derivative (velocity) so no anchor point is needed:
+			   x(t)=A*sin(w t)  =>  dx/dt = A*w*cos(w t). */
+			float omega=ABYSS_TWO_PI/DIG_BUMP_PERIOD;
+			p.bumpPhase+=omega*static_cast<float>(dt);
+			while(p.bumpPhase>ABYSS_TWO_PI) p.bumpPhase-=ABYSS_TWO_PI;
+			float bumpVel=DIG_BUMP_AMOUNT*omega*std::cos(p.bumpPhase);
+			float nx=c.x+ux*bumpVel*static_cast<float>(dt);
+			float ny=c.y+uy*bumpVel*static_cast<float>(dt);
+			/* Clamp to grid; the bump may cross the non-navigable gap edge like
+			   a nose poking at sand, so navigability is relaxed here. */
+			float maxX=static_cast<float>(navField.getWidth() -1);
+			float maxY=static_cast<float>(navField.getHeight()-1);
+			if(nx<0.0f) nx=0.0f;
+			if(nx>maxX) nx=maxX;
+			if(ny<0.0f) ny=0.0f;
+			if(ny>maxY) ny=maxY;
+			c.x=nx;
+			c.y=ny;
+
 			/* Periodically refresh hint. */
 			p.wanderTimer-=dt;
 			if(p.wanderTimer<=0.0)
@@ -810,19 +1055,34 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 
 			if(d2<FIGHT_RADIUS*FIGHT_RADIUS)
 				{
-				/* Trigger FIGHT on both sides. */
+				/* Trigger FIGHT on both sides and set up the circling duel:
+				   cache the shared orbit centre (their midpoint) and seed each
+				   combatant's orbital phase from its bearing to that centre so
+				   they start on opposite sides and bank around each other. */
 				std::uniform_real_distribution<float> fightDurDist(
 				    FIGHT_DURATION_MIN,FIGHT_DURATION_MAX);
 				double dur=fightDurDist(rng);
+				int k=p.fightPartner;
+
+				float cx=(c.x+creatures[k].x)*0.5f;
+				float cy=(c.y+creatures[k].y)*0.5f;
+
 				c.state=WHALE_FIGHT;
 				c.glow =FIGHT_GLOW;
-				p.fightTimer=dur;
+				p.fightTimer   =dur;
+				p.fightDuration=dur;
+				p.orbitCx=cx;
+				p.orbitCy=cy;
+				p.orbitAngle=std::atan2(c.y-cy,c.x-cx);
 
-				int k=p.fightPartner;
 				creatures[k].state=KRAKEN_FIGHT;
 				creatures[k].glow =FIGHT_GLOW;
-				priv[k].fightTimer=dur;
-				priv[k].fightPartner=i;
+				priv[k].fightTimer   =dur;
+				priv[k].fightDuration=dur;
+				priv[k].fightPartner =i;
+				priv[k].orbitCx=cx;
+				priv[k].orbitCy=cy;
+				priv[k].orbitAngle=std::atan2(creatures[k].y-cy,creatures[k].x-cx);
 				return;
 				}
 
@@ -876,17 +1136,58 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 
 		case KRAKEN_FIGHT:
 			{
+			/* Guard against a vanished/invalid partner (e.g. after a layout
+			   repartition or count change) exactly like the whale FIGHT guard;
+			   without a valid whale to orbit, drop back to lurking. */
+			if(p.fightPartner<0||p.fightPartner>=static_cast<int>(creatures.size())||
+			   creatures[p.fightPartner].species!=0)
+				{
+				c.state=KRAKEN_LURK;
+				c.glow =KRAKEN_FLARE_GLOW_BASE;
+				c.fightFlash=0.0f;
+				p.fightPartner=-1;
+				return;
+				}
+
+			/* Mirror the whale's circling duel from the kraken's cached orbit
+			   phase (seeded half a turn apart). Fight resolution is handled by
+			   the whale side to avoid a double-call. */
 			p.fightTimer-=dt;
-			float phase=static_cast<float>(p.fightTimer*FIGHT_FLASH_FREQ);
-			c.fightFlash=0.5f+0.5f*std::sin(phase*TWO_PI);
-			c.glow=FIGHT_GLOW;
-			/* Fight resolution is handled by the whale side to avoid double-call. */
+			stepFightOrbit(i,dt,navField);
 			return;
 			}
 
 		case KRAKEN_LURK:
 		case KRAKEN_REVEALED:
 			{
+			/* Victory lap (upgrade 2): a just-won kraken circles tightly and
+			   brightly for VICTORY_DURATION before sinking back to lurking.
+			   Runs before the reveal/drift logic so it isn't interrupted. */
+			if(p.victoryTimer>0.0)
+				{
+				p.victoryTimer-=dt;
+				c.heading+=VICTORY_TURN_RATE*static_cast<float>(dt);
+				while(c.heading> 3.14159265f) c.heading-=TWO_PI;
+				while(c.heading<-3.14159265f) c.heading+=TWO_PI;
+				float vspeed=VICTORY_SPEED;
+				float vnx=c.x+std::cos(c.heading)*vspeed*static_cast<float>(dt);
+				float vny=c.y+std::sin(c.heading)*vspeed*static_cast<float>(dt);
+				float vmaxX=static_cast<float>(navField.getWidth() -1);
+				float vmaxY=static_cast<float>(navField.getHeight()-1);
+				if(vnx<0.0f) vnx=0.0f;
+				if(vnx>vmaxX) vnx=vmaxX;
+				if(vny<0.0f) vny=0.0f;
+				if(vny>vmaxY) vny=vmaxY;
+				bool vmoved=(vnx!=c.x||vny!=c.y);
+				c.x=vnx;
+				c.y=vny;
+				if(vmoved) navDirty=true; // kraken moved, nav needs recompute
+				c.animPhase+=vspeed*static_cast<float>(dt);
+				c.glow=VICTORY_GLOW;
+				c.fightFlash=0.0f;
+				return;
+				}
+
 			/* Check whether any whale is nearby to REVEAL. */
 			bool anyNearby=false;
 			for(int w=0;w<numWhales;++w)
@@ -906,6 +1207,45 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 			float targetGlow=(c.state==KRAKEN_REVEALED)?REVEALED_GLOW:0.1f;
 			/* Smooth glow transition. */
 			c.glow+=(targetGlow-c.glow)*static_cast<float>(dt)*2.0f;
+
+			/* Idle micro-behaviour (upgrade 3): kraken tentacle flare. While
+			   lurking (not revealed — a revealed kraken already glows bright),
+			   every KRAKEN_FLARE_INTERVAL_{MIN,MAX} seconds the glow pulses
+			   KRAKEN_FLARE_GLOW_BASE -> _PEAK -> _BASE over
+			   KRAKEN_FLARE_DURATION seconds via a triangular envelope. */
+			if(p.microActive>0.0)
+				{
+				float fprog=1.0f-static_cast<float>(p.microActive/KRAKEN_FLARE_DURATION);
+				if(fprog<0.0f) fprog=0.0f;
+				if(fprog>1.0f) fprog=1.0f;
+				float tri=1.0f-std::fabs(2.0f*fprog-1.0f); // 0->1->0
+				float flareGlow=KRAKEN_FLARE_GLOW_BASE
+				    +(KRAKEN_FLARE_GLOW_PEAK-KRAKEN_FLARE_GLOW_BASE)*tri;
+				/* Only let the flare brighten (never dim a revealed kraken). */
+				if(flareGlow>c.glow) c.glow=flareGlow;
+				p.microActive-=dt;
+				if(p.microActive<=0.0)
+					{
+					p.microActive=0.0;
+					std::uniform_real_distribution<double> flareDist(
+					    KRAKEN_FLARE_INTERVAL_MIN,KRAKEN_FLARE_INTERVAL_MAX);
+					p.microTimer=flareDist(rng);
+					}
+				}
+			else
+				{
+				p.microTimer-=dt;
+				if(p.microTimer<=0.0&&c.state==KRAKEN_LURK)
+					p.microActive=KRAKEN_FLARE_DURATION;
+				else if(p.microTimer<=0.0)
+					{
+					/* Revealed — postpone the flare briefly rather than firing
+					   it while already bright. */
+					std::uniform_real_distribution<double> flareDist(
+					    KRAKEN_FLARE_INTERVAL_MIN,KRAKEN_FLARE_INTERVAL_MAX);
+					p.microTimer=flareDist(rng);
+					}
+				}
 
 			/* Slow drift within basin. */
 			p.wanderTimer-=dt;
@@ -1068,6 +1408,9 @@ void AbyssGame::update(double timeStep,NavField& navField)
 			{
 			Creature& c=creatures[i];
 			priv[i].fightPartner=-1;
+			/* A reindexed creature must not carry a stale victory lap into its
+			   new slot (it never actually won this frame). */
+			priv[i].victoryTimer=0.0;
 			if(c.state==WHALE_ENGAGE||c.state==WHALE_FIGHT)
 				{
 				c.state=WHALE_WANDER;

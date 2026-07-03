@@ -249,25 +249,38 @@ void ElevationColorMap::updateColorCycle(float animationTime)
 	if(!colorCyclingEnabled||originalColors==0)
 		return;
 
-	/* Update the phase based on animation time and speed: */
-	colorCyclePhase=animationTime*colorCycleSpeed;
+	/* Update the phase based on animation time and speed. The rate is scaled
+	   down (speed/100 revolutions per second) so the world scripts' historic
+	   speed values (2..45) map to a slow drift .. lively swirl range: */
+	colorCyclePhase=animationTime*colorCycleSpeed*0.01f;
 	colorCyclePhase=colorCyclePhase-Math::floor(colorCyclePhase); // Keep in range [0,1)
 
-	/* Calculate the shift amount in color entries: */
-	int numEntries=getNumEntries();
-	int shiftAmount=int(colorCyclePhase*float(numEntries));
+	/* Rotate every entry's hue around its own luminance axis (SVG hueRotate
+	   matrix, Rec.709 luma) instead of circularly shifting the entries: a
+	   shift periodically maps the bright top-of-map colors onto the deep
+	   zones, lifting the dark bands that the palettes (and the creature
+	   overlay's darkness gate) depend on. Hue rotation preserves each
+	   entry's lightness — dark stays dark — and preserves relative hue
+	   offsets, so the palettes' harmony relationships survive animation: */
+	float th=colorCyclePhase*6.28318530717959f;
+	float c=Math::cos(th),s=Math::sin(th);
+	float m[3][3];
+	m[0][0]=0.213f+0.787f*c-0.213f*s; m[0][1]=0.715f-0.715f*c-0.715f*s; m[0][2]=0.072f-0.072f*c+0.928f*s;
+	m[1][0]=0.213f-0.213f*c+0.143f*s; m[1][1]=0.715f+0.285f*c+0.140f*s; m[1][2]=0.072f-0.072f*c-0.283f*s;
+	m[2][0]=0.213f-0.213f*c-0.787f*s; m[2][1]=0.715f-0.715f*c+0.715f*s; m[2][2]=0.072f+0.928f*c+0.072f*s;
 
-	/* Update the color map with cycled colors: */
+	int numEntries=getNumEntries();
 	Color* colors=const_cast<Color*>(getColors());
 	GLfloat* colorData=reinterpret_cast<GLfloat*>(colors);
 	for(int i=0;i<numEntries;++i)
 		{
-		/* Calculate source index with circular wrapping: */
-		int srcIndex=(i+shiftAmount)%numEntries;
-
-		/* Copy RGBA values: */
-		for(int j=0;j<4;++j)
-			colorData[i*4+j]=originalColors[srcIndex*4+j];
+		const GLfloat* src=&originalColors[i*4];
+		for(int r=0;r<3;++r)
+			{
+			float v=m[r][0]*src[0]+m[r][1]*src[1]+m[r][2]*src[2];
+			colorData[i*4+r]=Math::clamp(v,0.0f,1.0f);
+			}
+		colorData[i*4+3]=src[3];
 		}
 
 	/* Invalidate the texture to force re-upload: */

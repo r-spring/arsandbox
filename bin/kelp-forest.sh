@@ -18,8 +18,8 @@ send() {
 
 echo "Switching to Kelp Forest world..."
 send "colorMap KelpForest.cpt"
-send "waterColor 0.06 0.30 0.26"
-send "waterReflectionColor 0.30 0.55 0.45"
+send "waterColor 0.08 0.34 0.16"
+send "waterReflectionColor 0.75 0.62 0.30"
 send "useContourLines on"
 send "contourLineSpacing 5.0"
 send "colorCycle 1 3"

@@ -90,6 +90,18 @@ float sdEllipse(in vec2 p, in float rx, in float ry)
 	return length(q - e) * sign(q.x/rx*q.x/rx + q.y/ry*q.y/ry - 1.0);
 	}
 
+/*--------------------------------------------------------------------
+  sdSegment — unsigned distance from p to the segment [a,b] (2-D).
+  Used for the thin white fight-slash glints.
+--------------------------------------------------------------------*/
+float sdSegment(in vec2 p, in vec2 a, in vec2 b)
+	{
+	vec2  pa = p - a;
+	vec2  ba = b - a;
+	float h  = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+	return length(pa - ba * h);
+	}
+
 /*====================================================================
   SPERM WHALE SDF
   ---------------------------------------------------------------
@@ -102,20 +114,46 @@ float sdEllipse(in vec2 p, in float rx, in float ry)
     flukeR    = 0.055 radius of the crescent tubes
 
   Tail sway: the fragment's lateral (Y) position is displaced by
-    sin(animPhase + lx * 2.4) * 0.14 * sway(lx)
+    sin(animPhase + lx * 2.4) * swayGain * sway(lx)
   where sway ramps from 0 at the head end to 1 at the tail,
-  and lx is the un-swayed longitudinal coordinate.
+  swayGain is coupled to activity (glow) by the caller, and lx is the
+  un-swayed longitudinal coordinate.
+
+  rollW : lateral half-width scale (~0.85..1.15) driven by a slow body-
+          roll sine in the caller, so the whale appears to bank/breathe.
 ====================================================================*/
-float sdWhale(in vec2 lp, in float animPhase)
+float sdWhale(in vec2 lp, in float animPhase, in float swayGain, in float rollW)
 	{
 	/* Longitudinal sway displacement (applied to Y before SDF eval): */
 	float lx       = lp.x;
 	float swayAmt  = clamp((-lx - 0.1) * 1.8, 0.0, 1.0); /* ramps 0→1 toward tail */
-	float sway     = sin(animPhase + lx * 2.4) * 0.14 * swayAmt;
+	float sway     = sin(animPhase + lx * 2.4) * swayGain * swayAmt;
 	vec2  p        = vec2(lp.x, lp.y - sway);
 
-	/* Main body capsule (blunt head, tapers toward tail end implicitly via radius): */
-	float body = sdCapsule(p - vec2(0.02, 0.0), 0.48, 0.13);
+	/* Peduncle taper: narrow the body toward the tail so the fluke sits
+	   on a slim wrist rather than the full trunk radius.  A pure radius
+	   ramp from 1.0 (mid-body) to ~0.45 (tail) achieved via an extra
+	   longitudinal squeeze of the SDF near the tail. */
+	float pedT    = smoothstep(-0.10, -0.42, p.x);           /* 0 fwd → 1 tail */
+	float bodyR   = (0.13 - 0.075 * pedT) * rollW;           /* trunk → slim wrist */
+
+	/* Main body capsule (blunt head, tapered, banked half-width via rollW): */
+	float body = sdCapsule(p - vec2(0.02, 0.0), 0.48, bodyR);
+
+	/* Dorsal hump: a low rounded ellipse riding the back just aft of the
+	   head, unioned into the trunk so the dorsal profile is not a plain
+	   capsule.  Sits on +Y (dorsal) at a mild forward-of-centre station. */
+	vec2  hp    = p - vec2(0.10, 0.085 * rollW);
+	float hump  = sdEllipse(hp, 0.20, 0.06) - 0.01;
+	body = min(body, hump);
+
+	/* Pectoral-fin hint: a short swept capsule off the lower flank near
+	   the head, angled back ~30° — reads as a flipper. */
+	vec2  fp    = p - vec2(0.20, -0.11 * rollW);
+	vec2  finDir= vec2(-0.87, -0.5);                         /* back-and-down */
+	float fpt   = clamp(dot(fp, finDir), 0.0, 0.16);
+	float pect  = length(fp - finDir * fpt) - 0.030;
+	body = min(body, pect);
 
 	/* Crescent fluke: two small capsules meeting at the tail, angled ±25°. */
 	float c25 = 0.906; /* cos(25°) */
@@ -166,8 +204,12 @@ float sdKraken(in vec2 lp, in float animPhase)
 	/* Avoid atan(0,0) — replace with a smooth zero contribution near origin: */
 	float armLen  = 0.62;
 	float theta   = atan(tp.y, tp.x);
-	/* Eight-armed radial oscillation: */
-	float armR    = (0.08 + cos(8.0 * theta + animPhase) * 0.04);
+	/* Eight-armed radial oscillation, two-frequency writhe: a fast primary
+	   flap plus a slower, larger-amplitude undulation so the arms coil and
+	   uncoil rather than shimmer at a single rate. */
+	float writhe  = cos(8.0 * theta + animPhase) * 0.04
+	              + cos(4.0 * theta - animPhase * 0.45) * 0.03;
+	float armR    = 0.08 + writhe;
 	/* Taper: arms shrink to zero at r == armLen: */
 	float taper   = max(0.0, 1.0 - r / armLen);
 	float armEdge = armR * taper;
@@ -231,10 +273,11 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float fightFlash = cParam.w;  /* fight-pulse intensity 0..1 */
 
 		/* Cheap squared-distance early-out (skip SDF if too far away).
-		   Threshold: (1.6 * scale)^2 in texel-space. */
+		   Widened from 1.6 to 3.0 body-lengths so the bioluminescent wake
+		   trail (which streams out behind the creature) is not clipped. */
 		vec2  delta     = fragWaterTexCoord - vec2(posX, posY);
 		float distSq    = dot(delta, delta);
-		float threshold = 1.6 * scale;
+		float threshold = 3.0 * scale;
 		if(distSq > threshold * threshold)
 			continue;
 
@@ -244,12 +287,48 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		     3. Scale: divide by scale so 1 unit = 1 body unit. */
 		vec2 lp = rotateInv(delta, heading) / scale;
 
+		/* --- Base rim colour by species (used for body rim AND wake tint) --- */
+		vec3 rimColor;
+		if(species < 0.5)
+			{
+			/* Whale: cool pale bioluminescent blue. */
+			rimColor = vec3(0.55, 0.75, 1.0);
+			}
+		else
+			{
+			/* Kraken: shifting cyan-magenta mix, animated by phase. */
+			float kt = 0.5 + 0.5 * sin(animPhase * 0.7);
+			rimColor = mix(vec3(0.1, 0.9, 0.7), vec3(0.9, 0.2, 0.8), kt);
+			}
+
+		/* ---- BIOLUMINESCENT WAKE TRAIL ----
+		   A stretched-gaussian lobe trailing along -X (behind the creature
+		   in local space, i.e. opposite heading).  Long in -X, thin in Y,
+		   with a soft head so it emerges from the body.  Reads as stirred
+		   plankton glow.  Cheap: no loop, closed-form gaussian. */
+		float trailX   = lp.x + 0.9;                 /* centre lobe ~0.9 behind origin */
+		float trailLen = 1.4;                        /* longitudinal sigma-scale */
+		float trailWid = 0.16;                       /* lateral sigma-scale */
+		/* Only behind the body (lp.x < ~0.2); fade in from the tail. */
+		float behind   = smoothstep(0.25, -0.3, lp.x);
+		float tg       = exp(-(trailX * trailX) / (2.0 * trailLen * trailLen)
+		                     - (lp.y  * lp.y ) / (2.0 * trailWid * trailWid));
+		float trail    = tg * behind * glowParam * 0.6;
+		totalRim += rimColor * trail;
+
+		/* --- Per-creature activity/gait modulation ---
+		   Sway amplitude scales with glow (activity proxy): a lively,
+		   brightly-lit creature beats its tail harder.  Body roll is a slow
+		   sine that banks the silhouette by scaling its lateral half-width. */
+		float swayGain = 0.09 + 0.10 * glowParam;    /* 0.09..0.19 */
+		float rollW    = 1.0 + 0.14 * sin(waterAnimationTime * 0.8 + animPhase);
+
 		/* Evaluate the appropriate SDF in body-unit space. */
 		float sdf;
 		if(species < 0.5)
 			{
 			/* ---- SPERM WHALE ---- */
-			sdf = sdWhale(lp, animPhase);
+			sdf = sdWhale(lp, animPhase, swayGain, rollW);
 			}
 		else
 			{
@@ -269,27 +348,80 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float rimWidth  = 2.5;
 		float rimBand   = smoothstep(rimWidth, 0.0, abs(sdfTexels));
 
-		/* Choose rim colour by species. */
-		vec3 rimColor;
+		/* Working copy of the rim colour for this fragment (glint accents
+		   are added on top of the phase/species base). */
+		vec3 rim = rimColor;
+
+		/* --- Species emissive accents (bright spot lights on the body) --- */
+		float accent = 0.0;
 		if(species < 0.5)
 			{
-			/* Whale: cool pale bioluminescent blue. */
-			rimColor = vec3(0.55, 0.75, 1.0);
+			/* WHALE BLOWHOLE GLINT: a small bright point high on the head
+			   that puffs periodically (animPhase-timed) — a spout flash.
+			   The smoothstep on sin(phase) opens a short bright window
+			   near the top of each breathing cycle. */
+			vec2  bh    = lp - vec2(0.36, 0.055 * rollW);
+			float bhd   = dot(bh, bh);                 /* squared dist to blowhole */
+			float puff  = smoothstep(0.85, 1.0, sin(animPhase * 1.3) * 0.5 + 0.5);
+			float glint = exp(-bhd * 240.0);           /* tight point */
+			accent += glint * (0.35 + 0.9 * puff);
 			}
 		else
 			{
-			/* Kraken: shifting cyan-magenta mix, animated by phase. */
-			float t = 0.5 + 0.5 * sin(animPhase * 0.7);
-			rimColor = mix(vec3(0.1, 0.9, 0.7), vec3(0.9, 0.2, 0.8), t);
+			/* KRAKEN EYE SPOTS: a symmetric pair of glowing points on the
+			   mantle flanks (±Y), steady low glow that brightens on fight. */
+			vec2  eL   = lp - vec2(0.14,  0.085);
+			vec2  eR   = lp - vec2(0.14, -0.085);
+			float eye  = exp(-dot(eL, eL) * 320.0) + exp(-dot(eR, eR) * 320.0);
+			accent += eye * (0.5 + 0.8 * fightFlash);
 			}
 
 		/* Scale rim by glow param. */
-		rimColor *= glowParam;
+		rim *= glowParam;
 
-		/* Fight-flash: add pulsing white on top. */
-		rimColor += vec3(1.0) * fightFlash * (0.5 + 0.5 * sin(waterAnimationTime * 20.0));
+		/* Fold in the emissive accent (species-tinted, then whitened a touch
+		   so the glint/eyes punch through as highlights). */
+		rim += mix(rimColor, vec3(1.0), 0.5) * accent;
 
-		totalRim += rimColor * rimBand;
+		/* Fight-flash: add pulsing white on top of the rim. */
+		float flashPulse = 0.5 + 0.5 * sin(waterAnimationTime * 20.0);
+		rim += vec3(1.0) * fightFlash * flashPulse;
+
+		totalRim += rim * rimBand + rimColor * accent * 0.6;
+
+		/* ---- KRAKEN INK AURA (fightFlash > 0.3) ----
+		   Darken the surrounding water in a soft radius during heavy fight
+		   pulses — a defensive ink cloud.  Whale is exempt. */
+		if(species > 0.5 && fightFlash > 0.3)
+			{
+			float r2      = distSq / (scale * scale);   /* body-unit sq radius */
+			float inkR    = 1.1;
+			float ink     = smoothstep(inkR * inkR, 0.0, r2)
+			              * (fightFlash - 0.3) * 1.4;
+			totalDark = max(totalDark, ink);
+			}
+
+		/* ---- FIGHT SLASH ARCS (fightFlash > 0) ----
+		   2–3 thin rotated line-SDF glints flickering around the creature,
+		   keyed to fightFlash pulses — reads as clashing bites/strikes. */
+		if(fightFlash > 0.05)
+			{
+			for(int s = 0; s < 3; s++)
+				{
+				float fs    = float(s);
+				/* Each slash on its own rotated axis, spun over time. */
+				float ang   = waterAnimationTime * 6.0 + fs * 2.09439;  /* +120° */
+				vec2  slp   = rotateInv(lp, ang);
+				/* Short slash segment offset out to the body edge. */
+				vec2  a     = vec2(-0.35, 0.55);
+				vec2  b     = vec2( 0.35, 0.55);
+				float sd    = sdSegment(slp, a, b) * scale;   /* texel space */
+				float sBand = smoothstep(1.8, 0.0, sd);
+				/* Per-slash flicker: distinct pulse phases so they wink. */
+				float flick = max(0.0, sin(waterAnimationTime * 22.0 + fs * 2.0));
+				totalRim += vec3(1.0) * sBand * flick * fightFlash * 0.9;
+				}
+			}
 		}
 
 	/* --- Composite accumulated result onto baseColor --- */

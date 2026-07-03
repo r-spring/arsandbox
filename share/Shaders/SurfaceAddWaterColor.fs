@@ -236,11 +236,33 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		flowGlow*=1.0-lavaness;
 		if(flowGlow>0.0)
 			{
-			/* Sparkle/shimmer: one octave of animated simplex noise.
-			   TUNE: 0.25 = sparkle spatial scale, 1.5 = shimmer speed: */
-			float sparkle=snoise(vec3(waterTexCoord*0.25,waterAnimationTime*1.5))*0.5+0.5;
-			/* Brighten the water toward the foam/glow (reflection) color: */
-			effectiveWaterColor=mix(effectiveWaterColor,waterReflectionColor,flowGlow*(0.6+0.4*sparkle));
+			/* Coarse sparkle octave: base shimmer tied to flow direction.
+			   At high speed, shear the sample coords along the flow to
+			   create streaky foam elongated in the velocity direction.
+			   TUNE: 0.25 = spatial scale, 1.5 = shimmer speed. */
+			float speedNorm=clamp(speed/12.0,0.0,1.0);
+			vec2 flowDir=(speed>0.01) ? vel/speed : vec2(1.0,0.0);
+			/* Shear: project coords onto flow direction scaled by speed.
+			   At low speed shearAmt~0 (round cells); high speed~1.8 (streaks). */
+			float shearAmt=speedNorm*1.8;
+			vec2 shearCoord=waterTexCoord+flowDir*dot(waterTexCoord,flowDir)*shearAmt;
+			float sparkleCoarse=snoise(vec3(shearCoord*0.25,waterAnimationTime*1.5))*0.5+0.5;
+
+			/* Fine sparkle octave: smaller cells, faster twinkle (1 extra snoise).
+			   TUNE: 0.6 = fine spatial scale, 3.2 = faster twinkle speed. */
+			float sparkleFine=snoise(vec3(waterTexCoord*0.6,waterAnimationTime*3.2))*0.5+0.5;
+
+			/* Blend fine over coarse; weight fine more at higher speed for fizzing foam: */
+			float sparkle=mix(sparkleCoarse,sparkleFine,speedNorm*0.5);
+
+			/* Speed-hue shift: slow flow keeps reflection color;
+			   high speed whitens toward a hot bright core.
+			   TUNE: 0.6/0.9 = speed range where hue bleaches. */
+			float whitenT=smoothstep(0.6,0.9,speedNorm);
+			vec3 glowTarget=mix(waterReflectionColor,vec3(1.0),whitenT);
+
+			/* Brighten the water toward the glow color: */
+			effectiveWaterColor=mix(effectiveWaterColor,glowTarget,flowGlow*(0.6+0.4*sparkle));
 			}
 
 		/*******************************************************************
@@ -257,10 +279,40 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 			/* Incandescent veins where the turbulence folds toward zero.
 			   TUNE: 0.05..0.45 = noise band separating cracks from crust: */
 			float incandescence=1.0-smoothstep(0.05,0.45,crackNoise);
+
+			/* Crack THROB: breathing brightness modulated by slow sine.
+			   Spatial phase derived from lavaPos (no extra snoise) so
+			   different cracks breathe at different offsets.
+			   TUNE: 0.8 = breath frequency, 4.7 = spatial phase scale. */
+			float spatialPhase=dot(lavaPos.xy,vec2(4.7,3.1));
+			float throb=0.75+0.25*sin(waterAnimationTime*0.8+spatialPhase);
+			incandescence*=throb;
+
 			/* Dark basalt crust vs. emissive molten core: */
 			vec3 crustColor=vec3(0.15,0.02,0.0); /* TUNE: near-black red crust */
 			vec3 coreColor=mix(waterColor,waterReflectionColor,0.5);
 			vec3 lavaColor=mix(crustColor,coreColor,incandescence);
+
+			/* Ember sparks: hash-driven orange-white twinkles on dark crust.
+			   Hash entirely from texcoord + time bin so no extra snoise call.
+			   TUNE: 47.0 = cell grid density, 0.97 = sparsity threshold. */
+			vec2 emberCell=floor(waterTexCoord*47.0);
+			float timeBin=floor(waterAnimationTime*4.0);
+			/* Three-step hash (Wang hash style, stays in [0,1]): */
+			float h=fract(sin(dot(emberCell,vec2(127.1,311.7))+timeBin*19.3)*43758.5453);
+			float h2=fract(sin(h*923.4+timeBin*7.7)*38491.2);
+			float emberOn=step(0.97,h);          /* ~3% of cells active */
+			/* Color: mix orange to white by a per-spark brightness roll: */
+			vec3 emberColor=mix(vec3(1.0,0.4,0.05),vec3(1.0,0.95,0.8),h2);
+			lavaColor=mix(lavaColor,emberColor,emberOn*(1.0-incandescence));
+
+			/* Shore glow: hot incandescent rim where lava pool is shallow.
+			   waterLevel small → lava edge glows orange-white against sand.
+			   TUNE: 0.0..0.12 = thin-sheet depth range for the rim effect. */
+			float shoreGlow=1.0-smoothstep(0.0,0.12,waterLevel);
+			vec3 shoreColor=mix(waterColor*2.5,vec3(1.0,0.8,0.3),0.6);
+			lavaColor=mix(lavaColor,shoreColor,shoreGlow*lavaness);
+
 			effectiveWaterColor=mix(effectiveWaterColor,lavaColor,lavaness);
 			/* Lava is matte - suppress the specular glint proportionally: */
 			effectiveSpecular*=1.0-lavaness;

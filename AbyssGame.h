@@ -114,12 +114,35 @@ class AbyssGame
 	struct CreaturePriv
 		{
 		double fightTimer;   // seconds remaining in FIGHT state
+		double fightDuration;// total duration of the current fight (for phase math)
 		double respawnTimer; // counts down to respawn
 		int    fightPartner; // index of the opponent during FIGHT/RESPAWN
 		float  wanderAngle;  // current wander-turn target (radians)
 		double wanderTimer;  // seconds until next wander direction change
 		float  hintX,hintY; // cached DIG_HINT position
 		float  spawnX,spawnY;// home spawn point (re-used on respawn)
+
+		/* Fight choreography (upgrade 1): cached orbit centre at fight start
+		   and this creature's own orbital phase (radians). The two combatants
+		   are seeded half a turn apart so they circle on opposite sides. */
+		float  orbitCx,orbitCy;
+		float  orbitAngle;
+
+		/* Victory lap (upgrade 2): >0 while the winner performs its
+		   celebratory tight circle after a resolved fight. Drives elevated
+		   speed/glow inside the whale WANDER / kraken LURK handlers. Purely
+		   internal — no public state enum value is added. */
+		double victoryTimer;
+
+		/* Idle micro-behaviour (upgrade 3): countdown to the next whale
+		   tail-slap / kraken tentacle-flare, plus the remaining duration of an
+		   in-progress micro-event (0 when none is active). */
+		double microTimer;
+		double microActive;
+
+		/* Dig-hint nose bump (upgrade 4): free-running phase accumulator that
+		   drives the small oscillation toward/away from the gap. */
+		float  bumpPhase;
 		};
 
 	/* ---- members ---- */
@@ -174,6 +197,12 @@ class AbyssGame
 	/* Resolve fight between whale wIdx and kraken kIdx.
 	   Kills one, schedules respawn for the other. */
 	void resolveFight(int wIdx,int kIdx,NavField& navField);
+
+	/* Advance creature `i`'s circling-duel orbit + lunge motion for this
+	   frame and write its fightFlash envelope. Shared by the whale and kraken
+	   FIGHT handlers so both bank around the cached orbit centre in lockstep.
+	   Relaxes navigability like ENGAGE but clamps to the grid. */
+	void stepFightOrbit(int i,double dt,NavField& navField);
 
 	/* Update a single whale creature given index. */
 	void updateWhale(int i,double dt,NavField& navField);

@@ -18,8 +18,8 @@ send() {
 
 echo "Switching to Abyss world..."
 send "colorMap Abyss.cpt"
-send "waterColor 0.0 0.01 0.05"
-send "waterReflectionColor 0.02 0.02 0.10"
+send "waterColor 0.09 0.06 0.21"
+send "waterReflectionColor 0.56 0.51 0.67"
 send "useContourLines on"
 send "contourLineSpacing 10.0"
 send "colorCycle 1 2"
