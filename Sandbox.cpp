@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
+#include <algorithm>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -107,6 +108,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "CrustField.h"
 #include "NavField.h"
 #include "AbyssGame.h"
+#include "SandSculptTool.h"
 #include "HandExtractor.h"
 #include "HandTracker.h"
 #include "FistBumpDetector.h"
@@ -803,6 +805,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 remoteServer(0),
 	 camera(0),pixelDepthCorrection(0),
 	 frameFilter(0),pauseUpdates(false),
+	 sculptHaveFrame(false),sculptScratchValid(false),sculptNonZero(false),
+	 sculptVersion(0),sculptAppliedVersion(0),
+	 sculptRawPerWorld(10.0),sculptPxPerWorld(5.0),sculptOffsetLimit(550.0),
+	 sandBrushRadius(6.0),sandBrushRate(10.0),
 	 depthImageRenderer(0),
 	 waterTable(0),
 	 propertyGridCreator(0),
@@ -899,6 +905,9 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	/* Shell commands run by the world-switching key events (relative to the CWD the app was launched from): */
 	worldNextCommand=cfg.retrieveString("./worldNextCommand","bin/next-world.sh");
 	worldPrevCommand=cfg.retrieveString("./worldPrevCommand","bin/previous-world.sh");
+	/* Mouse sand-sculpting brush (cm values scaled by the sandbox scale factor below): */
+	sandBrushRadius=cfg.retrieveValue<double>("./sandBrushRadius",6.0);
+	sandBrushRate=cfg.retrieveValue<double>("./sandBrushRate",10.0);
 	std::string controlPipeName=cfg.retrieveString("./controlPipeName","");
 	
 	/* Process command line parameters: */
@@ -1266,6 +1275,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			rsIt->projectorTransform.getMatrix()(i,3)*=sf;
 		}
 	rainStrength*=sf;
+	sandBrushRadius*=sf;
+	sandBrushRate*=sf;
 	snowLine*=sf;
 	snowMelt*=sf;
 	evaporationRate*=sf;
@@ -1284,6 +1295,41 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	frameFilter=new FrameFilter(frameSize,numAveragingSlots,pixelDepthCorrection,cameraIps.depthProjection,basePlane);
 	frameFilter->setValidElevationInterval(cameraIps.depthProjection,basePlane,elevationRange.getMin(),elevationRange.getMax());
 	frameFilter->setStableParameters(minNumSamples,maxVariance);
+
+	/* Calibrate the sand-sculpting brush: probe the depth projection at the box
+	   center to convert world units to depth-image pixels and raw depth units,
+	   and mirror FrameFilter's valid-elevation planes for result clamping: */
+	{
+	sculptDepthProjectionInv=Geometry::invert(cameraIps.depthProjection);
+	sculptBasePlane=basePlane;
+	Point boxCenter=basePlaneCorners[0];
+	for(int i=1;i<4;++i)
+		boxCenter+=(basePlaneCorners[i]-Point::origin);
+	for(int i=0;i<3;++i)
+		boxCenter[i]/=Scalar(4);
+	boxCenter=basePlane.project(boxCenter);
+	Vector nUnit=basePlane.getNormal();
+	nUnit.normalize();
+	Point dic0=sculptDepthProjectionInv.transform(boxCenter);
+	Point dicN=sculptDepthProjectionInv.transform(boxCenter+nUnit);
+	sculptRawPerWorld=Math::abs(dicN[2]-dic0[2]);
+	Vector xUnit=Geometry::normal(nUnit);
+	xUnit.normalize();
+	Point dicX=sculptDepthProjectionInv.transform(boxCenter+xUnit);
+	sculptPxPerWorld=Math::sqrt(Math::sqr(dicX[0]-dic0[0])+Math::sqr(dicX[1]-dic0[1]));
+	sculptOffsetLimit=(elevationRange.getMax()-elevationRange.getMin())*sculptRawPerWorld;
+	PTransform::HVector minPlaneCc(basePlane.getNormal());
+	minPlaneCc[3]=-(basePlane.getOffset()+elevationRange.getMin()*basePlane.getNormal().mag());
+	PTransform::HVector minPlaneDic(cameraIps.depthProjection.getMatrix().transposeMultiply(minPlaneCc));
+	for(int i=0;i<4;++i)
+		sculptMinPlane[i]=float(minPlaneDic[i]);
+	PTransform::HVector maxPlaneCc(basePlane.getNormal());
+	maxPlaneCc[3]=-(basePlane.getOffset()+elevationRange.getMax()*basePlane.getNormal().mag());
+	PTransform::HVector maxPlaneDic(cameraIps.depthProjection.getMatrix().transposeMultiply(maxPlaneCc));
+	for(int i=0;i<4;++i)
+		sculptMaxPlane[i]=float(maxPlaneDic[i]);
+	sculptOffsets.assign(size_t(frameSize[1])*size_t(frameSize[0]),0.0f);
+	}
 	frameFilter->setHysteresis(hysteresis);
 	frameFilter->setSpatialFilter(true);
 	frameFilter->setOutputFrameFunction(Misc::createFunctionCall(this,&Sandbox::receiveFilteredFrame));
@@ -1486,6 +1532,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	GlobalWaterTool::initClass(*Vrui::getToolManager());
 	LocalWaterTool::initClass(*Vrui::getToolManager());
 	DEMTool::initClass(*Vrui::getToolManager());
+	SandSculptTool::initClass(*Vrui::getToolManager());
 	if(waterTable!=0)
 		BathymetrySaverTool::initClass(waterTable,*Vrui::getToolManager());
 	addEventTool("Pause Topography",0,0);
@@ -1624,6 +1671,66 @@ bool isToken(const std::string& token,const char* pattern)
 
 }
 
+void Sandbox::applyBrush(double px,double py,double radiusPx,double deltaRaw)
+	{
+	/* Gaussian dab: sigma tied to the brush radius, support cut at 2.5 sigma: */
+	double sigma=radiusPx/1.5;
+	if(sigma<0.75)
+		sigma=0.75;
+	int support=int(sigma*2.5)+1;
+	int x0=int(Math::floor(px))-support;
+	int x1=int(Math::floor(px))+support;
+	int y0=int(Math::floor(py))-support;
+	int y1=int(Math::floor(py))+support;
+	if(x0<0) x0=0;
+	if(y0<0) y0=0;
+	if(x1>int(frameSize[0])-1) x1=int(frameSize[0])-1;
+	if(y1>int(frameSize[1])-1) y1=int(frameSize[1])-1;
+	if(x0>x1||y0>y1)
+		return;
+
+	double twoSigma2=2.0*sigma*sigma;
+	float limit=float(sculptOffsetLimit);
+	for(int y=y0;y<=y1;++y)
+		{
+		float* row=&sculptOffsets[size_t(y)*frameSize[0]];
+		for(int x=x0;x<=x1;++x)
+			{
+			double dx=double(x)+0.5-px;
+			double dy=double(y)+0.5-py;
+			float w=float(Math::exp(-(dx*dx+dy*dy)/twoSigma2));
+			float o=row[x]+float(deltaRaw)*w;
+			if(o>limit)
+				o=limit;
+			if(o<-limit)
+				o=-limit;
+			row[x]=o;
+			}
+		}
+	sculptNonZero=true;
+	++sculptVersion;
+	}
+
+void Sandbox::sculpt(const Geometry::Ray<Scalar,3>& ray,double dt,int sign)
+	{
+	/* Intersect the camera-space ray with the base plane: */
+	const Vector& n=sculptBasePlane.getNormal();
+	Scalar divisor=n*ray.getDirection();
+	if(Math::abs(divisor)<Scalar(1.0e-12))
+		return;
+	Scalar lambda=(sculptBasePlane.getOffset()-n*ray.getOrigin())/divisor;
+	if(lambda<Scalar(0))
+		return;
+	Point hit=ray(lambda);
+
+	/* Map the hit point into depth-image pixel space and dab the brush.
+	   Raising sand means moving the surface CLOSER to the camera, i.e.
+	   DECREASING the raw depth value: */
+	Point dic=sculptDepthProjectionInv.transform(hit);
+	double deltaRaw=-double(sign)*sandBrushRate*dt*sculptRawPerWorld;
+	applyBrush(dic[0],dic[1],sandBrushRadius*sculptPxPerWorld,deltaRaw);
+	}
+
 void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,void* userData)
 	{
 	/* Called from display() after the bathymetry grid has been written into
@@ -1639,7 +1746,58 @@ void Sandbox::frame(void)
 		remoteServer->frame(Vrui::getApplicationTime());
 	
 	/* Check if the filtered frame has been updated: */
-	if(filteredFrames.lockNewValue())
+	bool newDepthFrame=filteredFrames.lockNewValue();
+	if(newDepthFrame)
+		{
+		sculptBaseFrame=filteredFrames.getLockedValue();
+		sculptHaveFrame=true;
+		}
+	if(sculptNonZero&&sculptHaveFrame)
+		{
+		/* Hand the renderer the base frame plus the sculpt offsets whenever
+		   either has changed: */
+		if(newDepthFrame||sculptVersion!=sculptAppliedVersion)
+			{
+			size_t numPixels=size_t(frameSize[1])*size_t(frameSize[0]);
+			if(!sculptScratchValid)
+				{
+				sculptScratch=Kinect::FrameBuffer(frameSize,numPixels*sizeof(float));
+				sculptScratchValid=true;
+				}
+			const float* src=sculptBaseFrame.getData<float>();
+			float* dst=sculptScratch.getData<float>();
+			const float* off=&sculptOffsets[0];
+			for(unsigned int y=0;y<frameSize[1];++y)
+				for(unsigned int x=0;x<frameSize[0];++x,++src,++dst,++off)
+					{
+					float v=*src;
+					if(*off!=0.0f)
+						{
+						v+=*off;
+						/* Clamp the result into the valid raw-depth interval
+						   at this pixel (mirrors FrameFilter's elevation
+						   planes) so sculpting can't create invalid holes: */
+						float fx=float(x)+0.5f,fy=float(y)+0.5f;
+						if(sculptMinPlane[2]!=0.0f&&sculptMaxPlane[2]!=0.0f)
+							{
+							float rA=-(sculptMinPlane[0]*fx+sculptMinPlane[1]*fy+sculptMinPlane[3])/sculptMinPlane[2];
+							float rB=-(sculptMaxPlane[0]*fx+sculptMaxPlane[1]*fy+sculptMaxPlane[3])/sculptMaxPlane[2];
+							float rLo=rA<rB?rA:rB;
+							float rHi=rA<rB?rB:rA;
+							if(v<rLo+1.0f)
+								v=rLo+1.0f;
+							if(v>rHi-1.0f)
+								v=rHi-1.0f;
+							}
+						}
+					*dst=v;
+					}
+			sculptScratch.timeStamp=sculptBaseFrame.timeStamp;
+			depthImageRenderer->setDepthImage(sculptScratch);
+			sculptAppliedVersion=sculptVersion;
+			}
+		}
+	else if(newDepthFrame)
 		{
 		/* Update the depth image renderer's depth image: */
 		depthImageRenderer->setDepthImage(filteredFrames.getLockedValue());
@@ -2352,6 +2510,31 @@ void Sandbox::frame(void)
 					{
 					if(abyssGame!=0)
 						abyssGame->spawnKraken();
+					}
+				else if(isToken(tokens[0],"sculptAt"))
+					{
+					/* sculptAt <px> <py> <deltaCm> [radiusCm] — one brush dab in
+					   depth-image pixel coordinates (positive delta raises): */
+					if(tokens.size()>=4&&tokens.size()<=5)
+						{
+						double px=atof(tokens[1].c_str());
+						double py=atof(tokens[2].c_str());
+						double deltaCm=atof(tokens[3].c_str());
+						double radius=tokens.size()==5?atof(tokens[4].c_str())*crustCmScale:sandBrushRadius;
+						applyBrush(px,py,radius*sculptPxPerWorld,-deltaCm*crustCmScale*sculptRawPerWorld);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for sculptAt control pipe command (expected <px> <py> <deltaCm> [<radiusCm>])"<<std::endl;
+					}
+				else if(isToken(tokens[0],"sculptReset"))
+					{
+					/* Clear the sculpt offset layer: */
+					std::fill(sculptOffsets.begin(),sculptOffsets.end(),0.0f);
+					sculptNonZero=false;
+					++sculptVersion;
+					/* Push the un-sculpted base frame back to the renderer: */
+					if(sculptHaveFrame)
+						depthImageRenderer->setDepthImage(sculptBaseFrame);
 					}
 				else
 					std::cerr<<"Unrecognized control pipe command "<<tokens[0]<<std::endl;

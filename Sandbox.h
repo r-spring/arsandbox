@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Threads/TripleBuffer.h>
 #include <Math/Interval.h>
 #include <Geometry/Box.h>
+#include <Geometry/Ray.h>
 #include <Geometry/Rotation.h>
 #include <Geometry/OrthonormalTransformation.h>
 #include <Geometry/ProjectiveTransformation.h>
@@ -208,6 +209,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	friend class DEMTool;
 	friend class BathymetrySaverTool;
 	friend class RemoteServer;
+	friend class SandSculptTool;
 	
 	/* Elements: */
 	private:
@@ -220,6 +222,24 @@ class Sandbox:public Vrui::Application,public GLObject
 	FrameFilter* frameFilter; // Processing object to filter raw depth frames from the Kinect camera
 	bool pauseUpdates; // Pauses updates of the topography
 	Threads::TripleBuffer<Kinect::FrameBuffer> filteredFrames; // Triple buffer for incoming filtered depth frames
+	/* Sand sculpting (mouse terrain editing): a persistent per-pixel offset layer, in raw
+	   depth units, added to every filtered frame before it reaches the depth image renderer,
+	   so all consumers (rendering, water, crust, creature navigation) see sculpted terrain: */
+	PTransform sculptDepthProjectionInv; // Inverse of the (scaled) depth projection: camera space -> depth-image space
+	Plane sculptBasePlane; // The sandbox base plane (camera space, scaled), for brush ray intersection
+	std::vector<float> sculptOffsets; // Per-pixel raw-depth offsets (0 = untouched)
+	Kinect::FrameBuffer sculptBaseFrame; // Most recent filtered frame (pre-sculpt)
+	Kinect::FrameBuffer sculptScratch; // Scratch frame = base + offsets, handed to the depth image renderer
+	bool sculptHaveFrame; // True once a filtered frame has arrived
+	bool sculptScratchValid; // True once the scratch frame buffer is allocated
+	bool sculptNonZero; // True while any sculpt offset is non-zero
+	unsigned int sculptVersion,sculptAppliedVersion; // Brush bumps the version; frame() applies lazily
+	double sculptRawPerWorld; // Raw depth units per world unit of elevation (probed at the box center)
+	double sculptPxPerWorld; // Depth-image pixels per world unit along the base plane
+	double sculptOffsetLimit; // Clamp for accumulated offsets (raw units)
+	float sculptMinPlane[4],sculptMaxPlane[4]; // Valid raw-depth interval planes in depth-image space (mirror FrameFilter's)
+	double sandBrushRadius; // Sculpt brush radius (world units after scaling)
+	double sandBrushRate; // Sculpt rate (world elevation units per second)
 	DepthImageRenderer* depthImageRenderer; // Object managing the current filtered depth image
 	ONTransform boxTransform; // Transformation from camera space to baseplane space (x along long sandbox axis, z up)
 	Scalar boxSize; // Radius of sphere around sandbox area
@@ -283,6 +303,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	/* Private methods: */
 	void rawDepthFrameDispatcher(const Kinect::FrameBuffer& frameBuffer); // Callback receiving raw depth frames from the Kinect camera; forwards them to the frame filter and rain maker objects
 	void receiveFilteredFrame(const Kinect::FrameBuffer& frameBuffer); // Callback receiving filtered depth frames from the filter object
+	void applyBrush(double px,double py,double radiusPx,double deltaRaw); // Adds a Gaussian dab to the sculpt offset layer around the given depth-image pixel
+	void sculpt(const Geometry::Ray<Scalar,3>& ray,double dt,int sign); // Sculpts sand where the (camera-space) ray hits the base plane; sign +1 raises, -1 excavates
 	void toggleDEM(DEM* dem); // Sets or toggles the currently active DEM
 	void renderRainDisk(const Point& center,Scalar radius,GLfloat strength) const; // Renders a disk of rain, during rain processing
 	void addWater(GLContextData& contextData) const; // Function to render geometry that adds water to the water table

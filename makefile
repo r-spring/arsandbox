@@ -196,6 +196,7 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    RemoteServer.cpp \
                    GlobalWaterTool.cpp \
                    LocalWaterTool.cpp \
+                   SandSculptTool.cpp \
                    DEM.cpp \
                    DEMTool.cpp \
                    BathymetrySaverTool.cpp \
