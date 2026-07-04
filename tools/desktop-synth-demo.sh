@@ -37,7 +37,7 @@ bin/bioluminescence.sh >/dev/null 2>&1 || true
 # a few seconds, then return the global rate to zero. Removes water only —
 # nothing is ever added automatically.
 printf 'addWater -3\n' > bin/pipe.fifo 2>/dev/null || true
-sleep 5
+sleep 12
 printf 'addWater 3\n' > bin/pipe.fifo 2>/dev/null || true
 
 wait $SANDBOX_PID
