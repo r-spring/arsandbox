@@ -23,21 +23,30 @@ if [ -z "${XAUTHORITY:-}" ]; then
 	[ -n "$XA" ] && export XAUTHORITY="$XA"
 fi
 
-# Launch on the abyss game scene (5-minute stream, generated on first use):
-SYNTH_SCENE=abyss tools/run-synth.sh 300 &
-SANDBOX_PID=$!
+# Launch on the abyss game scene (10-minute stream, generated on first use)
+# and LOOP: when the stream ends the app exits and is relaunched fresh, so
+# the demo stays up until you quit it. A quick exit (under 60s — Esc pressed
+# or a startup failure) ends the loop instead of fighting you.
+while :; do
+	LOOP_START=$SECONDS
+	SYNTH_SCENE=abyss tools/run-synth.sh 600 &
+	SANDBOX_PID=$!
 
-# Give the app time to open its window and the control pipe, then enter the
-# Bioluminescence showpiece world:
-sleep 10
-bin/bioluminescence.sh >/dev/null 2>&1 || true
+	# Give the app time to open its window and the control pipe, then enter
+	# the Bioluminescence showpiece world:
+	sleep 10
+	bin/bioluminescence.sh >/dev/null 2>&1 || true
 
-# Drain the water sim's startup slosh (the terrain "morphing in" during the
-# first second makes the solver slosh transiently): pull water out hard for
-# a few seconds, then return the global rate to zero. Removes water only —
-# nothing is ever added automatically.
-printf 'addWater -3\n' > bin/pipe.fifo 2>/dev/null || true
-sleep 12
-printf 'addWater 3\n' > bin/pipe.fifo 2>/dev/null || true
+	# Drain the water sim's startup slosh (the terrain "morphing in" during
+	# the first second makes the solver slosh transiently): pull water out
+	# hard for a few seconds, then return the global rate to zero. Removes
+	# water only — nothing is ever added automatically.
+	printf 'addWater -3\n' > bin/pipe.fifo 2>/dev/null || true
+	sleep 12
+	printf 'addWater 3\n' > bin/pipe.fifo 2>/dev/null || true
 
-wait $SANDBOX_PID
+	wait $SANDBOX_PID || true
+	if [ $((SECONDS-LOOP_START)) -lt 60 ]; then
+		break
+	fi
+done
