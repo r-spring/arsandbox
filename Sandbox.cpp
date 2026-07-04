@@ -106,6 +106,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "WaterRenderer.h"
 #include "PropertyGridCreator.h"
 #include "CrustField.h"
+#include "ReactionField.h"
 #include "NavField.h"
 #include "AbyssGame.h"
 #include "SandSculptTool.h"
@@ -813,6 +814,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
+	 reactionField(0),rdCmScale(1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
@@ -895,6 +897,14 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double crustBandWidth=cfg.retrieveValue<double>("./crustBandWidth",12.0);
 	double crustBloomTime=cfg.retrieveValue<double>("./crustBloomTime",4.0);
 	double crustDisturbThreshold=cfg.retrieveValue<double>("./crustDisturbThreshold",0.3);
+	/* Gray-Scott reaction-diffusion overlay parameters: */
+	bool rdEnabled=cfg.retrieveValue<bool>("./rdEnabled",true);
+	unsigned int rdStepsPerFrame=cfg.retrieveValue<unsigned int>("./rdStepsPerFrame",10);
+	/* Elevation band (cm) the pattern regimes are spread across — this should
+	   bracket the TERRAIN the sand/scene actually spans, not the full valid
+	   elevation range, or every height ends up in the same middle regime: */
+	double rdElevMinCm=cfg.retrieveValue<double>("./rdElevMin",-5.0);
+	double rdElevMaxCm=cfg.retrieveValue<double>("./rdElevMax",20.0);
 	/* Abyss whale-vs-kraken game parameters (cm values are scaled by the sandbox scale factor below): */
 	abyssEnabled=cfg.retrieveValue<bool>("./abyssGame",false);
 	double abyssSeaLevelCm=cfg.retrieveValue<double>("./abyssSeaLevel",0.0);
@@ -1393,6 +1403,13 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		crustField->setDisturbThreshold(GLfloat(crustDisturbThreshold*sf));
 		crustField->setEnabled(crustEnabled);
 
+		/* Create the Gray-Scott reaction-diffusion overlay, matching the water grid size: */
+		reactionField=new ReactionField(wtSize,waterTable);
+		rdCmScale=sf; // Remember the cm->world scale factor for control-pipe commands
+		reactionField->setElevationRange(GLfloat(rdElevMinCm*sf),GLfloat(rdElevMaxCm*sf));
+		reactionField->setEnabled(rdEnabled);
+		reactionField->setNumStepsPerFrame(rdStepsPerFrame);
+
 		/* Create the whale-vs-kraken abyss game (nav field + creature sim); it reads
 		   terrain via the grid read-back path and needs the water simulation: */
 		abyssSeaLevel=abyssSeaLevelCm*sf;
@@ -1505,6 +1522,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				{
 				rsIt->surfaceRenderer->setWaterTable(waterTable);
 				rsIt->surfaceRenderer->setCrustField(crustField);
+				rsIt->surfaceRenderer->setReactionField(reactionField);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
 				rsIt->surfaceRenderer->setAdvectWaterTexture(true);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
@@ -1541,7 +1559,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 
 	/* Festival keyboard actions (bind to number keys via the per-application
 	   Vrui config, e.g. ~/.config/Vrui-14.1/Applications/SARndbox.cfg; the
-	   generated tool class names are VruiApplicationEventToolClass3..10 in
+	   generated tool class names are VruiApplicationEventToolClass3..11 in
 	   this registration order — keep repo copy etc/vrui-app-SARndbox.cfg in sync): */
 	addEventTool("Previous World",0,3);
 	addEventTool("Next World",0,4);
@@ -1551,7 +1569,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	addEventTool("Spawn Whale",0,8);
 	addEventTool("Spawn Kraken",0,9);
 	addEventTool("Abyss Reset",0,10);
-	
+	addEventTool("Seed Reaction",0,11);
+
 	if(!controlPipeName.empty())
 		{
 		/* Open the control pipe in non-blocking mode: */
@@ -1594,6 +1613,7 @@ Sandbox::~Sandbox(void)
 	gridRequest.getRequest();
 	delete[] abyssBathymetry;
 	delete crustField;
+	delete reactionField;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -2464,6 +2484,73 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for crustDisturb control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"rd"))
+					{
+					/* rd on|off — run/freeze the reaction simulation (the last
+					   pattern stays visible; use rdClear to wipe it): */
+					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						{
+						if(reactionField!=0)
+							reactionField->setEnabled(isToken(tokens[1],"on"));
+						}
+					else
+						std::cerr<<"Wrong argument for rd control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"rdSeed"))
+					{
+					/* rdSeed [<x> <y> [<radius>]] — seed at grid coordinates, or
+					   at a random spot when called without arguments: */
+					if(reactionField!=0)
+						{
+						const Size& rdSize=reactionField->getSize();
+						GLfloat sx=GLfloat(rdSize[0])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
+						GLfloat sy=GLfloat(rdSize[1])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
+						GLfloat sr=4.0f;
+						if(tokens.size()>=3)
+							{
+							sx=GLfloat(atof(tokens[1].c_str()));
+							sy=GLfloat(atof(tokens[2].c_str()));
+							}
+						if(tokens.size()>=4)
+							sr=GLfloat(atof(tokens[3].c_str()));
+						reactionField->seed(sx,sy,sr);
+						}
+					}
+				else if(isToken(tokens[0],"rdClear"))
+					{
+					if(reactionField!=0)
+						reactionField->reset();
+					}
+				else if(isToken(tokens[0],"rdRange"))
+					{
+					/* rdRange <lowCm> <highCm> — remap the pattern regimes across
+					   a new terrain elevation band: */
+					if(tokens.size()==3)
+						{
+						double lo=atof(tokens[1].c_str());
+						double hi=atof(tokens[2].c_str());
+						if(reactionField!=0&&hi>lo)
+							reactionField->setElevationRange(GLfloat(lo*rdCmScale),GLfloat(hi*rdCmScale));
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdRange control pipe command (expected <lowCm> <highCm>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"rdSpeed"))
+					{
+					/* rdSpeed <substeps per frame> — pattern growth speed: */
+					if(tokens.size()==2)
+						{
+						int steps=atoi(tokens[1].c_str());
+						if(steps<1)
+							steps=1;
+						if(steps>64)
+							steps=64;
+						if(reactionField!=0)
+							reactionField->setNumStepsPerFrame((unsigned int)steps);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdSpeed control pipe command"<<std::endl;
+					}
 				else if(isToken(tokens[0],"abyss"))
 					{
 					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
@@ -2592,6 +2679,10 @@ void Sandbox::display(GLContextData& contextData) const
 		
 		/* Start the per-frame benchmark timer; one line per frame is printed if the SARNDBOX_BENCH environment variable is set: */
 		static const bool bench=getenv("SARNDBOX_BENCH")!=0;
+		/* The "ran out of time" diagnostic below prints once per frame whenever the water sim
+		   can't keep up, which floods stdout during a live show; gate it behind an env var
+		   (mirrors the SARNDBOX_BENCH pattern above) so it stays quiet unless explicitly asked for: */
+		static const bool reportWaterOverrun=getenv("SARNDBOX_WATER_OVERRUN")!=0;
 		Realtime::TimePointMonotonic benchTimer;
 		
 		unsigned int numSteps=0;
@@ -2627,7 +2718,7 @@ void Sandbox::display(GLContextData& contextData) const
 			std::cerr<<"BENCH frame="<<benchFrame<<" ms="<<elapsed*1000.0<<" steps="<<numSteps<<" leftover="<<totalTimeStep<<std::endl;
 			++benchFrame;
 			}
-		else if(totalTimeStep>1.0e-8f)
+		else if(reportWaterOverrun&&totalTimeStep>1.0e-8f)
 			std::cout<<"Ran out of time by "<<totalTimeStep<<std::endl;
 		
 		/* Check if the grid request is active and wants water level data: */
@@ -2651,6 +2742,10 @@ void Sandbox::display(GLContextData& contextData) const
 		/* Advance the crust bloom ("sparkling crustaceans") overlay using the real frame time: */
 		if(crustField!=0)
 			crustField->runSteps(contextData,textureTracker,GLfloat(Vrui::getFrameTime()));
+
+		/* Advance the reaction-diffusion overlay (reads the fresh bathymetry): */
+		if(reactionField!=0)
+			reactionField->runSteps(contextData,textureTracker);
 
 		/* Mark the water simulation state as up-to-date for this frame: */
 		dataItem->waterTableTime=Vrui::getApplicationTime();
@@ -3022,6 +3117,18 @@ void Sandbox::eventCallback(Vrui::Application::EventID eventId,Vrui::InputDevice
 				/* Reset the abyss game: */
 				if(abyssGame!=0)
 					abyssGame->reset();
+				break;
+
+			case 11:
+				/* Seed the reaction-diffusion pattern at a random spot (with a
+				   margin off the grid borders): */
+				if(reactionField!=0)
+					{
+					const Size& rdSize=reactionField->getSize();
+					GLfloat sx=GLfloat(rdSize[0])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
+					GLfloat sy=GLfloat(rdSize[1])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
+					reactionField->seed(sx,sy,4.0f);
+					}
 				break;
 			}
 		}

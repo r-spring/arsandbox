@@ -182,6 +182,7 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    SurfaceRenderer.cpp \
                    WaterTable2.cpp \
                    CrustField.cpp \
+                   ReactionField.cpp \
                    PropertyGridCreator.cpp \
                    WaterRenderer.cpp \
                    HandExtractor.cpp \

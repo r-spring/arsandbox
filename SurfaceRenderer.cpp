@@ -46,6 +46,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "DEM.h"
 #include "WaterTable2.h"
 #include "CrustField.h"
+#include "ReactionField.h"
 #include "ShaderHelper.h"
 #include "Config.h"
 
@@ -440,6 +441,18 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addAbyssColor(waterTexCoord,baseColor);\n\
 					\n";
 				}
+
+			/* Add the Gray-Scott reaction-diffusion pattern overlay on top of the water color: */
+			if(reactionField!=0)
+				{
+				fragmentDeclarations+="\
+					void addReactionColor(in vec2,inout vec4);\n";
+				shader.addShader(compileFragmentShader("SurfaceAddReaction"));
+				fragmentMain+="\
+					/* Add the reaction-diffusion pattern overlay: */\n\
+					addReactionColor(gl_FragCoord.xy,baseColor);\n\
+					\n";
+				}
 			}
 
 		/* Finish the fragment shader's main function: */
@@ -460,7 +473,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
-		/* Must cover the worst-case lockstep walk below (currently 29 registered on the widest path, incl. crustSampler + 3 abyss creature uniforms); grow this if uniforms are added: */
+		/* Must cover the worst-case lockstep walk below (currently 30 registered on the widest path, incl. crustSampler + 3 abyss creature uniforms + reactionSampler); grow this if uniforms are added: */
 		shader.setNumUniforms(31);
 		
 		/* Query common uniform variables: */
@@ -522,6 +535,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				shader.setUniformLocation("creaturePos");
 				shader.setUniformLocation("creatureParam");
 				}
+
+			/* Query the reaction-diffusion overlay uniform (registered inside the water block, after the abyss creature uniforms — order matches the uploads in renderSinglePass): */
+			if(reactionField!=0)
+				shader.setUniformLocation("reactionSampler");
 			}
 		shader.setUniformLocation("shockwaveCount");
 		shader.setUniformLocation("shockwaves");
@@ -628,7 +645,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 dippingBedPlane(Plane::Vector(0,0,1),0.0f),dippingBedThickness(1),
 	 dem(0),demDistScale(1.0f),
 	 illuminate(false),
-	 waterTable(0),crustField(0),advectWaterTexture(false),waterOpacity(2.0f),
+	 waterTable(0),crustField(0),reactionField(0),advectWaterTexture(false),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
@@ -678,6 +695,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddWaterColor.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddCrust.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddAbyss.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
+	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddReaction.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.startPolling();
 	}
 
@@ -825,6 +843,12 @@ void SurfaceRenderer::setWaterTable(WaterTable2* newWaterTable)
 void SurfaceRenderer::setCrustField(CrustField* newCrustField)
 	{
 	crustField=newCrustField;
+	++surfaceSettingsVersion;
+	}
+
+void SurfaceRenderer::setReactionField(ReactionField* newReactionField)
+	{
+	reactionField=newReactionField;
 	++surfaceSettingsVersion;
 	}
 
@@ -1073,6 +1097,10 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 			dataItem->heightMapShader.uploadUniform4v(6,&creaturePositions[0][0]);
 			dataItem->heightMapShader.uploadUniform4v(6,&creatureParams[0][0]);
 			}
+
+		/* Bind the reaction-diffusion state texture (matches the reactionSampler registration inside the water block, after the abyss creature uniforms): */
+		if(reactionField!=0)
+			dataItem->heightMapShader.uploadUniform(reactionField->bindStateTexture(contextData,textureTracker,true));
 		}
 
 	/* Upload the fistbump energy-wave shockwaves: */

@@ -74,6 +74,7 @@ class SurfaceRenderer;
 class WaterTable2;
 class PropertyGridCreator;
 class CrustField;
+class ReactionField;
 class NavField;
 class AbyssGame;
 class HandExtractor;
@@ -251,6 +252,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	PropertyGridCreator* propertyGridCreator; // Object to create water simulation property grids from color camera images
 	CrustField* crustField; // Bioluminescent crust bloom ("sparkling crustaceans") overlay; NULL if water simulation is off
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
+	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
+	double rdCmScale; // Scale factor from cm to world units for reaction control-pipe commands
 	NavField* navField; // Whale-vs-kraken navigation field; NULL if the abyss game is disabled
 	AbyssGame* abyssGame; // Whale-vs-kraken game state; NULL if the abyss game is disabled
 	bool abyssEnabled; // Whether the abyss game overlay is currently active (toggled via control pipe)
