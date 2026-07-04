@@ -32,4 +32,12 @@ SANDBOX_PID=$!
 sleep 10
 bin/bioluminescence.sh >/dev/null 2>&1 || true
 
+# Drain the water sim's startup slosh (the terrain "morphing in" during the
+# first second makes the solver slosh transiently): pull water out hard for
+# a few seconds, then return the global rate to zero. Removes water only —
+# nothing is ever added automatically.
+printf 'addWater -3\n' > bin/pipe.fifo 2>/dev/null || true
+sleep 5
+printf 'addWater 3\n' > bin/pipe.fifo 2>/dev/null || true
+
 wait $SANDBOX_PID
