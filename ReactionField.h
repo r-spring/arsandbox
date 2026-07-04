@@ -109,6 +109,7 @@ class ReactionField:public GLObject
 		return enabled;
 		}
 	void seed(GLfloat x,GLfloat y,GLfloat radius); // Requests a seed stamp at the given grid position
+	void seedRandom(GLfloat radius=4.0f); // Requests a seed stamp at a random grid spot (with a border margin); shared by the rdSeed pipe verb, the random-seed key, and the auto-seeder
 	void reset(void); // Requests that the reaction state be cleared on the next step
 	void runSteps(GLContextData& contextData,TextureTracker& textureTracker) const; // Advances the reaction simulation; no-op if disabled
 	GLint bindStateTexture(GLContextData& contextData,TextureTracker& textureTracker,bool linearSampling) const; // Binds the current state texture to the next available texture unit; returns the used unit's index

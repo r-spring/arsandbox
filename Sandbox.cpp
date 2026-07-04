@@ -814,7 +814,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
-	 reactionField(0),rdCmScale(1.0),
+	 reactionField(0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
@@ -905,6 +905,13 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	   elevation range, or every height ends up in the same middle regime: */
 	double rdElevMinCm=cfg.retrieveValue<double>("./rdElevMin",-5.0);
 	double rdElevMaxCm=cfg.retrieveValue<double>("./rdElevMax",20.0);
+	/* Auto-seeding so an unattended festival loop never sits blank: drop a
+	   handful of seeds at startup, then add one ambient seed every interval so
+	   long loops keep regenerating as the pattern settles/decays. This seeds
+	   the REACTION field only — it never adds water. */
+	rdAutoSeed=cfg.retrieveValue<bool>("./rdAutoSeed",true);
+	int rdAutoSeedCount=cfg.retrieveValue<int>("./rdAutoSeedCount",5);
+	rdAutoSeedIntervalSec=cfg.retrieveValue<double>("./rdAutoSeedIntervalSec",12.0);
 	/* Abyss whale-vs-kraken game parameters (cm values are scaled by the sandbox scale factor below): */
 	abyssEnabled=cfg.retrieveValue<bool>("./abyssGame",false);
 	double abyssSeaLevelCm=cfg.retrieveValue<double>("./abyssSeaLevel",0.0);
@@ -1409,6 +1416,19 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		reactionField->setElevationRange(GLfloat(rdElevMinCm*sf),GLfloat(rdElevMaxCm*sf));
 		reactionField->setEnabled(rdEnabled);
 		reactionField->setNumStepsPerFrame(rdStepsPerFrame);
+
+		/* Auto-seed so the field never sits blank in an unattended loop. These
+		   seeds queue in the field's ring buffer (size 16) and get stamped on the
+		   first rendered frame, so keep the startup burst within the ring so none
+		   are dropped. Reaction only — this adds no water. */
+		if(rdEnabled&&rdAutoSeed)
+			{
+			int startupSeeds=rdAutoSeedCount;
+			if(startupSeeds>16)
+				startupSeeds=16;
+			for(int i=0;i<startupSeeds;++i)
+				reactionField->seedRandom(4.0f);
+			}
 
 		/* Create the whale-vs-kraken abyss game (nav field + creature sim); it reads
 		   terrain via the grid read-back path and needs the water simulation: */
@@ -2022,6 +2042,23 @@ void Sandbox::frame(void)
 			}
 		}
 
+	/* Ambient reaction reseeding: on a long unattended loop the pattern settles
+	   or decays, so once the interval has elapsed drop one fresh seed at a random
+	   spot to keep it regenerating. Uses the real application clock (not a
+	   per-frame counter) so the cadence is wall-clock steady regardless of frame
+	   rate. Reaction only — this never adds water. */
+	if(reactionField!=0&&reactionField->isEnabled()&&rdAutoSeed&&rdAutoSeedIntervalSec>0.0)
+		{
+		double now=Vrui::getApplicationTime();
+		if(rdLastAutoSeedTime<0.0)
+			rdLastAutoSeedTime=now; // Prime on the first frame; count the interval from here
+		else if(now-rdLastAutoSeedTime>=rdAutoSeedIntervalSec)
+			{
+			reactionField->seedRandom(4.0f);
+			rdLastAutoSeedTime=now;
+			}
+		}
+
 	/* Update all surface renderers: */
 	for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
 		{
@@ -2502,18 +2539,17 @@ void Sandbox::frame(void)
 					   at a random spot when called without arguments: */
 					if(reactionField!=0)
 						{
-						const Size& rdSize=reactionField->getSize();
-						GLfloat sx=GLfloat(rdSize[0])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
-						GLfloat sy=GLfloat(rdSize[1])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
 						GLfloat sr=4.0f;
-						if(tokens.size()>=3)
-							{
-							sx=GLfloat(atof(tokens[1].c_str()));
-							sy=GLfloat(atof(tokens[2].c_str()));
-							}
 						if(tokens.size()>=4)
 							sr=GLfloat(atof(tokens[3].c_str()));
-						reactionField->seed(sx,sy,sr);
+						if(tokens.size()>=3)
+							{
+							GLfloat sx=GLfloat(atof(tokens[1].c_str()));
+							GLfloat sy=GLfloat(atof(tokens[2].c_str()));
+							reactionField->seed(sx,sy,sr);
+							}
+						else
+							reactionField->seedRandom(sr);
 						}
 					}
 				else if(isToken(tokens[0],"rdClear"))
@@ -3123,12 +3159,7 @@ void Sandbox::eventCallback(Vrui::Application::EventID eventId,Vrui::InputDevice
 				/* Seed the reaction-diffusion pattern at a random spot (with a
 				   margin off the grid borders): */
 				if(reactionField!=0)
-					{
-					const Size& rdSize=reactionField->getSize();
-					GLfloat sx=GLfloat(rdSize[0])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
-					GLfloat sy=GLfloat(rdSize[1])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
-					reactionField->seed(sx,sy,4.0f);
-					}
+					reactionField->seedRandom(4.0f);
 				break;
 			}
 		}

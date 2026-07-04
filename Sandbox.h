@@ -254,6 +254,9 @@ class Sandbox:public Vrui::Application,public GLObject
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
 	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
 	double rdCmScale; // Scale factor from cm to world units for reaction control-pipe commands
+	bool rdAutoSeed; // Whether to auto-seed the reaction field at startup and at a slow ambient interval (keeps an unattended loop alive)
+	double rdAutoSeedIntervalSec; // Seconds between ambient reaction seeds (0 or less disables the periodic reseed)
+	double rdLastAutoSeedTime; // Application time (s) at which the last ambient reaction seed was dropped; <0 = not yet primed
 	NavField* navField; // Whale-vs-kraken navigation field; NULL if the abyss game is disabled
 	AbyssGame* abyssGame; // Whale-vs-kraken game state; NULL if the abyss game is disabled
 	bool abyssEnabled; // Whether the abyss game overlay is currently active (toggled via control pipe)

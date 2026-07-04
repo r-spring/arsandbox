@@ -19,6 +19,8 @@ General Public License for more details.
 
 #include "ReactionField.h"
 
+#include <cstdlib>
+
 #include <GL/gl.h>
 #include <GL/Extensions/GLARBDrawBuffers.h>
 #include <GL/Extensions/GLARBFragmentShader.h>
@@ -195,6 +197,16 @@ void ReactionField::seed(GLfloat x,GLfloat y,GLfloat radius)
 	s.y=y;
 	s.radius=radius;
 	++seedCounter;
+	}
+
+void ReactionField::seedRandom(GLfloat radius)
+	{
+	/* Drop a seed at a random interior grid spot, keeping a 10% margin off each
+	   border so the activator has room to grow (same distribution the rdSeed
+	   pipe verb and the random-seed key used inline before this was shared): */
+	GLfloat sx=GLfloat(size[0])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
+	GLfloat sy=GLfloat(size[1])*(0.1f+0.8f*GLfloat(rand())/GLfloat(RAND_MAX));
+	seed(sx,sy,radius);
 	}
 
 void ReactionField::reset(void)
