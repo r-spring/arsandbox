@@ -5,12 +5,11 @@ Kinect::FrameSaver) so SARndbox can be run WITHOUT a physical Kinect and
 WITHOUT calibration, via:  SARndbox -f <prefix>
 
 The synthetic scene is a straight-down depth camera looking at a sandbox:
-a slope tilted across the box — the terrain ramps from a 26 cm high edge
-on the left down to 0 cm (base plane / sea level) on the right, the same
-tilt in every row. The ramp is piecewise so the drab top of the default
-colormap (grayscale 14..25 cm, dark-red blend 9..14 cm) is squeezed into
-narrow strips on the left and the colorful 0..9 cm bands (green, sand,
-brown, red) get most of the frame width. It is a real multi-frame stream at
+a slope tilted across the box — the terrain ramps from +25 cm (colormap top /
+white peak) on the left down to -30 cm (colormap bottom / deep navy) on the
+right, the same tilt in every row. The grade is a steady piecewise-linear
+slope, except the colorful land band between +9 and 0 cm is given DOUBLE the
+horizontal width of the rest. It is a real multi-frame stream at
 30 fps (with realistic per-pixel sensor noise), NOT a static frame, so the
 water sim / frame averaging run as with a live sensor. Also emits a
 matching BoxLayout so the geometry is self-consistent.
@@ -51,32 +50,33 @@ static const double SX=BOX_W/double(W); // cm per pixel, x
 static const double SY=BOX_D/double(H); // cm per pixel, y
 static const double CX=double(W)/2.0;   // frame center px
 static const double CY=double(H)/2.0;   // frame center py
-static const double HIGH=26.0;   // left-edge elevation (cm): just above the +25 colormap top (white), so the high end shows a thin white cap
-static const double LOW=0.0;     // right-edge elevation (cm): the base plane / sea level (green land-start of the colormap)
-/* Piecewise ramp breakpoints: the default colormap is grayscale from 14cm up
-   and a drab dark-red->gray blend from 9..14cm, so give those bands only a
-   sliver of width and spread the colorful 0..9cm range over the rest. */
-static const double E1=14.0;     // bottom of the gray/white summit band (cm)
-static const double T1=0.10;     // fraction of frame width for the gray/white band
-static const double E2=9.0;      // bottom of the dark-red->gray blend band (cm)
-static const double T2=0.25;     // cumulative width fraction up to the end of that blend band
+static const double HIGH=25.0;   // left-edge elevation (cm): the colormap top (white peak)
+static const double LOW=-30.0;   // right-edge elevation (cm): the colormap bottom (deep navy)
+static const double MID_HI=9.0;  // top of the double-width colorful land band (dark red at +9)
+static const double MID_LO=0.0;  // base plane / sea level (green); bottom of the double-width band
 /* Depth encoding: rawDepth (tenths of a mm) = (CAM_H - elevation)*10.
    depthProjection maps (px,py,rawDepth) -> camera (x,y,z) cm with z = -rawDepth/10.
    Flat sand (elev 0) -> rawDepth 1000 -> z=-100; a +25cm hill -> rawDepth 750 -> z=-75. */
 
 static double hillElevation(int x,int /*y*/)
 	{
-	/* Slope across the box: HIGH at the left column (x==0) ramping down to
-	   LOW at the right column (x==W-1). Independent of y, so every row is the
-	   same tilt — a sloping hill, not a central mound. Piecewise-linear in
-	   three segments so the drab gray/white and dark-red map bands stay
-	   narrow and the colorful low bands get most of the frame. */
-	double t=double(x)/double(W-1); // 0 at left, 1 at right
-	if(t<T1)
-		return HIGH+(E1-HIGH)*(t/T1);
-	if(t<T2)
-		return E1+(E2-E1)*((t-T1)/(T2-T1));
-	return E2+(LOW-E2)*((t-T2)/(1.0-T2));
+	/* Piecewise-linear grade across the box, allocated so LAND (elevation >= 0,
+	   HIGH..MID_LO) fills LAND_FRAC of the box width and UNDERWATER (MID_LO..LOW)
+	   fills the rest — 2/3 land, 1/3 underwater. Within the land portion the
+	   colorful MID_HI(+9)..MID_LO(0) band is given DOUBLE the per-cm width of the
+	   +25..+9 range; the underwater range is a single steady (compressed) grade. */
+	const double LAND_FRAC=2.0/3.0;  // land (elev>=0) share of the box width
+	double t=double(x)/double(W-1);  // 0 at left, 1 at right
+	double wTop=(HIGH-MID_HI)*1.0;   // +25 .. +9  (normal per-cm width)
+	double wMid=(MID_HI-MID_LO)*2.0; // +9 .. 0    (double per-cm width)
+	double wLand=wTop+wMid;          // total land weight
+	double xA=(wTop/wLand)*LAND_FRAC;// width fraction at the +9 breakpoint
+	double xB=LAND_FRAC;             // width fraction at sea level (land/water line)
+	if(t<xA)
+		return HIGH+(MID_HI-HIGH)*(t/xA);
+	if(t<xB)
+		return MID_HI+(MID_LO-MID_HI)*((t-xA)/(xB-xA));
+	return MID_LO+(LOW-MID_LO)*((t-xB)/(1.0-xB));
 	}
 
 /* ---- "abyss" scene: whale-vs-kraken game test (Into the Deep Phase 3) ----

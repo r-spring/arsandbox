@@ -62,12 +62,15 @@ void main()
 		k=mix(killRates.y,killRates.z,s);
 		}
 
-	/* One Gray-Scott step (Du=1, Dv=0.5): */
+	/* One Gray-Scott step. Du/Dv below the classic 1.0/0.5 shrink the feature
+	   size (wavelength ~ sqrt(Du)); the 2:1 ratio preserves the morphology: */
+	const float Du=0.50;
+	const float Dv=0.25;
 	float u=uv.r;
 	float v=uv.g;
 	float uvv=u*v*v;
-	float du=lap.r-uvv+F*(1.0-u);
-	float dv=lap.g*0.5+uvv-(F+k)*v;
+	float du=lap.r*Du-uvv+F*(1.0-u);
+	float dv=lap.g*Dv+uvv-(F+k)*v;
 	u=clamp(u+du*timeScale,0.0,1.0);
 	v=clamp(v+dv*timeScale,0.0,1.0);
 

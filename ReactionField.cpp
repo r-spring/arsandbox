@@ -72,17 +72,20 @@ ReactionField::ReactionField(const Size& sSize,const WaterTable2* sWaterTable)
 	elevationRange[0]=0.0f;
 	elevationRange[1]=1.0f;
 
-	/* Default height-coupled Gray-Scott regimes — deliberately CONTRASTING
-	   pattern families so the terrain coupling is obvious at a glance:
-	   low elevation = "mitosis" (solitary spots that divide and scatter),
-	   mid elevation = coral labyrinth (dense connected maze),
-	   high elevation = thick worms and loops (sparse, open): */
-	feedRates[0]=0.0367f;
-	feedRates[1]=0.0460f;
-	feedRates[2]=0.0780f;
-	killRates[0]=0.0649f;
-	killRates[1]=0.0625f;
-	killRates[2]=0.0610f;
+	/* Default height-coupled Gray-Scott regimes. Kill rate is U-SHAPED across
+	   elevation — HIGH near water / low ground AND at the highest peaks, LOW in
+	   the mid band — so the extremes dissolve into sparse spots while the middle
+	   grows a dense connected labyrinth. Feed rises with elevation to separate
+	   the three pattern families further:
+	   low (near water) = tight isolated spots / mitosis,
+	   mid              = coral labyrinth (dense connected maze),
+	   high (peaks)     = open holes / broken coral: */
+	feedRates[0]=0.0380f;
+	feedRates[1]=0.0540f;
+	feedRates[2]=0.0620f;
+	killRates[0]=0.0660f;
+	killRates[1]=0.0590f;
+	killRates[2]=0.0655f;
 	}
 
 ReactionField::~ReactionField(void)

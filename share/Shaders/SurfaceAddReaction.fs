@@ -1,11 +1,13 @@
 /***********************************************************************
 SurfaceAddReaction.fs - Shader fragment to composite the Gray-Scott
 reaction-diffusion pattern onto the sandbox surface color. The activator
-concentration V is read as "living tissue" growing out of the terrain:
-the pattern DARKENS and TINTS the already-lit terrain color where it has
-filled in (so it looks grown-in, not painted-over), and an emissive
-edge/rim GLOW brightens the advancing growth front, where the pattern
-gradient is steep. This reads clearly on top of any elevation colormap.
+concentration V is read as "living tissue" growing out of the terrain.
+Instead of one flat tint, the tissue colour comes from an Inigo-Quilez
+cosine palette driven by the local density and the growth-front gradient,
+so the pattern shows a living spectrum; it is still tinted INTO the lit
+terrain colour (so it looks grown-in, not painted-over), and an emissive
+edge/rim GLOW brightens the advancing growth front where the pattern
+gradient is steep.
 
 No time uniform is in scope in this fragment without breaking the frozen
 surface-shader uniform lockstep, so there is no time pulse here — the
@@ -25,13 +27,23 @@ varying vec2 waterTexCoord;
 uniform sampler2DRect reactionSampler; // Reaction state (R=U, G=V)
 
 /* ---- Tunable palette (hot-reloads on the next app start; NO new uniforms) ----
-   All three colors are multiplied against / added to the lit terrain color, so
-   the pattern stays tied to whatever colormap is underneath it. */
-const vec3  tissueTint   =vec3(0.30,0.10,0.42); // Deep plum the filled tissue tints the terrain toward
-const vec3  coreShadow   =vec3(0.05,0.02,0.09); // Near-black core the densest tissue sinks toward (depth/relief)
-const vec3  rimGlow      =vec3(0.55,0.35,0.95); // Emissive lavender the growth-front edge glows with
-const float glowStrength =1.6;                  // Overall brightness of the emissive rim/edge glow
-const float fillStrength  =0.80;                // How strongly filled tissue tints/darkens the terrain (0..1)
+   An IQ cosine palette  col(t) = base + amp*cos(2pi*(freq*t + phase))  gives the
+   tissue a spectrum of colour as a function of density; the terrain colormap
+   underneath still shows through the grown-in tint. */
+const vec3  palBase    =vec3(0.50,0.45,0.60); // Palette midpoint (overall cast)
+const vec3  palAmp     =vec3(0.45,0.42,0.45); // Palette swing (colour richness)
+const vec3  palFreq    =vec3(1.00,0.95,0.85); // Cycles per unit t, per channel (hue spread)
+const vec3  palPhase   =vec3(0.15,0.35,0.62); // Per-channel phase (where the hues land)
+const float hueByEdge  =0.60;                 // Extra hue shift on the advancing front
+const float rimHue     =0.35;                 // Hue offset of the emissive rim vs the body
+const float glowStrength=1.7;                 // Brightness of the emissive rim/edge glow
+const float fillStrength =0.85;               // How strongly tissue colours the terrain (0..1)
+const float vividness    =0.45;               // 0 = fully grown-in tint, 1 = vivid overlay
+
+vec3 rdPalette(float t)
+	{
+	return palBase+palAmp*cos(6.28318530718*(palFreq*t+palPhase));
+	}
 
 void addReactionColor(in vec2 fragCoord,inout vec4 baseColor)
 	{
@@ -50,21 +62,27 @@ void addReactionColor(in vec2 fragCoord,inout vec4 baseColor)
 	float gy=vN-vS;
 	float edge=sqrt(gx*gx+gy*gy);
 
-	/* Fill mask: how "grown-in" this cell is. Two soft bands so the interior
-	   reads as tissue with a denser, darker CORE toward the center of a blob: */
+	/* Fill mask: how "grown-in" this cell is, with a denser CORE band: */
 	float fill=smoothstep(0.12,0.30,v);        // Any established tissue
 	float core=smoothstep(0.30,0.55,v);        // Dense center of a blob
+	float dens=clamp(v*1.8,0.0,1.0);           // Normalised tissue density
 
-	/* Grow the tissue OUT OF the terrain: tint the lit terrain color toward the
-	   plum tissue tint, then sink the dense core toward near-black for relief.
-	   This darkens/tints baseColor instead of overwriting it with a flat plum,
-	   so the colormap underneath still shows through the growth: */
-	baseColor.rgb=mix(baseColor.rgb,baseColor.rgb*tissueTint*2.0,fill*fillStrength);
-	baseColor.rgb=mix(baseColor.rgb,coreShadow,core*0.55*fillStrength);
+	/* Tissue colour from the palette: hue advances with density and shifts on
+	   the growth front, so a filled blob reads as a graded, iridescent body: */
+	float t=0.10+0.75*dens+hueByEdge*edge;
+	vec3 body  =rdPalette(t);
+	vec3 rimCol=rdPalette(t+rimHue);
+
+	/* Grow the tissue OUT of the terrain: mostly a grown-in tint (so terrain
+	   relief still shows through), partly a vivid overlay so the colours read: */
+	vec3 tinted=mix(baseColor.rgb*body*1.7,body,vividness);
+	baseColor.rgb=mix(baseColor.rgb,tinted,fill*fillStrength);
+	/* Sink the dense core toward its own darker hue for relief: */
+	baseColor.rgb=mix(baseColor.rgb,body*0.25,core*0.35*fillStrength);
 
 	/* Emissive rim/edge glow on the advancing front. Scaled by how much tissue
-	   is actually present (fill) so bare terrain never glows, and clamped so a
-	   very steep edge can't blow out to pure white: */
+	   is present (fill) so bare terrain never glows, and clamped so a very steep
+	   edge can't blow out to pure white: */
 	float rim=clamp(edge*glowStrength,0.0,1.0)*(0.35+0.65*fill);
-	baseColor.rgb+=rimGlow*rim;
+	baseColor.rgb+=rimCol*rim;
 	}
