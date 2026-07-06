@@ -2701,6 +2701,19 @@ void Sandbox::frame(void)
 					if(abyssGame!=0)
 						abyssGame->reset();
 					}
+				else if(isToken(tokens[0],"whaleControl"))
+					{
+					/* whaleControl <dx> <dy> — joystick steer for the whale; holds
+					   it in manual mode briefly (see AbyssGame), then autonomous. */
+					if(tokens.size()==3)
+						{
+						if(abyssGame!=0)
+							abyssGame->setWhaleControl(float(atof(tokens[1].c_str())),
+							    float(atof(tokens[2].c_str())));
+						}
+					else
+						std::cerr<<"Wrong number of arguments for whaleControl (expected <dx> <dy>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"abyssSeaLevel"))
 					{
 					if(tokens.size()>=2&&tokens.size()<=3)

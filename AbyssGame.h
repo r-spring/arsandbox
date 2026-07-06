@@ -105,6 +105,7 @@ class AbyssGame
 	                      float huntIntervalMinS,float huntIntervalMaxS,
 	                      float squidRespawnMinS,float squidRespawnMaxS,
 	                      float huntEscapeChanceProb);
+	void setWhaleControl(float dirX,float dirY); // Player joystick steer; holds the whale in manual mode briefly, then it reverts to autonomous
 
 	/* Optional terrain elevation hint (nav-grid resolution, row-major).
 	   Call alongside navField.updateTerrain() when terrain changes.
@@ -168,6 +169,9 @@ class AbyssGame
 	float huntIntervalMin,huntIntervalMax; // whale seconds between dive-hunts
 	float squidRespawnMin,squidRespawnMax; // squid respawn seconds after capture
 	float huntEscapeChance;    // 0 = whale always catches its target
+	/* Manual joystick control of the whale (reverts to autonomous when it lapses): */
+	double manualTimer;          // seconds of manual control left; >0 = player-driven
+	float manualDirX,manualDirY; // last commanded steer direction (nav-grid axes, ~-1..1)
 
 	std::vector<Creature>     creatures;   // flat array, whales first
 	std::vector<CreaturePriv> priv;        // same indexing as creatures[]

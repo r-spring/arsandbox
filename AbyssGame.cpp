@@ -55,6 +55,8 @@ static const float DESCEND_GLOW          = 0.5f;  // glow when descending
 /* ---- Deep-Hunt ecosystem ---- */
 static const float WHALE_TELEGRAPH_DURATION = 1.5f; // seconds of surface spout before a dive
 static const float SQUID_INK_DURATION       = 1.5f; // seconds the capture ink-puff lingers
+static const float WHALE_MANUAL_SPEED       = 7.0f; // nav-cells/s while joystick-steered
+static const float WHALE_MANUAL_HOLD        = 1.2f; // seconds of manual control per whaleControl command
 
 /* Fight formula weights: */
 static const float WHALE_BOTTLENECK_WEIGHT = 0.5f;  // contribution of channel bottleneck
@@ -114,6 +116,7 @@ AbyssGame::AbyssGame(unsigned int randomSeed)
 	 huntIntervalMin(120.0f),huntIntervalMax(180.0f),
 	 squidRespawnMin(120.0f),squidRespawnMax(180.0f),
 	 huntEscapeChance(0.0f),
+	 manualTimer(0.0),manualDirX(0.0f),manualDirY(0.0f),
 	 rng(randomSeed),
 	 hintW(0),hintH(0),
 	 pendingPing(false),pingX_(0.0f),pingY_(0.0f),
@@ -732,6 +735,43 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 	CreaturePriv& p=priv[i];
 
 	static const float TWO_PI=6.28318530717959f;
+
+	/* Manual joystick control: while a recent whaleControl command keeps
+	   manualTimer alive, the player steers the whale directly and the
+	   autonomous state machine is suspended. Movement stays on navigable water
+	   (the whale can't be driven onto land). */
+	if(manualTimer>0.0)
+		{
+		float mag=std::sqrt(manualDirX*manualDirX+manualDirY*manualDirY);
+		if(mag>0.02f)
+			{
+			float dirX=manualDirX,dirY=manualDirY;
+			if(mag>1.0f){ dirX/=mag; dirY/=mag; mag=1.0f; }
+			c.heading=std::atan2(dirY,dirX);
+			float nx=c.x+dirX*WHALE_MANUAL_SPEED*static_cast<float>(dt);
+			float ny=c.y+dirY*WHALE_MANUAL_SPEED*static_cast<float>(dt);
+			float maxX=static_cast<float>(navField.getWidth() -1);
+			float maxY=static_cast<float>(navField.getHeight()-1);
+			if(nx<0.0f) nx=0.0f;
+			if(nx>maxX) nx=maxX;
+			if(ny<0.0f) ny=0.0f;
+			if(ny>maxY) ny=maxY;
+			if(navField.isNavigable(nx,ny)||!navField.isNavigable(c.x,c.y))
+				{
+				c.x=nx;
+				c.y=ny;
+				}
+			c.animPhase+=WHALE_MANUAL_SPEED*mag*static_cast<float>(dt);
+			}
+		/* Keep a benign autonomous state to fall back into and show the whale is
+		   under control (brighter glow). huntTimer is frozen here (this branch
+		   returns before the WANDER hunt logic), so no dive fires mid-steer. */
+		c.state =WHALE_WANDER;
+		c.glow  =DESCEND_GLOW;
+		c.fightFlash=0.0f;
+		p.fightPartner=-1;
+		return;
+		}
 
 	switch(c.state)
 		{
@@ -1492,6 +1532,11 @@ void AbyssGame::update(double timeStep,NavField& navField)
 	navDirty=false;
 	}
 
+	/* Manual-control hold decays each frame; when it reaches 0 the whale reverts
+	   to autonomous behaviour (see updateWhale). */
+	if(manualTimer>0.0)
+		manualTimer-=timeStep;
+
 	/* Update creatures. */
 	pendingPing=false;
 	for(int i=0;i<numWhales;++i)
@@ -1592,6 +1637,15 @@ void AbyssGame::setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCe
 	squidRespawnMax=(squidRespawnMaxS>squidRespawnMinS)?squidRespawnMaxS:squidRespawnMinS;
 	huntEscapeChance=huntEscapeChanceProb;
 	computeSquidTarget();
+	}
+
+void AbyssGame::setWhaleControl(float dirX,float dirY)
+	{
+	/* Refresh the manual-control hold; the whale follows (dirX,dirY) until the
+	   hold lapses (see update/updateWhale), then resumes autonomous behaviour. */
+	manualDirX=dirX;
+	manualDirY=dirY;
+	manualTimer=WHALE_MANUAL_HOLD;
 	}
 
 void AbyssGame::setTerrainHint(const float* elevations,int w,int h)
