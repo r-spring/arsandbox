@@ -2,6 +2,7 @@
 #include "PhysarumSim.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace Physarum
 {
@@ -98,6 +99,53 @@ std::vector<Basin> findBasins(const float* elevation,int w,int h,float depthThre
 			}
 
 	return result;
+	}
+
+void diffuseAndDecay(float* density,int w,int h,double diffusePerSecond,double decayPerSecond,double dt)
+	{
+	if(w<=0||h<=0)
+		return;
+
+	double blend=diffusePerSecond*dt;
+	if(blend<0.0) blend=0.0;
+	if(blend>1.0) blend=1.0;
+	double decayFactor=1.0-decayPerSecond*dt;
+	if(decayFactor<0.0) decayFactor=0.0;
+
+	std::vector<float> src(density,density+std::size_t(w)*std::size_t(h));
+
+	for(int y=0;y<h;++y)
+		for(int x=0;x<w;++x)
+			{
+			std::size_t idx=std::size_t(y)*std::size_t(w)+std::size_t(x);
+			double sum=0.0;
+			int n=0;
+			if(x>0)   { sum+=double(src[idx-1]); ++n; }
+			if(x<w-1) { sum+=double(src[idx+1]); ++n; }
+			if(y>0)   { sum+=double(src[idx-std::size_t(w)]); ++n; }
+			if(y<h-1) { sum+=double(src[idx+std::size_t(w)]); ++n; }
+			double neighborAvg=n>0?sum/double(n):double(src[idx]);
+			double blended=double(src[idx])*(1.0-blend)+neighborAvg*blend;
+			density[idx]=float(blended*decayFactor);
+			}
+	}
+
+void updateAge(float* age,const float* density,int w,int h,double settledThreshold,double growPerSecond,double decayPerSecond,double dt)
+	{
+	if(w<=0||h<=0)
+		return;
+
+	for(std::size_t idx=0;idx<std::size_t(w)*std::size_t(h);++idx)
+		{
+		double a=double(age[idx]);
+		if(double(density[idx])>=settledThreshold)
+			a+=growPerSecond*dt;
+		else
+			a-=decayPerSecond*dt;
+		if(a<0.0) a=0.0;
+		if(a>1.0) a=1.0;
+		age[idx]=float(a);
+		}
 	}
 
 } // namespace Physarum

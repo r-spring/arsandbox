@@ -115,6 +115,62 @@ int main(void)
 	CHECK(basins.empty());
 	}
 
+	/* diffuseAndDecay: a single hot cell in the middle of a 3x3 all-zero
+	   grid spreads into its 4-neighbors and everything decays. */
+	{
+	const int w=3,h=3;
+	float density[9]={0,0,0, 0,1,0, 0,0,0};
+	/* diffusePerSecond=1.0, dt=0.5 -> blend 50% toward the 4-neighbor average each call. */
+	diffuseAndDecay(density,w,h,/*diffusePerSecond*/1.0,/*decayPerSecond*/0.0,/*dt*/0.5);
+	/* Center cell's neighbor average was 0 (all neighbors were 0), so it should
+	   have dropped roughly halfway toward 0: */
+	CHECK(density[1*w+1]<1.0);
+	CHECK(density[1*w+1]>0.0);
+	/* Its 4-neighbors should now be >0 (received some of the center's density): */
+	CHECK(density[0*w+1]>0.0); /* above */
+	CHECK(density[2*w+1]>0.0); /* below */
+	CHECK(density[1*w+0]>0.0); /* left */
+	CHECK(density[1*w+2]>0.0); /* right */
+	/* Corners (not 4-adjacent to the hot cell) stay at 0: */
+	CHECK_NEAR(density[0*w+0],0.0,1e-9);
+	}
+
+	/* diffuseAndDecay: decayPerSecond alone (no diffusion) multiplies density down. */
+	{
+	const int w=2,h=1;
+	float density[2]={1.0f,1.0f};
+	diffuseAndDecay(density,w,h,/*diffusePerSecond*/0.0,/*decayPerSecond*/0.5,/*dt*/1.0);
+	CHECK_NEAR(density[0],0.5,1e-6); /* 1 * max(0, 1 - 0.5*1.0) */
+	}
+
+	/* diffuseAndDecay: decay never drives density negative. */
+	{
+	const int w=1,h=1;
+	float density[1]={1.0f};
+	diffuseAndDecay(density,w,h,0.0,/*decayPerSecond*/10.0,/*dt*/1.0);
+	CHECK_NEAR(density[0],0.0,1e-9);
+	}
+
+	/* updateAge: density above settledThreshold grows age toward 1; clamps at 1. */
+	{
+	float age[1]={0.0f};
+	float density[1]={0.5f};
+	updateAge(age,density,1,1,/*settledThreshold*/0.15,/*growPerSecond*/0.5,/*decayPerSecond*/0.25,/*dt*/1.0);
+	CHECK_NEAR(age[0],0.5,1e-6);
+	updateAge(age,density,1,1,0.15,0.5,0.25,10.0); /* big dt, should clamp at 1 */
+	CHECK_NEAR(age[0],1.0,1e-9);
+	}
+
+	/* updateAge: density below settledThreshold decays age toward 0; clamps at 0. */
+	{
+	float age[1]={0.4f};
+	float density[1]={0.0f};
+	updateAge(age,density,1,1,0.15,0.5,0.25,1.0);
+	CHECK_NEAR(age[0],0.15,1e-6); /* 0.4 - 0.25*1.0 */
+	updateAge(age,density,1,1,0.15,0.5,0.25,10.0); /* clamps at 0 */
+	CHECK_NEAR(age[0],0.0,1e-9);
+	}
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;

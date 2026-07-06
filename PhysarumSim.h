@@ -72,6 +72,15 @@ bool isWalkable(float elevation,float waterDepth,double elevMin,double elevMax,d
    quantity grid). */
 std::vector<Basin> findBasins(const float* elevation,int w,int h,float depthThreshold,int minCellCount);
 
+/* Diffuses (blends each cell toward its 4-neighbor average, scaled by
+   diffusePerSecond*dt, clamped to [0,1] blend weight) and decays (multiplies
+   by max(0, 1 - decayPerSecond*dt)) a density grid in place. Row-major, w*h. */
+void diffuseAndDecay(float* density,int w,int h,double diffusePerSecond,double decayPerSecond,double dt);
+
+/* Grows age toward 1 at growPerSecond*dt where density>=settledThreshold,
+   decays it toward 0 at decayPerSecond*dt elsewhere. Clamped to [0,1] in place. */
+void updateAge(float* age,const float* density,int w,int h,double settledThreshold,double growPerSecond,double decayPerSecond,double dt);
+
 } // namespace Physarum
 
 #endif
