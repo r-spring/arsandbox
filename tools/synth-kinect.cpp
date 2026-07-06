@@ -249,8 +249,16 @@ int main(int argc,char** argv)
 	if(bl!=0)
 		{
 		double inset=8.0;
-		double xL=(inset-CX)*SX, xR=(double(W)-1.0-inset-CX)*SX;
-		double yLo=(inset-CY)*SY, yHi=(double(H)-1.0-inset-CY)*SY;
+		/* VIEW_SCALE widens the emitted box corners around the center so
+		   SARndbox's reset-navigation (which frames the box quadrilateral,
+		   in a tilted perspective view) shows the WHOLE terrain: at 1.0 the
+		   view over-zooms and crops the peaks and the deep end off-screen.
+		   Tuned empirically on the 960x720 4:3 window (white peak and deep
+		   navy both visible at 1.96). Synth-only: real hardware frames via
+		   the calibrated BoxLayout + projector calibration. */
+		const double VIEW_SCALE=1.96;
+		double xL=(inset-CX)*SX*VIEW_SCALE, xR=(double(W)-1.0-inset-CX)*SX*VIEW_SCALE;
+		double yLo=(inset-CY)*SY*VIEW_SCALE, yHi=(double(H)-1.0-inset-CY)*SY*VIEW_SCALE;
 		double z=-CAM_H;
 		fprintf(bl,"(0.0, 0.0, 1.0), %.4f\n",-CAM_H); // base plane: z = -CAM_H
 		fprintf(bl,"(%.4f, %.4f, %.4f)\n",xL,yLo,z);   // lower-left
