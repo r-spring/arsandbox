@@ -89,6 +89,38 @@ void updateAge(float* age,const float* density,int w,int h,double settledThresho
    turn magnitude; turning "right" increases it. */
 double steerHeading(double centerSense,double leftSense,double rightSense,double currentHeading,double turnRatePerSecond,double dt);
 
+class Sim
+	{
+	/* Elements: */
+	private:
+	Config config;
+	std::vector<float> density; // width*height, current trail density (R channel)
+	std::vector<float> age; // width*height, current network age (G channel)
+	std::vector<Vec2> agentPos; // numAgents positions, cell-space
+	std::vector<double> agentHeading; // numAgents headings, radians
+	std::vector<Node> nodes; // Currently active nodes (already capped)
+	std::uint64_t rngState; // xorshift64 state, seeded from config.rngSeed
+
+	/* Private methods: */
+	double nextRandom(void); // Returns a value in [0,1); advances rngState
+	float sampleElevation(const float* elevation,int elevW,int elevH,double x,double y) const;
+	float sampleWater(const float* waterDepth,int waterW,int waterH,double x,double y) const;
+	double senseNodeAttraction(double x,double y) const;
+
+	/* Constructors and destructors: */
+	public:
+	explicit Sim(const Config& cfg);
+
+	/* Methods: */
+	void setNodes(const std::vector<Node>& newNodes); // Replaces the active node list (caller pre-caps via capNodes, or Sim caps internally to config.maxNodes)
+	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH); // Advances agents + trail field by dt seconds
+	const float* getDensity(void) const { return &density[0]; }
+	const float* getAge(void) const { return &age[0]; }
+	int getWidth(void) const { return config.width; }
+	int getHeight(void) const { return config.height; }
+	void clear(void); // Zeroes density+age, re-scatters agents at random walkable-agnostic positions
+	};
+
 } // namespace Physarum
 
 #endif

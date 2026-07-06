@@ -191,6 +191,95 @@ int main(void)
 	CHECK_NEAR(steerHeading(0.0,0.0,1.0,/*heading*/2.0,/*turnRate*/0.3,/*dt*/1.0),2.3,1e-9);
 	CHECK_NEAR(steerHeading(0.0,1.0,0.0,/*heading*/2.0,/*turnRate*/0.3,/*dt*/2.0),2.0-0.6,1e-9);
 
+	/* Sim integration: a strong node in a fully-walkable 40x30 grid attracts
+	   agents; after many steps, density near the node is higher than density
+	   far away. Deterministic via a fixed rngSeed. */
+	{
+	Config cfg;
+	cfg.width=40; cfg.height=30; cfg.numAgents=400;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; /* whole grid walkable */
+	cfg.wetDepthThreshold=100.0; /* never wet */
+	cfg.rngSeed=42;
+	Sim sim(cfg);
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{35,15}; n.strength=10.0;
+	nodes.push_back(n);
+	sim.setNodes(nodes);
+
+	std::vector<float> elev(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f); /* flat, walkable */
+	std::vector<float> water(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f); /* dry */
+
+	for(int i=0;i<300;++i)
+		sim.step(/*dt*/0.1,&elev[0],cfg.width,cfg.height,&water[0],cfg.width,cfg.height);
+
+	const float* density=sim.getDensity();
+	/* Sample near the node vs. far from it (opposite corner): */
+	float nearNode=density[15*cfg.width+35];
+	float farFromNode=density[2*cfg.width+2];
+	CHECK(nearNode>farFromNode);
+	}
+
+	/* Sim: a hard elevation wall keeps density at ~0 on the wrong side, even
+	   with a strong node just across the boundary (agents can't cross). */
+	{
+	Config cfg;
+	cfg.width=20; cfg.height=10; cfg.numAgents=200;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0;
+	cfg.wetDepthThreshold=100.0;
+	cfg.rngSeed=7;
+	Sim sim(cfg);
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{18,5}; n.strength=10.0; /* node deep in the blocked region */
+	nodes.push_back(n);
+	sim.setNodes(nodes);
+
+	/* Right half of the grid (x>=10) is "deep water": elevation forced to a
+	   blocked value there. */
+	std::vector<float> elev(std::size_t(cfg.width)*std::size_t(cfg.height));
+	std::vector<float> water(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f);
+	for(int y=0;y<cfg.height;++y)
+		for(int x=0;x<cfg.width;++x)
+			elev[std::size_t(y)*std::size_t(cfg.width)+std::size_t(x)]=x>=10?-200.0f:0.0f;
+
+	for(int i=0;i<300;++i)
+		sim.step(0.1,&elev[0],cfg.width,cfg.height,&water[0],cfg.width,cfg.height);
+
+	const float* density=sim.getDensity();
+	float deepInsideBlocked=density[5*cfg.width+18]; /* right at the node, but blocked */
+	CHECK_NEAR(deepInsideBlocked,0.0,1e-6); /* no agent ever reached it */
+	}
+
+	/* Sim: clear() zeroes density and age. */
+	{
+	Config cfg;
+	cfg.width=5; cfg.height=5; cfg.numAgents=50;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	Sim sim(cfg);
+	std::vector<float> elev(25,0.0f),water(25,0.0f);
+	for(int i=0;i<20;++i)
+		sim.step(0.1,&elev[0],5,5,&water[0],5,5);
+	sim.clear();
+	const float* density=sim.getDensity();
+	const float* age=sim.getAge();
+	for(int i=0;i<25;++i)
+		{
+		CHECK_NEAR(density[i],0.0,1e-9);
+		CHECK_NEAR(age[i],0.0,1e-9);
+		}
+	}
+
+	/* Sim: getWidth/getHeight report the configured grid size. */
+	{
+	Config cfg;
+	cfg.width=8; cfg.height=6; cfg.numAgents=1;
+	cfg.elevMin=-1.0; cfg.elevMax=1.0;
+	Sim sim(cfg);
+	CHECK(sim.getWidth()==8);
+	CHECK(sim.getHeight()==6);
+	}
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;

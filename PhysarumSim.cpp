@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <vector>
+#include <cmath>
+#include <cstdint>
 
 namespace Physarum
 {
@@ -159,6 +161,181 @@ double steerHeading(double centerSense,double leftSense,double rightSense,double
 		return currentHeading-turn; // Left strictly better -> turn left
 	else
 		return currentHeading+turn; // Right strictly better, or an exact tie -> turn right (tie-break)
+	}
+
+Sim::Sim(const Config& cfg)
+	:config(cfg),
+	 density(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
+	 age(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
+	 agentPos(cfg.numAgents),
+	 agentHeading(cfg.numAgents),
+	 rngState(cfg.rngSeed!=0?cfg.rngSeed:1)
+	{
+	for(unsigned int i=0;i<cfg.numAgents;++i)
+		{
+		agentPos[i]=Vec2{nextRandom()*double(cfg.width),nextRandom()*double(cfg.height)};
+		agentHeading[i]=nextRandom()*2.0*M_PI;
+		}
+	}
+
+double Sim::nextRandom(void)
+	{
+	/* xorshift64: deterministic, no <random> dependency, good enough for
+	   agent scatter/jitter (not cryptographic). */
+	rngState^=rngState<<13;
+	rngState^=rngState>>7;
+	rngState^=rngState<<17;
+	return double(rngState>>11)*(1.0/9007199254740992.0); // 2^53, -> [0,1)
+	}
+
+float Sim::sampleElevation(const float* elevation,int elevW,int elevH,double x,double y) const
+	{
+	/* Elevation is vertex-centered ((width-1) x (height-1) relative to the
+	   density/age cell-centered grid); average the 4 surrounding vertices,
+	   matching ReactionUpdateShader.fs's bathymetry sampling convention. */
+	int ix=int(x),iy=int(y);
+	if(ix<0)ix=0; else if(ix>=elevW)ix=elevW-1;   // clamp: off-grid sensor probes must not index out of bounds
+	if(iy<0)iy=0; else if(iy>=elevH)iy=elevH-1;
+	int x0=ix>0?ix-1:0, x1=ix;
+	int y0=iy>0?iy-1:0, y1=iy;
+	double sum=0.0;
+	sum+=double(elevation[std::size_t(y0)*std::size_t(elevW)+std::size_t(x0)]);
+	sum+=double(elevation[std::size_t(y0)*std::size_t(elevW)+std::size_t(x1)]);
+	sum+=double(elevation[std::size_t(y1)*std::size_t(elevW)+std::size_t(x0)]);
+	sum+=double(elevation[std::size_t(y1)*std::size_t(elevW)+std::size_t(x1)]);
+	return float(sum*0.25);
+	}
+
+float Sim::sampleWater(const float* waterDepth,int waterW,int waterH,double x,double y) const
+	{
+	/* Water depth is cell-centered, same layout as density/age -> direct lookup. */
+	int ix=x<0?0:(x>=double(waterW)?waterW-1:int(x));
+	int iy=y<0?0:(y>=double(waterH)?waterH-1:int(y));
+	return waterDepth[std::size_t(iy)*std::size_t(waterW)+std::size_t(ix)];
+	}
+
+double Sim::senseNodeAttraction(double x,double y) const
+	{
+	double total=0.0;
+	for(std::size_t i=0;i<nodes.size();++i)
+		{
+		double dx=nodes[i].pos.x-x,dy=nodes[i].pos.y-y;
+		double dist=std::sqrt(dx*dx+dy*dy);
+		total+=nodes[i].strength/(1.0+0.15*dist); // Long-range falloff so distant agents still feel a gradient toward the node
+		}
+	return total;
+	}
+
+void Sim::setNodes(const std::vector<Node>& newNodes)
+	{
+	nodes=capNodes(newNodes,config.maxNodes);
+	}
+
+void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH)
+	{
+	for(unsigned int i=0;i<config.numAgents;++i)
+		{
+		Vec2& pos=agentPos[i];
+		double& heading=agentHeading[i];
+
+		/* If this agent is on an unwalkable cell (it may have spawned in deep
+		   water / off a peak, since the constructor scatters without elevation
+		   knowledge), relocate it and skip this tick — the network must never
+		   deposit trail in blocked terrain. */
+		float curElev=sampleElevation(elevation,elevW,elevH,pos.x,pos.y);
+		float curWater=sampleWater(waterDepth,waterW,waterH,pos.x,pos.y);
+		if(!isWalkable(curElev,curWater,config.elevMin,config.elevMax,config.wetDepthThreshold))
+			{
+			pos=Vec2{nextRandom()*double(config.width),nextRandom()*double(config.height)};
+			heading=nextRandom()*2.0*M_PI;
+			continue;
+			}
+
+		/* Sense center/left/right: trail density (bilinear-free nearest lookup)
+		   plus node attraction, minus an uphill-slope cost. */
+		double cx=pos.x+config.sensorDist*std::cos(heading);
+		double cy=pos.y+config.sensorDist*std::sin(heading);
+		double lx=pos.x+config.sensorDist*std::cos(heading-config.sensorAngle);
+		double ly=pos.y+config.sensorDist*std::sin(heading-config.sensorAngle);
+		double rx=pos.x+config.sensorDist*std::cos(heading+config.sensorAngle);
+		double ry=pos.y+config.sensorDist*std::sin(heading+config.sensorAngle);
+
+		auto senseAt=[&](double sx,double sy)->double
+			{
+			int ix=sx<0?0:(sx>=double(config.width)?config.width-1:int(sx));
+			int iy=sy<0?0:(sy>=double(config.height)?config.height-1:int(sy));
+			double trail=double(density[std::size_t(iy)*std::size_t(config.width)+std::size_t(ix)]);
+			double attraction=senseNodeAttraction(sx,sy);
+			double hereElev=double(sampleElevation(elevation,elevW,elevH,pos.x,pos.y));
+			double thereElev=double(sampleElevation(elevation,elevW,elevH,sx,sy));
+			double slopeCost=config.slopeCostWeight*std::max(0.0,thereElev-hereElev);
+			return trail+attraction-slopeCost;
+			};
+
+		double centerSense=senseAt(cx,cy);
+		double leftSense=senseAt(lx,ly);
+		double rightSense=senseAt(rx,ry);
+
+		heading=steerHeading(centerSense,leftSense,rightSense,heading,config.turnRatePerSecond,dt);
+		heading+=(nextRandom()-0.5)*0.2*dt; // small jitter so agents don't lock into perfectly straight lines
+
+		double moveDist=config.speedPerSecond*dt;
+		double newX=pos.x+moveDist*std::cos(heading);
+		double newY=pos.y+moveDist*std::sin(heading);
+
+		float newElev=sampleElevation(elevation,elevW,elevH,newX,newY);
+		float newWater=sampleWater(waterDepth,waterW,waterH,newX,newY);
+
+		if(newX>=0.0&&newX<double(config.width)&&newY>=0.0&&newY<double(config.height)&&
+		   isWalkable(newElev,newWater,config.elevMin,config.elevMax,config.wetDepthThreshold))
+			{
+			pos.x=newX;
+			pos.y=newY;
+			}
+		else
+			{
+			/* Blocked: hold position, deflect heading along the boundary
+			   rather than reversing (this is what produces the
+			   shoreline/peak-hugging look). */
+			heading+=M_PI*0.5*(nextRandom()<0.5?1.0:-1.0);
+			}
+
+		/* Deposit trail at the (possibly-unchanged) position: */
+		int dix=pos.x<0?0:(pos.x>=double(config.width)?config.width-1:int(pos.x));
+		int diy=pos.y<0?0:(pos.y>=double(config.height)?config.height-1:int(pos.y));
+		std::size_t didx=std::size_t(diy)*std::size_t(config.width)+std::size_t(dix);
+		density[didx]=float(double(density[didx])+config.depositPerSecond*dt);
+		}
+
+	diffuseAndDecay(&density[0],config.width,config.height,config.diffusePerSecond,config.decayPerSecond,dt);
+	updateAge(&age[0],&density[0],config.width,config.height,config.settledThreshold,config.ageGrowPerSecond,config.ageDecayPerSecond,dt);
+
+	/* Enforce the walkable band on the field itself: diffusion can bleed a
+	   trace of density into blocked cells from walkable neighbours, but the
+	   network must be strictly absent from deep water / peaks. */
+	for(int y=0;y<config.height;++y)
+		for(int x=0;x<config.width;++x)
+			{
+			float e=sampleElevation(elevation,elevW,elevH,double(x)+0.5,double(y)+0.5);
+			float w=sampleWater(waterDepth,waterW,waterH,double(x)+0.5,double(y)+0.5);
+			if(!isWalkable(e,w,config.elevMin,config.elevMax,config.wetDepthThreshold))
+				{
+				std::size_t idx=std::size_t(y)*std::size_t(config.width)+std::size_t(x);
+				density[idx]=0.0f;
+				age[idx]=0.0f;
+				}
+			}
+	}
+
+void Sim::clear(void)
+	{
+	std::fill(density.begin(),density.end(),0.0f);
+	std::fill(age.begin(),age.end(),0.0f);
+	for(unsigned int i=0;i<config.numAgents;++i)
+		{
+		agentPos[i]=Vec2{nextRandom()*double(config.width),nextRandom()*double(config.height)};
+		agentHeading[i]=nextRandom()*2.0*M_PI;
+		}
 	}
 
 } // namespace Physarum
