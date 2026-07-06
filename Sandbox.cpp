@@ -818,6 +818,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
+	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
@@ -1627,6 +1628,7 @@ Sandbox::~Sandbox(void)
 	/* Delete helper objects: */
 	delete handExtractor;
 	delete abyssGame;
+	delete[] rdPrevBathymetry;
 	delete navField;
 	/* Deactivate any in-flight grid read-back so no display() callback can
 	   touch the bathymetry buffer after it is freed: */
@@ -1966,6 +1968,52 @@ void Sandbox::frame(void)
 			const Size& wts=waterTable->getSize();
 			navField->updateTerrain(abyssBathymetry,int(wts[0])-1,int(wts[1])-1);
 			abyssGame->setTerrainHint(abyssBathymetry,int(wts[0])-1,int(wts[1])-1);
+
+			/* RD terrain-change response: reseed the reaction wherever the
+			   terrain height changed since the last read-back, so a fresh
+			   pattern grows into the new shape (the F/k height coupling then
+			   settles the regime). Coarse block scan; capped seeds so the RD
+			   seed ring (16) never overflows. (Reuses the abyss read-back, so it
+			   currently tracks terrain only while the abyss game is on.) */
+			if(reactionField!=0&&reactionField->isEnabled())
+				{
+				int bw=int(wts[0])-1,bh=int(wts[1])-1;
+				int n=bw*bh;
+				if(rdPrevBathymetry!=0&&rdPrevBathySize==n)
+					{
+					const int BLK=16;     // block size in bathymetry cells
+					const int MAXSEEDS=8; // per read-back cap (ring buffer is 16)
+					int seeded=0;
+					for(int by=0;by<bh&&seeded<MAXSEEDS;by+=BLK)
+						for(int bx=0;bx<bw&&seeded<MAXSEEDS;bx+=BLK)
+							{
+							float peak=0.0f; int px=bx,py=by;
+							int ey=(by+BLK<bh)?by+BLK:bh;
+							int ex=(bx+BLK<bw)?bx+BLK:bw;
+							for(int y=by;y<ey;++y)
+								for(int x=bx;x<ex;++x)
+									{
+									int idx=y*bw+x;
+									float d=abyssBathymetry[idx]-rdPrevBathymetry[idx];
+									if(d<0.0f) d=-d;
+									if(d>peak){ peak=d; px=x; py=y; }
+									}
+							if(peak>float(rdDisturbThreshold))
+								{
+								reactionField->seed(float(px),float(py),float(BLK)*0.4f);
+								++seeded;
+								}
+							}
+					}
+				if(rdPrevBathySize!=n)
+					{
+					delete[] rdPrevBathymetry;
+					rdPrevBathymetry=new GLfloat[n];
+					rdPrevBathySize=n;
+					}
+				for(int i=0;i<n;++i) rdPrevBathymetry[i]=abyssBathymetry[i];
+				}
+
 			abyssBathymetryReady=false;
 			abyssBathymetryPending=false;
 			}

@@ -271,6 +271,11 @@ class Sandbox:public Vrui::Application,public GLObject
 	volatile bool abyssBathymetryReady; // Set by the grid read-back callback when abyssBathymetry holds fresh data
 	bool abyssBathymetryPending; // True while a grid read-back request is in flight
 	double abyssNextTerrainTime; // Next application time to request a terrain read-back
+	/* RD terrain-change response: previous bathymetry snapshot; where a cell's
+	   height changes past rdDisturbThreshold (cm) the RD is reseeded. */
+	GLfloat* rdPrevBathymetry;
+	int rdPrevBathySize;
+	double rdDisturbThreshold;
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table
