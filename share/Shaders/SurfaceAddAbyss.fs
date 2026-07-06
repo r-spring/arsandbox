@@ -194,15 +194,15 @@ float sdWhale(in vec2 lp, in float animPhase, in float swayGain, in float rollW)
 ====================================================================*/
 float sdKraken(in vec2 lp, in float animPhase)
 	{
-	/* Mantle (teardrop ellipse, elongated along +X): */
-	vec2  mp = lp - vec2(0.1, 0.0); /* shift mantle slightly toward head */
-	float mantle = sdEllipse(mp, 0.28, 0.17);
+	/* Mantle (squid torpedo — long and slim along +X): */
+	vec2  mp = lp - vec2(0.12, 0.0); /* shift mantle slightly toward head */
+	float mantle = sdEllipse(mp, 0.34, 0.115);
 
 	/* Tentacle polar field — origin at the mantle base (-X end): */
-	vec2  tp  = lp - vec2(-0.18, 0.0);
+	vec2  tp  = lp - vec2(-0.22, 0.0);
 	float r   = length(tp);
 	/* Avoid atan(0,0) — replace with a smooth zero contribution near origin: */
-	float armLen  = 0.62;
+	float armLen  = 0.98; /* long trailing squid tentacles */
 	float theta   = atan(tp.y, tp.x);
 	/* Eight-armed radial oscillation, two-frequency writhe: a fast primary
 	   flap plus a slower, larger-amplitude undulation so the arms coil and
@@ -291,8 +291,8 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		vec3 rimColor;
 		if(species < 0.5)
 			{
-			/* Whale: cool pale bioluminescent blue. */
-			rimColor = vec3(0.55, 0.75, 1.0);
+			/* Blue whale: deep saturated blue with a bioluminescent sheen. */
+			rimColor = vec3(0.30, 0.55, 1.0);
 			}
 		else
 			{

@@ -342,7 +342,7 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	{
 	Creature c;
 	c.species=0;
-	c.scale   =1.0f;
+	c.scale   =1.5f; // blue whale: the largest creature
 	c.glow    =WANDER_GLOW;
 	c.fightFlash=0.0f;
 	c.animPhase =0.0f;
@@ -410,7 +410,7 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	{
 	Creature c;
 	c.species=1;
-	c.scale   =1.3f;
+	c.scale   =0.85f; // squid: small next to the blue whale
 	c.glow    =0.1f;
 	c.fightFlash=0.0f;
 	c.animPhase =0.0f;
