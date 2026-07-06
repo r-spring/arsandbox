@@ -50,9 +50,12 @@ static const double SX=BOX_W/double(W); // cm per pixel, x
 static const double SY=BOX_D/double(H); // cm per pixel, y
 static const double CX=double(W)/2.0;   // frame center px
 static const double CY=double(H)/2.0;   // frame center py
-static const double HIGH=25.0;   // left-edge elevation (cm): the colormap top (white peak)
-static const double LOW=-30.0;   // right-edge elevation (cm): the colormap bottom (deep navy)
-static const double MID_HI=9.0;  // top of the double-width colorful land band (dark red at +9)
+/* Real-sandbox profile: the physical box is 10 inches (25.4 cm) deep, so the
+   full terrain span is ~25 cm — +15 cm of piled sand above the base plane and
+   -10 cm of digging below it (base level raised vs the old +25/-30 fantasy). */
+static const double HIGH=15.0;   // left-edge elevation (cm): the colormap top (white peak)
+static const double LOW=-10.0;   // right-edge elevation (cm): the colormap bottom (deep navy)
+static const double MID_HI=5.4;  // top of the double-width colorful land band
 static const double MID_LO=0.0;  // base plane / sea level (green); bottom of the double-width band
 /* Depth encoding: rawDepth (tenths of a mm) = (CAM_H - elevation)*10.
    depthProjection maps (px,py,rawDepth) -> camera (x,y,z) cm with z = -rawDepth/10.
