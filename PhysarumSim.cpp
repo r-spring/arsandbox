@@ -32,4 +32,72 @@ bool isWalkable(float elevation,float waterDepth,double elevMin,double elevMax,d
 	return true;
 	}
 
+std::vector<Basin> findBasins(const float* elevation,int w,int h,float depthThreshold,int minCellCount)
+	{
+	std::vector<Basin> result;
+	if(w<=0||h<=0)
+		return result;
+
+	std::vector<bool> visited(std::size_t(w)*std::size_t(h),false);
+	std::vector<int> stackX,stackY;
+
+	for(int y0=0;y0<h;++y0)
+		for(int x0=0;x0<w;++x0)
+			{
+			std::size_t idx0=std::size_t(y0)*std::size_t(w)+std::size_t(x0);
+			if(visited[idx0]||elevation[idx0]>=depthThreshold)
+				continue;
+
+			/* Flood-fill this component (4-connected): */
+			stackX.clear();
+			stackY.clear();
+			stackX.push_back(x0);
+			stackY.push_back(y0);
+			visited[idx0]=true;
+
+			double sumX=0.0,sumY=0.0;
+			float minElev=elevation[idx0];
+			int count=0;
+
+			while(!stackX.empty())
+				{
+				int x=stackX.back(); stackX.pop_back();
+				int y=stackY.back(); stackY.pop_back();
+				std::size_t idx=std::size_t(y)*std::size_t(w)+std::size_t(x);
+
+				sumX+=double(x);
+				sumY+=double(y);
+				if(elevation[idx]<minElev)
+					minElev=elevation[idx];
+				++count;
+
+				const int dx[4]={1,-1,0,0};
+				const int dy[4]={0,0,1,-1};
+				for(int d=0;d<4;++d)
+					{
+					int nx=x+dx[d],ny=y+dy[d];
+					if(nx<0||nx>=w||ny<0||ny>=h)
+						continue;
+					std::size_t nidx=std::size_t(ny)*std::size_t(w)+std::size_t(nx);
+					if(visited[nidx]||elevation[nidx]>=depthThreshold)
+						continue;
+					visited[nidx]=true;
+					stackX.push_back(nx);
+					stackY.push_back(ny);
+					}
+				}
+
+			if(count>=minCellCount)
+				{
+				Basin b;
+				b.centroid=Vec2{sumX/double(count),sumY/double(count)};
+				b.depth=double(depthThreshold)-double(minElev);
+				b.cellCount=count;
+				result.push_back(b);
+				}
+			}
+
+	return result;
+	}
+
 } // namespace Physarum

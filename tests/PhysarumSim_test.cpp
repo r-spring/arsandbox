@@ -62,6 +62,59 @@ int main(void)
 	/* isWalkable: within the band and just under the wet threshold -> walkable. */
 	CHECK(isWalkable(10.0f,0.99f,0.0,20.0,1.0));
 
+	/* findBasins: a flat 5x5 grid with one 2x2 deep pocket in one corner and
+	   a single deep cell elsewhere finds two components, deepest-first not
+	   required, but centroid/depth/cellCount must be exact. */
+	{
+	const int w=5,h=5;
+	float elev[25];
+	for(int i=0;i<25;++i) elev[i]=10.0f; // flat "ground" at 10
+	/* 2x2 pocket at (0,0)-(1,1), depth 4 below threshold: */
+	elev[0*w+0]=6.0f; elev[0*w+1]=6.0f; elev[1*w+0]=6.0f; elev[1*w+1]=6.0f;
+	/* single deep cell at (4,4): */
+	elev[4*w+4]=7.0f;
+	std::vector<Basin> basins=findBasins(elev,w,h,/*depthThreshold*/9.0f,/*minCellCount*/1);
+	CHECK(basins.size()==std::size_t(2));
+	/* Find the 4-cell basin (order not guaranteed) and check it: */
+	const Basin* big=0;
+	const Basin* single=0;
+	for(std::size_t i=0;i<basins.size();++i)
+		{
+		if(basins[i].cellCount==4) big=&basins[i];
+		if(basins[i].cellCount==1) single=&basins[i];
+		}
+	CHECK(big!=0);
+	CHECK(single!=0);
+	if(big!=0)
+		{
+		CHECK_NEAR(big->centroid.x,0.5,1e-9); /* average of x=0,0,1,1 */
+		CHECK_NEAR(big->centroid.y,0.5,1e-9);
+		CHECK_NEAR(big->depth,9.0-6.0,1e-6); /* threshold - min elevation in component */
+		}
+	if(single!=0)
+		{
+		CHECK_NEAR(single->centroid.x,4.0,1e-9);
+		CHECK_NEAR(single->centroid.y,4.0,1e-9);
+		CHECK_NEAR(single->depth,9.0-7.0,1e-6);
+		}
+	}
+
+	/* findBasins: minCellCount filters out small components. */
+	{
+	const int w=3,h=3;
+	float elev[9]={10,10,10, 10,5,10, 10,10,10}; // one lone deep cell
+	std::vector<Basin> basins=findBasins(elev,w,h,9.0f,/*minCellCount*/2);
+	CHECK(basins.empty()); /* the single cell doesn't meet the minimum */
+	}
+
+	/* findBasins: nothing below threshold -> no basins. */
+	{
+	const int w=2,h=2;
+	float elev[4]={10,10,10,10};
+	std::vector<Basin> basins=findBasins(elev,w,h,9.0f,1);
+	CHECK(basins.empty());
+	}
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;

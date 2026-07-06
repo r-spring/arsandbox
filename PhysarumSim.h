@@ -66,6 +66,12 @@ std::vector<Node> capNodes(const std::vector<Node>& in,int maxCount);
    elevMin < elevation < elevMax, and waterDepth < wetDepthThreshold. */
 bool isWalkable(float elevation,float waterDepth,double elevMin,double elevMax,double wetDepthThreshold);
 
+/* Finds 4-connected components of cells with elevation < depthThreshold.
+   Returns one Basin per component with cellCount>=minCellCount. Elevation
+   array is row-major, w*h floats, cell-centered (same layout as the water
+   quantity grid). */
+std::vector<Basin> findBasins(const float* elevation,int w,int h,float depthThreshold,int minCellCount);
+
 } // namespace Physarum
 
 #endif
