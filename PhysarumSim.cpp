@@ -148,4 +148,17 @@ void updateAge(float* age,const float* density,int w,int h,double settledThresho
 		}
 	}
 
+double steerHeading(double centerSense,double leftSense,double rightSense,double currentHeading,double turnRatePerSecond,double dt)
+	{
+	double turn=turnRatePerSecond*dt;
+
+	if(centerSense>=leftSense&&centerSense>=rightSense)
+		return currentHeading; // Straight ahead is at least as good as either side
+
+	if(leftSense>rightSense)
+		return currentHeading-turn; // Left strictly better -> turn left
+	else
+		return currentHeading+turn; // Right strictly better, or an exact tie -> turn right (tie-break)
+	}
+
 } // namespace Physarum

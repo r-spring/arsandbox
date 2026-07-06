@@ -171,6 +171,26 @@ int main(void)
 	CHECK_NEAR(age[0],0.0,1e-9);
 	}
 
+	/* steerHeading: left sensor strongest -> turns toward it (decreases heading,
+	   since "left" is defined as heading-sensorAngle in Sim's convention -
+	   steerHeading itself just returns center/left/right as abstract choices:
+	   0 = stay straight, -1 = turn toward "left" input, +1 = turn toward "right" input). */
+	CHECK_NEAR(steerHeading(/*center*/0.0,/*left*/1.0,/*right*/0.0,/*heading*/0.0,/*turnRate*/1.0,/*dt*/1.0),-1.0,1e-9);
+	CHECK_NEAR(steerHeading(0.0,0.0,1.0,0.0,1.0,1.0),1.0,1e-9);
+
+	/* steerHeading: center strongest (or a three-way tie) -> no turn. */
+	CHECK_NEAR(steerHeading(1.0,0.0,0.0,0.0,1.0,1.0),0.0,1e-9);
+	CHECK_NEAR(steerHeading(1.0,1.0,1.0,0.0,1.0,1.0),0.0,1e-9);
+
+	/* steerHeading: left==right (both beat center) -> defined tie-break of
+	   turning right (arbitrary but deterministic and documented). */
+	CHECK_NEAR(steerHeading(0.0,1.0,1.0,0.0,1.0,1.0),1.0,1e-9);
+
+	/* steerHeading: turn magnitude is capped by turnRatePerSecond*dt, added to
+	   currentHeading (not an absolute value): */
+	CHECK_NEAR(steerHeading(0.0,0.0,1.0,/*heading*/2.0,/*turnRate*/0.3,/*dt*/1.0),2.3,1e-9);
+	CHECK_NEAR(steerHeading(0.0,1.0,0.0,/*heading*/2.0,/*turnRate*/0.3,/*dt*/2.0),2.0-0.6,1e-9);
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;

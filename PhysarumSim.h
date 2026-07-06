@@ -81,6 +81,14 @@ void diffuseAndDecay(float* density,int w,int h,double diffusePerSecond,double d
    decays it toward 0 at decayPerSecond*dt elsewhere. Clamped to [0,1] in place. */
 void updateAge(float* age,const float* density,int w,int h,double settledThreshold,double growPerSecond,double decayPerSecond,double dt);
 
+/* Deterministic single-agent turn decision (no RNG jitter — callers add their
+   own if desired). Returns the NEW heading (currentHeading plus a turn of
+   magnitude turnRatePerSecond*dt, or 0 turn if centerSense is the largest of
+   the three). If leftSense==rightSense and both beat centerSense, turns right
+   (a fixed, documented tie-break). Turning "left" decreases heading by the
+   turn magnitude; turning "right" increases it. */
+double steerHeading(double centerSense,double leftSense,double rightSense,double currentHeading,double turnRatePerSecond,double dt);
+
 } // namespace Physarum
 
 #endif
