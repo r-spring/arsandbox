@@ -14,12 +14,12 @@ CXX="${CXX:-g++}"
 FLAGS="-std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I."
 
 # All pure-logic translation units. None define main(); the *_test.cpp files do.
-SRCS="HandTracker.cpp FistBumpDetector.cpp Shockwave.cpp"
+SRCS="HandTracker.cpp FistBumpDetector.cpp Shockwave.cpp PhysarumSim.cpp"
 
 mkdir -p tests/build
 
 # Each test links against all three components (cheap, avoids per-test wiring).
-TESTS="HandTracker FistBumpDetector Shockwave"
+TESTS="HandTracker FistBumpDetector Shockwave PhysarumSim"
 
 fail=0
 for t in $TESTS; do
