@@ -900,6 +900,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double crustDisturbThreshold=cfg.retrieveValue<double>("./crustDisturbThreshold",0.3);
 	/* Gray-Scott reaction-diffusion overlay parameters: */
 	bool rdEnabled=cfg.retrieveValue<bool>("./rdEnabled",true);
+	double rdDisturbThresholdCm=cfg.retrieveValue<double>("./rdDisturbThreshold",2.0);
+	double rdWipeRadiusCells=cfg.retrieveValue<double>("./rdWipeRadius",24.0);
 	unsigned int rdStepsPerFrame=cfg.retrieveValue<unsigned int>("./rdStepsPerFrame",10);
 	/* Elevation band (cm) the pattern regimes are spread across — this should
 	   bracket the TERRAIN the sand/scene actually spans, not the full valid
@@ -920,6 +922,14 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	int abyssNumWhales=cfg.retrieveValue<int>("./abyssNumWhales",1);
 	int abyssNumKrakens=cfg.retrieveValue<int>("./abyssNumKrakens",1);
 	abyssCreatureSize=cfg.retrieveValue<GLfloat>("./abyssCreatureSize",16.0f);
+	double squidDepthThresholdCm=cfg.retrieveValue<double>("./squidDepthThreshold",-12.0);
+	int cellsPerSquidCfg=cfg.retrieveValue<int>("./cellsPerSquid",24);
+	int maxSquidsCfg=cfg.retrieveValue<int>("./maxSquids",5);
+	double huntIntervalMinS=cfg.retrieveValue<double>("./huntIntervalMin",120.0);
+	double huntIntervalMaxS=cfg.retrieveValue<double>("./huntIntervalMax",180.0);
+	double squidRespawnMinS=cfg.retrieveValue<double>("./squidRespawnMin",120.0);
+	double squidRespawnMaxS=cfg.retrieveValue<double>("./squidRespawnMax",180.0);
+	double huntEscapeChanceCfg=cfg.retrieveValue<double>("./huntEscapeChance",0.0);
 	/* Shell commands run by the world-switching key events (relative to the CWD the app was launched from): */
 	worldNextCommand=cfg.retrieveString("./worldNextCommand","bin/next-world.sh");
 	worldPrevCommand=cfg.retrieveString("./worldPrevCommand","bin/previous-world.sh");
@@ -1439,6 +1449,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		navField->setSeaLevel(float(abyssSeaLevel),float(abyssWhaleDraft));
 		abyssGame=new AbyssGame(20260702u);
 		abyssGame->setCounts(abyssNumWhales,abyssNumKrakens);
+		abyssGame->setEcologyParams(float(squidDepthThresholdCm*sf),cellsPerSquidCfg,maxSquidsCfg,
+		    float(huntIntervalMinS),float(huntIntervalMaxS),
+		    float(squidRespawnMinS),float(squidRespawnMaxS),float(huntEscapeChanceCfg));
+		rdDisturbThreshold=rdDisturbThresholdCm*sf;
+		rdWipeRadius=float(rdWipeRadiusCells);
 		abyssBathymetry=new GLfloat[size_t(wtSize[0]-1)*size_t(wtSize[1]-1)];
 
 		/* Create the hand extractor object: */
