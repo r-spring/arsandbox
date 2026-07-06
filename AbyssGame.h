@@ -100,6 +100,12 @@ class AbyssGame
 	void spawnWhale(void);
 	void spawnKraken(void);
 
+	/* Deep-Hunt ecosystem tuning (cm / seconds / counts / probability). */
+	void setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCells,int maxSquidsCount,
+	                      float huntIntervalMinS,float huntIntervalMaxS,
+	                      float squidRespawnMinS,float squidRespawnMaxS,
+	                      float huntEscapeChanceProb);
+
 	/* Optional terrain elevation hint (nav-grid resolution, row-major).
 	   Call alongside navField.updateTerrain() when terrain changes.
 	   Used to bias whale spawns toward shallow edges and kraken spawns
@@ -143,11 +149,25 @@ class AbyssGame
 		/* Dig-hint nose bump (upgrade 4): free-running phase accumulator that
 		   drives the small oscillation toward/away from the gap. */
 		float  bumpPhase;
+
+		/* Deep-Hunt ecosystem: whale hunt cadence + squid capture ink. */
+		double huntTimer;      // whale: seconds until the next dive-hunt
+		double telegraphTimer; // whale: pre-dive surface-spout countdown
+		double inkTimer;       // squid: ink-puff timer after capture (render hook)
 		};
 
 	/* ---- members ---- */
 	int numWhales;
 	int numKrakens;
+
+	/* Deep-Hunt ecosystem tuning + derived state (squid == species 1): */
+	float squidDepthThreshold; // cm below sea level a cell must be to count as "deep water"
+	int   cellsPerSquid;       // deep cells needed per squid (population scaling)
+	int   maxSquids;           // hard cap on squid count
+	int   targetSquids;        // derived from terrain each hint update: desired squid count
+	float huntIntervalMin,huntIntervalMax; // whale seconds between dive-hunts
+	float squidRespawnMin,squidRespawnMax; // squid respawn seconds after capture
+	float huntEscapeChance;    // 0 = whale always catches its target
 
 	std::vector<Creature>     creatures;   // flat array, whales first
 	std::vector<CreaturePriv> priv;        // same indexing as creatures[]
@@ -174,6 +194,11 @@ class AbyssGame
 	std::vector<int> lastSrcCells;
 
 	/* ---- private helpers ---- */
+
+	/* Derive targetSquids from the terrain hint (count of cells deeper than
+	   squidDepthThreshold, scaled by cellsPerSquid, capped at maxSquids; 0 when
+	   no cell is deep enough). Called from setTerrainHint. */
+	void computeSquidTarget(void);
 
 	/* Place a new creature in the array, choosing an appropriate spawn point. */
 	void initWhale(int index,NavField& navField);

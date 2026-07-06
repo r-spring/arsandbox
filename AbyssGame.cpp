@@ -52,6 +52,10 @@ static const float FIGHT_GLOW            = 1.0f;  // glow during FIGHT
 static const float WANDER_GLOW           = 0.2f;  // baseline glow when wandering
 static const float DESCEND_GLOW          = 0.5f;  // glow when descending
 
+/* ---- Deep-Hunt ecosystem ---- */
+static const float WHALE_TELEGRAPH_DURATION = 1.5f; // seconds of surface spout before a dive
+static const float SQUID_INK_DURATION       = 1.5f; // seconds the capture ink-puff lingers
+
 /* Fight formula weights: */
 static const float WHALE_BOTTLENECK_WEIGHT = 0.5f;  // contribution of channel bottleneck
 static const float WHALE_DEPTH_WEIGHT      = 0.5f;  // contribution of descent depth drop
@@ -105,7 +109,12 @@ Methods of class AbyssGame:
 ***************************/
 
 AbyssGame::AbyssGame(unsigned int randomSeed)
-	:numWhales(1),numKrakens(1),rng(randomSeed),
+	:numWhales(1),numKrakens(0),
+	 squidDepthThreshold(-12.0f),cellsPerSquid(24),maxSquids(5),targetSquids(0),
+	 huntIntervalMin(120.0f),huntIntervalMax(180.0f),
+	 squidRespawnMin(120.0f),squidRespawnMax(180.0f),
+	 huntEscapeChance(0.0f),
+	 rng(randomSeed),
 	 hintW(0),hintH(0),
 	 pendingPing(false),pingX_(0.0f),pingY_(0.0f),
 	 navDirty(true),spawnsValid(false)
@@ -386,6 +395,10 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	p.spawnX=sx;
 	p.spawnY=sy;
 	c.state=WHALE_WANDER;
+	p.telegraphTimer=0.0;
+	p.inkTimer     =0.0;
+	std::uniform_real_distribution<double> firstHuntDist(20.0,45.0);
+	p.huntTimer=firstHuntDist(rng); // first hunt fires sooner than the steady cadence
 
 	if(index<static_cast<int>(creatures.size()))
 		{ creatures[index]=c; priv[index]=p; }
@@ -446,6 +459,9 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.spawnX=kx;
 	p.spawnY=ky;
 	c.state=KRAKEN_LURK;
+	p.telegraphTimer=0.0;
+	p.inkTimer     =0.0;
+	p.huntTimer    =0.0; // unused for squids
 
 	if(index<static_cast<int>(creatures.size()))
 		{ creatures[index]=c; priv[index]=p; }
@@ -572,54 +588,43 @@ float AbyssGame::krakenStrength(int kIdx,NavField& navField) const
 
 void AbyssGame::resolveFight(int wIdx,int kIdx,NavField& navField)
 	{
-	float ws=whaleStrength(wIdx,navField);
-	float ks=krakenStrength(kIdx,navField);
-
-	/* Add drama RNG to the loser's side (randomises without swamping skill). */
-	std::uniform_real_distribution<float> drama(0.0f,FIGHT_RNG_SCALE);
-	float rndW=drama(rng);
-	float rndK=drama(rng);
-	ws+=rndW;
-	ks+=rndK;
-
-	/* Emit sonar ping at the fight location. */
+	(void)navField;
+	/* Emit the sonar ping / shockwave at the catch location — this is the hook
+	   the renderer forwards to waveBurst, which wipes the RD pattern. */
 	pendingPing=true;
 	pingX_=(creatures[wIdx].x+creatures[kIdx].x)*0.5f;
 	pingY_=(creatures[wIdx].y+creatures[kIdx].y)*0.5f;
 
-	if(ws>=ks)
+	/* The blue whale ALWAYS wins (unless a rare escape is enabled): the squid is
+	   caught, inks, and respawns after a couple of minutes; the whale returns to
+	   the shallows and schedules its next hunt 2-3 min out. */
+	std::uniform_real_distribution<float> escape(0.0f,1.0f);
+	bool squidEscapes=(huntEscapeChance>0.0f)&&(escape(rng)<huntEscapeChance);
+	if(!squidEscapes)
 		{
-		/* Whale wins: kraken respawns. */
 		creatures[kIdx].state=KRAKEN_RESPAWN;
 		creatures[kIdx].glow =0.0f;
-		priv[kIdx].respawnTimer=RESPAWN_DELAY;
-		priv[kIdx].fightPartner=-1;
-
-		creatures[wIdx].state=WHALE_WANDER;
-		creatures[wIdx].glow =VICTORY_GLOW;
-		creatures[wIdx].fightFlash=0.0f;
-		priv[wIdx].fightPartner=-1;
-		/* Victory lap: winning whale does a tight, bright celebratory circle
-		   at the fight site before settling back into its normal wander. */
-		priv[wIdx].victoryTimer=VICTORY_DURATION;
+		std::uniform_real_distribution<float> rsp(squidRespawnMin,squidRespawnMax);
+		priv[kIdx].respawnTimer=rsp(rng);
+		priv[kIdx].inkTimer=SQUID_INK_DURATION; // ink puff on capture (render hook)
 		}
 	else
 		{
-		/* Kraken wins: whale respawns. */
-		creatures[wIdx].state=WHALE_RESPAWN;
-		creatures[wIdx].glow =0.0f;
-		creatures[wIdx].fightFlash=0.0f;
-		priv[wIdx].respawnTimer=RESPAWN_DELAY;
-		priv[wIdx].fightPartner=-1;
-
+		/* Squid slips back into the deep; no capture this cycle. */
 		creatures[kIdx].state=KRAKEN_LURK;
-		creatures[kIdx].glow =VICTORY_GLOW;
-		creatures[kIdx].fightFlash=0.0f;
-		priv[kIdx].fightPartner=-1;
-		/* Victory lap: winning kraken does a tight, bright celebratory circle
-		   before sinking back to its normal lurking drift. */
-		priv[kIdx].victoryTimer=VICTORY_DURATION;
+		creatures[kIdx].glow =0.1f;
 		}
+	creatures[kIdx].fightFlash=0.0f;
+	priv[kIdx].fightPartner=-1;
+
+	creatures[wIdx].state=WHALE_WANDER;
+	creatures[wIdx].glow =VICTORY_GLOW;
+	creatures[wIdx].fightFlash=0.0f;
+	priv[wIdx].fightPartner=-1;
+	priv[wIdx].victoryTimer=VICTORY_DURATION; // celebratory circle on the way up
+	std::uniform_real_distribution<double> huntDist(huntIntervalMin,huntIntervalMax);
+	priv[wIdx].huntTimer=huntDist(rng);
+	priv[wIdx].telegraphTimer=0.0;
 	}
 
 /* ---------------------------------------------------------------
@@ -808,12 +813,39 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				return;
 				}
 
-			/* Check whether any navigable path to a kraken now exists. */
-			if(navField.getDistance(c.x,c.y)>=0.0f)
+			/* Hunt cadence: the whale patrols the surface and only dives every
+			   2-3 min. When the hunt timer expires, if a squid is reachable it
+			   telegraphs (a brief surface spout) then descends; if none is
+			   reachable (walled off, or no squid exists) it aborts and retries
+			   shortly (W3). */
+			if(p.huntTimer>0.0)
+				p.huntTimer-=dt;
+			else
 				{
-				c.state=WHALE_DESCEND;
-				c.glow =DESCEND_GLOW;
-				return;
+				bool reachable=(navField.getDistance(c.x,c.y)>=0.0f);
+				if(reachable)
+					{
+					if(p.telegraphTimer<=0.0)
+						p.telegraphTimer=WHALE_TELEGRAPH_DURATION;
+					p.telegraphTimer-=dt;
+					/* Surface spout: hold position, bright blip + tail surge. */
+					c.glow=WANDER_GLOW+(DESCEND_GLOW-WANDER_GLOW)*0.9f;
+					c.animPhase+=WHALE_SLAP_ANIM_SURGE*static_cast<float>(dt);
+					if(p.telegraphTimer<=0.0)
+						{
+						p.telegraphTimer=0.0;
+						c.state=WHALE_DESCEND;
+						c.glow =DESCEND_GLOW;
+						}
+					return;
+					}
+				else
+					{
+					/* Aborted hunt — retry after a short delay. */
+					std::uniform_real_distribution<double> retry(10.0,20.0);
+					p.huntTimer=retry(rng);
+					p.telegraphTimer=0.0;
+					}
 				}
 
 			/* Check proximity to any kraken for ENGAGE (in case nav field
@@ -918,20 +950,14 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 			float d=navField.getDistance(c.x,c.y);
 			if(d<0.0f)
 				{
-				/* Lost connectivity — switch to DIG_HINT. */
-				float hx=c.x,hy=c.y;
-				if(navField.findNearestGap(c.x,c.y,hx,hy))
-					{
-					p.hintX=hx;
-					p.hintY=hy;
-					}
-				else
-					{
-					p.hintX=c.x;
-					p.hintY=c.y;
-					}
-				c.state=WHALE_DIG_HINT;
-				c.glow =DIG_HINT_GLOW;
+				/* Target no longer reachable — the squid was caught/despawned or
+				   the crowd walled off the deep. Abort the hunt, return to the
+				   shallows, and retry shortly (W3). */
+				c.state=WHALE_WANDER;
+				c.glow =WANDER_GLOW;
+				std::uniform_real_distribution<double> retry(10.0,20.0);
+				p.huntTimer=retry(rng);
+				p.telegraphTimer=0.0;
 				return;
 				}
 
@@ -1322,6 +1348,18 @@ void AbyssGame::update(double timeStep,NavField& navField)
 			}
 		}
 
+	/* Deep-Hunt: the squid school size is driven by how much deep water exists
+	   (computed in setTerrainHint). Reconcile the squid count toward it once
+	   terrain is valid; manual spawnKraken still adds between updates. */
+	if(spawnsValid)
+		{
+		int t=targetSquids;
+		int cap=maxCreatures-numWhales;
+		if(t>cap) t=cap;
+		if(t<0) t=0;
+		numKrakens=t;
+		}
+
 	/* Populate/trim to the desired per-species counts. spawnWhale() can
 	   grow numWhales while krakens already occupy the whales-first layout,
 	   so count by species instead of trusting index ranges: */
@@ -1519,6 +1557,43 @@ void AbyssGame::spawnKraken(void)
 		}
 	}
 
+void AbyssGame::computeSquidTarget(void)
+	{
+	/* Count terrain-hint cells deeper than the threshold (deep water); the squid
+	   school scales with that area and vanishes when nothing is deep enough. Uses
+	   the elevation hint directly (cm), independent of the nav field. */
+	if(terrainHint.empty()||hintW<=0||hintH<=0)
+		{ targetSquids=0; return; }
+	int deepCells=0;
+	for(int i=0;i<hintW*hintH;++i)
+		if(terrainHint[i]<squidDepthThreshold)
+			++deepCells;
+	if(deepCells<=0)
+		{ targetSquids=0; return; }
+	int cps=(cellsPerSquid>0)?cellsPerSquid:1;
+	int t=(deepCells+cps-1)/cps; // ceiling: any deep water -> >=1 squid, scaling up
+	if(t>maxSquids) t=maxSquids;
+	int cap=maxCreatures-1; // reserve one slot for the whale
+	if(t>cap) t=cap;
+	targetSquids=t;
+	}
+
+void AbyssGame::setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCells,int maxSquidsCount,
+                                 float huntIntervalMinS,float huntIntervalMaxS,
+                                 float squidRespawnMinS,float squidRespawnMaxS,
+                                 float huntEscapeChanceProb)
+	{
+	squidDepthThreshold=squidDepthThresholdCm;
+	if(cellsPerSquidCells>0) cellsPerSquid=cellsPerSquidCells;
+	if(maxSquidsCount>0)     maxSquids=maxSquidsCount;
+	huntIntervalMin=huntIntervalMinS;
+	huntIntervalMax=(huntIntervalMaxS>huntIntervalMinS)?huntIntervalMaxS:huntIntervalMinS;
+	squidRespawnMin=squidRespawnMinS;
+	squidRespawnMax=(squidRespawnMaxS>squidRespawnMinS)?squidRespawnMaxS:squidRespawnMinS;
+	huntEscapeChance=huntEscapeChanceProb;
+	computeSquidTarget();
+	}
+
 void AbyssGame::setTerrainHint(const float* elevations,int w,int h)
 	{
 	if(!elevations||w<=0||h<=0)
@@ -1526,4 +1601,5 @@ void AbyssGame::setTerrainHint(const float* elevations,int w,int h)
 	hintW=w;
 	hintH=h;
 	terrainHint.assign(elevations,elevations+w*h);
+	computeSquidTarget();
 	}
