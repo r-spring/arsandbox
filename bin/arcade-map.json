@@ -13,5 +13,15 @@
     "cycle_min": 2.0,
     "cycle_max": 30.0,
     "cycle_step": 4.0
+  },
+  "steer": {
+    "enabled": true,
+    "x_axis": 0,
+    "y_axis": 1,
+    "deadzone": 0.22,
+    "invert_x": false,
+    "invert_y": false,
+    "swap_xy": false,
+    "send_interval": 0.12
   }
 }

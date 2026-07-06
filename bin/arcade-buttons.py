@@ -17,6 +17,7 @@ import argparse
 import json
 import logging
 import os
+import select
 import struct
 import subprocess
 import sys
@@ -133,6 +134,21 @@ DEFAULT_PARAMS = {
     "cycle_step":  4.0,
 }
 
+# Whale joystick steering: which axes drive the whale, deadzone, orientation.
+# x_axis/y_axis are joydev axis numbers (DragonRise stick is normally 0=X, 1=Y).
+# Flip invert_*/swap_xy if the whale moves the wrong way on the projector.
+DEFAULT_STEER = {
+    "enabled":       True,
+    "x_axis":        0,
+    "y_axis":        1,
+    "deadzone":      0.22,     # fraction of full deflection below which the stick is idle
+    "invert_x":      False,
+    "invert_y":      False,
+    "swap_xy":       False,
+    "send_interval": 0.12,     # seconds between whaleControl re-sends while steering
+    "axis_max":      32767.0,  # full-deflection raw value
+}
+
 JS_DEVICE = "/dev/input/js0"
 RECONNECT_INTERVAL = 2.0  # seconds between open retries
 
@@ -142,15 +158,23 @@ RECONNECT_INTERVAL = 2.0  # seconds between open retries
 # ---------------------------------------------------------------------------
 
 class ArcadeDaemon:
-    def __init__(self, sender, button_map: dict, params: dict):
+    def __init__(self, sender, button_map: dict, params: dict, steer: dict = None):
         self._sender = sender
         # button_map keys may be strings (from JSON) — normalise to int
         self._button_map: dict[int, str] = {int(k): v for k, v in button_map.items()}
         self._params = params
+        self._steer = dict(DEFAULT_STEER)
+        if steer:
+            self._steer.update(steer)
 
         # Color-cycle state
         self._cycle_on = False
         self._cycle_speed = params["cycle_min"]
+
+        # Joystick steering state
+        self._axis: dict[int, int] = {}   # axis number -> latest raw value
+        self._last_steer_send = 0.0
+        self._steering = False            # currently commanding the whale?
 
     # -----------------------------------------------------------------------
     # Public event entry points
@@ -160,7 +184,13 @@ class ArcadeDaemon:
         """Process one decoded joydev event tuple (time, value, type, number)."""
         _time_ms, value, etype, number = evt
 
-        # Ignore INIT events
+        if etype & JS_EVENT_AXIS:
+            # Record axis position (including INIT events, which report the rest
+            # position on connect); steering is emitted from poll_steer, not here.
+            self._axis[number] = value
+            return
+
+        # Ignore INIT button events (connect-time state, not a real press)
         if etype & JS_EVENT_INIT:
             return
 
@@ -171,8 +201,6 @@ class ArcadeDaemon:
                     self.dispatch(action)
                 else:
                     log.debug("unmapped button %d", number)
-        elif etype & JS_EVENT_AXIS:
-            log.debug("axis %d = %d (ignored)", number, value)
 
     def dispatch(self, action: str):
         """Execute a named action."""
@@ -193,6 +221,37 @@ class ArcadeDaemon:
             self._sender.send("waveBurst 1.0")
         else:
             log.warning("unknown action: %s", action)
+
+    def poll_steer(self, now: float):
+        """Emit a whaleControl command from the current stick position, re-sent
+        periodically while the stick is off-center so the whale stays in manual
+        mode; silence when centered lets the whale revert to autonomous."""
+        s = self._steer
+        if not s.get("enabled", True):
+            return
+        amax = s.get("axis_max") or 32767.0
+        rx = self._axis.get(int(s["x_axis"]), 0) / amax
+        ry = self._axis.get(int(s["y_axis"]), 0) / amax
+        if s.get("swap_xy"):
+            rx, ry = ry, rx
+        if s.get("invert_x"):
+            rx = -rx
+        if s.get("invert_y"):
+            ry = -ry
+        mag = (rx * rx + ry * ry) ** 0.5
+        dz = s["deadzone"]
+        if mag < dz:
+            # Centered: stop sending; SARndbox times out -> whale goes autonomous.
+            self._steering = False
+            return
+        # Rescale so the deadzone edge maps to 0 and full deflection to 1.
+        scaled = min(1.0, (mag - dz) / (1.0 - dz)) if mag > 0.0 else 0.0
+        dx = rx / mag * scaled
+        dy = ry / mag * scaled
+        self._steering = True
+        if now - self._last_steer_send >= s["send_interval"]:
+            self._sender.send(f"whaleControl {dx:.3f} {dy:.3f}")
+            self._last_steer_send = now
 
     # -----------------------------------------------------------------------
     # Color-cycle helpers
@@ -243,11 +302,11 @@ class ArcadeDaemon:
                         continue
                     buf = b""
 
-                # --- read bytes ---
+                # --- wait for an event OR a steer tick (whichever first) ---
                 try:
-                    chunk = os.read(fd, _EVENT_SIZE * 4)
+                    ready, _, _ = select.select([fd], [], [], self._steer["send_interval"])
                 except OSError as exc:
-                    log.warning("read error (%s), will reconnect: %s", device, exc)
+                    log.warning("select error (%s), will reconnect: %s", device, exc)
                     try:
                         os.close(fd)
                     except OSError:
@@ -255,21 +314,37 @@ class ArcadeDaemon:
                     fd = None
                     continue
 
-                if not chunk:
-                    # EOF — device disconnected
-                    log.warning("EOF on %s, will reconnect", device)
+                if ready:
                     try:
-                        os.close(fd)
-                    except OSError:
-                        pass
-                    fd = None
-                    time.sleep(RECONNECT_INTERVAL)
-                    continue
+                        chunk = os.read(fd, _EVENT_SIZE * 8)
+                    except OSError as exc:
+                        log.warning("read error (%s), will reconnect: %s", device, exc)
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+                        fd = None
+                        continue
 
-                buf += chunk
-                while len(buf) >= _EVENT_SIZE:
-                    self.handle_event(decode_event(buf[:_EVENT_SIZE]))
-                    buf = buf[_EVENT_SIZE:]
+                    if not chunk:
+                        # EOF — device disconnected
+                        log.warning("EOF on %s, will reconnect", device)
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+                        fd = None
+                        time.sleep(RECONNECT_INTERVAL)
+                        continue
+
+                    buf += chunk
+                    while len(buf) >= _EVENT_SIZE:
+                        self.handle_event(decode_event(buf[:_EVENT_SIZE]))
+                        buf = buf[_EVENT_SIZE:]
+
+                # Emit steering from the current stick position (keeps manual
+                # mode alive while the stick is held; silent when centered).
+                self.poll_steer(time.monotonic())
 
         except KeyboardInterrupt:
             log.info("interrupted, exiting")
@@ -303,11 +378,11 @@ class ArcadeDaemon:
 # ---------------------------------------------------------------------------
 
 def load_config(bin_dir: str):
-    """Load arcade-map.json if present; return (button_map, params)."""
+    """Load arcade-map.json if present; return (button_map, params, steer)."""
     cfg_path = os.path.join(bin_dir, "arcade-map.json")
     if not os.path.isfile(cfg_path):
         log.info("no arcade-map.json found, using built-in defaults")
-        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS)
+        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS), dict(DEFAULT_STEER)
 
     try:
         with open(cfg_path) as f:
@@ -315,11 +390,13 @@ def load_config(bin_dir: str):
         button_map = {int(k): v for k, v in cfg.get("buttons", {}).items()}
         params = dict(DEFAULT_PARAMS)
         params.update(cfg.get("params", {}))
+        steer = dict(DEFAULT_STEER)
+        steer.update(cfg.get("steer", {}))
         log.info("loaded config from %s", cfg_path)
-        return button_map, params
+        return button_map, params, steer
     except (json.JSONDecodeError, OSError, ValueError) as exc:
         log.warning("cannot parse %s (%s), using defaults", cfg_path, exc)
-        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS)
+        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS), dict(DEFAULT_STEER)
 
 
 # ---------------------------------------------------------------------------
@@ -360,11 +437,32 @@ def run_selftest():
     assert len(mock.log) == before, "INIT events should produce no output"
     print("PASS  INIT events ignored")
 
-    # --- Axis events must be ignored ---
+    # --- Axis events are recorded but emit nothing from handle_event ---
     before = len(mock.log)
     feed(AXIS, 0, 32767)
-    assert len(mock.log) == before, "AXIS events should produce no output"
-    print("PASS  AXIS events ignored")
+    assert len(mock.log) == before, "AXIS handle_event should not send directly"
+    assert daemon._axis.get(0) == 32767, "AXIS value should be recorded"
+    print("PASS  axis recorded, no direct send")
+
+    # --- Steering: stick right -> whaleControl +x ---
+    mock.log.clear()
+    daemon._axis = {0: 32767, 1: 0}
+    daemon._last_steer_send = -1e9
+    daemon.poll_steer(0.0)
+    assert len(mock.log) == 1 and mock.log[0].startswith("whaleControl "), \
+        f"steer +X should send whaleControl: {mock.log}"
+    _p = mock.log[0].split()
+    _dx, _dy = float(_p[1]), float(_p[2])
+    assert _dx > 0.5 and abs(_dy) < 0.01, f"steer +X wrong vector: {mock.log}"
+    print(f"PASS  steer +X -> {mock.log[0]}")
+
+    # --- Centered stick -> silence (whale reverts to autonomous) ---
+    mock.log.clear()
+    daemon._axis = {0: 0, 1: 0}
+    daemon._last_steer_send = -1e9
+    daemon.poll_steer(1.0)
+    assert mock.log == [], f"centered stick should be silent: {mock.log}"
+    print("PASS  centered stick -> no whaleControl (autonomous)")
 
     # --- Button release (value==0) must be ignored ---
     before = len(mock.log)
@@ -507,9 +605,9 @@ def main():
         return
 
     bin_dir = os.path.dirname(os.path.abspath(__file__))
-    button_map, params = load_config(bin_dir)
+    button_map, params, steer = load_config(bin_dir)
     sender = Sender(bin_dir)
-    daemon = ArcadeDaemon(sender, button_map, params)
+    daemon = ArcadeDaemon(sender, button_map, params, steer)
     daemon.run(JS_DEVICE)
 
 
