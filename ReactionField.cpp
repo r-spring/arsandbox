@@ -199,6 +199,19 @@ void ReactionField::seed(GLfloat x,GLfloat y,GLfloat radius)
 	s.x=x;
 	s.y=y;
 	s.radius=radius;
+	s.isWipe=false;
+	++seedCounter;
+	}
+
+void ReactionField::wipe(GLfloat x,GLfloat y,GLfloat radius)
+	{
+	/* A wipe reuses the seed ring but clears its region to pure substrate
+	   (U=1, V=0) instead of dropping activator — see the stamp loop in runSteps. */
+	Seed& s=seedRing[seedCounter%seedRingSize];
+	s.x=x;
+	s.y=y;
+	s.radius=radius;
+	s.isWipe=true;
 	++seedCounter;
 	}
 
@@ -256,10 +269,15 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 		{
 		unsigned int first=seedCounter-dataItem->appliedSeedCounter>seedRingSize?seedCounter-seedRingSize:dataItem->appliedSeedCounter;
 		glEnable(GL_SCISSOR_TEST);
-		glClearColor(0.5f,0.25f,0.0f,0.0f);
 		for(unsigned int si=first;si<seedCounter;++si)
 			{
 			const Seed& s=seedRing[si%seedRingSize];
+			/* Seed drops activator (U=0.5,V=0.25); wipe clears to pure substrate
+			   (U=1,V=0) so the pattern is erased and then regrows. */
+			if(s.isWipe)
+				glClearColor(1.0f,0.0f,0.0f,0.0f);
+			else
+				glClearColor(0.5f,0.25f,0.0f,0.0f);
 			GLint sx=GLint(s.x-s.radius);
 			GLint sy=GLint(s.y-s.radius);
 			GLsizei sw=GLsizei(s.radius*2.0f);

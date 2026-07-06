@@ -276,6 +276,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat* rdPrevBathymetry;
 	int rdPrevBathySize;
 	double rdDisturbThreshold;
+	float rdWipeRadius; // RD grid cells cleared by a shockwave/catch wipe
+	void rdWipeAtWorld(double wx,double wy); // Wipe the RD pattern at a world-space (elevation-map xy) position
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table

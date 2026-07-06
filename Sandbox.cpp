@@ -818,7 +818,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
-	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),
+	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdWipeRadius(24.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
@@ -1773,6 +1773,25 @@ void Sandbox::sculpt(const Geometry::Ray<Scalar,3>& ray,double dt,int sign)
 	applyBrush(dic[0],dic[1],sandBrushRadius*sculptPxPerWorld,deltaRaw);
 	}
 
+void Sandbox::rdWipeAtWorld(double wx,double wy)
+	{
+	/* Map a world-space (elevation-map xy) position into RD grid cells and wipe
+	   the reaction pattern there; it reforms via auto-seed/growth. */
+	if(reactionField==0||!reactionField->isEnabled()||waterTable==0)
+		return;
+	const WaterTable2::Box& dom=waterTable->getDomain();
+	const Size& wts=waterTable->getSize();
+	double dx=dom.max[0]-dom.min[0];
+	double dy=dom.max[1]-dom.min[1];
+	if(dx<1.0e-9||dy<1.0e-9)
+		return;
+	double fx=(wx-dom.min[0])/dx;
+	double fy=(wy-dom.min[1])/dy;
+	if(fx<0.0||fx>1.0||fy<0.0||fy>1.0)
+		return;
+	reactionField->wipe(GLfloat(fx*double(wts[0])),GLfloat(fy*double(wts[1])),rdWipeRadius);
+	}
+
 void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,void* userData)
 	{
 	/* Called from display() after the bathymetry grid has been written into
@@ -1875,7 +1894,10 @@ void Sandbox::frame(void)
 				handTracker->update(samples,captureTime);
 				std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),captureTime);
 				for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
+					{
 					shockwaveManager->spawn(*bIt,now);
+					rdWipeAtWorld(bIt->position.x,bIt->position.y); // fistbump also wipes RD
+					}
 				}
 
 			/* Advance shockwave animation every frame regardless of hand-data freshness: */
@@ -2056,16 +2078,22 @@ void Sandbox::frame(void)
 
 		/* Fire a sonar ping (energy-wave burst) on a fight strike: */
 		float pingNavX,pingNavY;
-		if(abyssGame->pollSonarPing(pingNavX,pingNavY)&&fistBumpEnabled&&shockwaveManager!=0)
+		if(abyssGame->pollSonarPing(pingNavX,pingNavY))
 			{
 			const WaterTable2::Box& dom=waterTable->getDomain();
 			double wx=dom.min[0]+(double(pingNavX)+0.5)/double(navField->getWidth())*(dom.max[0]-dom.min[0]);
 			double wy=dom.min[1]+(double(pingNavY)+0.5)/double(navField->getHeight())*(dom.max[1]-dom.min[1]);
-			FistBump::BumpEvent e;
-			e.position=FistBump::Vec2(wx,wy);
-			e.strength=0.8;
-			e.time=now;
-			shockwaveManager->spawn(e,now);
+			/* Catch shockwave (only if fistbump/shockwaves are enabled): */
+			if(fistBumpEnabled&&shockwaveManager!=0)
+				{
+				FistBump::BumpEvent e;
+				e.position=FistBump::Vec2(wx,wy);
+				e.strength=0.8;
+				e.time=now;
+				shockwaveManager->spawn(e,now);
+				}
+			/* ...and the catch wipes the RD pattern in a radius (reforms via growth): */
+			rdWipeAtWorld(wx,wy);
 			}
 
 		/* Convert live creatures from nav-grid to water-grid texel coordinates: */
@@ -2369,6 +2397,7 @@ void Sandbox::frame(void)
 						e.strength=str;
 						e.time=now;
 						shockwaveManager->spawn(e,now);
+						rdWipeAtWorld(e.position.x,e.position.y); // waveBurst also wipes RD
 						}
 					else
 						std::cerr<<"waveBurst control pipe command ignored: fistbump feature disabled or water simulation off"<<std::endl;
@@ -3182,6 +3211,7 @@ void Sandbox::eventCallback(Vrui::Application::EventID eventId,Vrui::InputDevice
 					e.strength=1.0;
 					e.time=now;
 					shockwaveManager->spawn(e,now);
+					rdWipeAtWorld(e.position.x,e.position.y); // waveBurst also wipes RD
 					}
 				break;
 

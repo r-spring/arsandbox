@@ -54,6 +54,7 @@ class ReactionField:public GLObject
 		public:
 		GLfloat x,y; // Seed center in grid cells
 		GLfloat radius; // Seed half-size in grid cells
+		bool isWipe; // false = drop activator (seed); true = clear to pure substrate (wipe)
 		};
 
 	struct DataItem:public GLObject::DataItem // Per-OpenGL-context state
@@ -109,6 +110,7 @@ class ReactionField:public GLObject
 		return enabled;
 		}
 	void seed(GLfloat x,GLfloat y,GLfloat radius); // Requests a seed stamp at the given grid position
+	void wipe(GLfloat x,GLfloat y,GLfloat radius); // Requests a wipe (clear to pure substrate) at the given grid position; the pattern reforms via growth/auto-seed
 	void seedRandom(GLfloat radius=4.0f); // Requests a seed stamp at a random grid spot (with a border margin); shared by the rdSeed pipe verb, the random-seed key, and the auto-seeder
 	void reset(void); // Requests that the reaction state be cleared on the next step
 	void runSteps(GLContextData& contextData,TextureTracker& textureTracker) const; // Advances the reaction simulation; no-op if disabled
