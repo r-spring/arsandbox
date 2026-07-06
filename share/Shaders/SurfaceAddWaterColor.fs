@@ -234,6 +234,9 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		flowGlow*=smoothstep(0.0,0.3,waterLevel);
 		/* Lava must not glow like bioluminescence: */
 		flowGlow*=1.0-lavaness;
+		/* TUNE master switch: 0.0 = bioluminescent wake OFF, 1.0 = on. */
+		const float wakeEnabled=0.0;
+		flowGlow*=wakeEnabled;
 		if(flowGlow>0.0)
 			{
 			/* Coarse sparkle octave: base shimmer tied to flow direction.

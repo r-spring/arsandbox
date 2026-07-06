@@ -276,6 +276,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat* rdPrevBathymetry;
 	int rdPrevBathySize;
 	double rdDisturbThreshold;
+	bool rdTerrainAdapt; // false = never reseed the RD on terrain changes
 	float rdWipeRadius; // RD grid cells cleared by a shockwave/catch wipe
 	void rdWipeAtWorld(double wx,double wy); // Wipe the RD pattern at a world-space (elevation-map xy) position
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back

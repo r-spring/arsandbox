@@ -818,7 +818,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
-	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdWipeRadius(24.0f),
+	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 sun(0),
@@ -901,6 +901,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	/* Gray-Scott reaction-diffusion overlay parameters: */
 	bool rdEnabled=cfg.retrieveValue<bool>("./rdEnabled",true);
 	double rdDisturbThresholdCm=cfg.retrieveValue<double>("./rdDisturbThreshold",2.0);
+	rdTerrainAdapt=cfg.retrieveValue<bool>("./rdTerrainAdapt",true);
 	double rdWipeRadiusCells=cfg.retrieveValue<double>("./rdWipeRadius",24.0);
 	unsigned int rdStepsPerFrame=cfg.retrieveValue<unsigned int>("./rdStepsPerFrame",10);
 	/* Elevation band (cm) the pattern regimes are spread across — this should
@@ -2012,7 +2013,7 @@ void Sandbox::frame(void)
 			   settles the regime). Coarse block scan; capped seeds so the RD
 			   seed ring (16) never overflows. (Reuses the abyss read-back, so it
 			   currently tracks terrain only while the abyss game is on.) */
-			if(reactionField!=0&&reactionField->isEnabled())
+			if(rdTerrainAdapt&&reactionField!=0&&reactionField->isEnabled())
 				{
 				int bw=int(wts[0])-1,bh=int(wts[1])-1;
 				int n=bw*bh;

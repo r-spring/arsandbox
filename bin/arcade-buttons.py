@@ -151,6 +151,9 @@ DEFAULT_STEER = {
 
 JS_DEVICE = "/dev/input/js0"
 RECONNECT_INTERVAL = 2.0  # seconds between open retries
+RECONNECT_SETTLE = 1.0    # seconds after (re)connect during which all input is
+                          # ignored — a browning-out encoder reconnects with
+                          # garbage axis/button state and must not flood the pipe
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +178,7 @@ class ArcadeDaemon:
         self._axis: dict[int, int] = {}   # axis number -> latest raw value
         self._last_steer_send = 0.0
         self._steering = False            # currently commanding the whale?
+        self._settle_until = 0.0          # ignore input until this time after a (re)connect
 
     # -----------------------------------------------------------------------
     # Public event entry points
@@ -192,6 +196,12 @@ class ArcadeDaemon:
 
         # Ignore INIT button events (connect-time state, not a real press)
         if etype & JS_EVENT_INIT:
+            return
+
+        # Settle window after a (re)connect: a flapping/browning-out encoder
+        # reports phantom presses on enumeration — drop them.
+        if time.monotonic() < self._settle_until:
+            log.debug("settle window: dropped button %d", number)
             return
 
         if etype & JS_EVENT_BUTTON:
@@ -228,6 +238,9 @@ class ArcadeDaemon:
         mode; silence when centered lets the whale revert to autonomous."""
         s = self._steer
         if not s.get("enabled", True):
+            return
+        # Silent during the post-(re)connect settle window (see RECONNECT_SETTLE):
+        if now < self._settle_until:
             return
         amax = s.get("axis_max") or 32767.0
         rx = self._axis.get(int(s["x_axis"]), 0) / amax
@@ -301,6 +314,12 @@ class ArcadeDaemon:
                         time.sleep(RECONNECT_INTERVAL)
                         continue
                     buf = b""
+                    # Fresh (re)connect: clear stale axis state (treat the stick
+                    # as centered) and ignore all input briefly so a flapping
+                    # encoder can never flood the pipe with garbage steering.
+                    self._axis = {}
+                    self._steering = False
+                    self._settle_until = time.monotonic() + RECONNECT_SETTLE
 
                 # --- wait for an event OR a steer tick (whichever first) ---
                 try:
