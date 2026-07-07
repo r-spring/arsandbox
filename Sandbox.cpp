@@ -61,6 +61,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <GL/gl.h>
 #include <GL/GLMaterialTemplates.h>
 #include <GL/GLLightTracker.h>
+#include <GL/GLFont.h>
+#include <GL/GLLabel.h>
 #include <GL/Extensions/GLARBDepthTexture.h>
 #include <GL/Extensions/GLARBShaderObjects.h>
 #include <GL/Extensions/GLARBTextureRectangle.h>
@@ -811,6 +813,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 sculptRawPerWorld(10.0),sculptPxPerWorld(5.0),sculptOffsetLimit(550.0),
 	 sandBrushRadius(6.0),sandBrushRate(10.0),
 	 depthImageRenderer(0),
+	 worldLabelFont(0),worldLabel(0),worldLabelEndTime(0.0),worldLabelPaletteIndex(-1),
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
@@ -1381,7 +1384,37 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	boxSize=Geometry::dist(center,basePlaneCorners[0]);
 	for(int i=1;i<4;++i)
 		boxSize=Math::max(boxSize,Geometry::dist(center,basePlaneCorners[i]));
+
+	/* Calculate the top-right anchor of the world-name overlay in baseplane space (2cm margin, floating 0.5cm above the base plane; cm values scaled by the sandbox scale factor): */
+	Scalar labelMax[2]={Scalar(0),Scalar(0)};
+	for(int i=0;i<4;++i)
+		{
+		ONTransform::Point bp=boxTransform.transform(basePlaneCorners[i]);
+		for(int j=0;j<2;++j)
+			labelMax[j]=Math::max(labelMax[j],Math::abs(bp[j]));
+		}
+	worldLabelAnchor[0]=GLfloat(labelMax[0]-2.0*sf);
+	worldLabelAnchor[1]=GLfloat(labelMax[1]-2.0*sf);
+	worldLabelAnchor[2]=GLfloat(0.5*sf);
 	}
+
+	/* Create the world-name overlay font and label (text height chosen so capital letters project roughly 1 inch tall on the sand): */
+	try
+		{
+		worldLabelFont=new GLFont("HelveticaBoldUpright");
+		if(!worldLabelFont->isValid())
+			throw std::runtime_error("font HelveticaBoldUpright not found");
+		worldLabelFont->setTextHeight(GLfloat(3.5*sf));
+		worldLabel=new GLLabel("",*worldLabelFont);
+		}
+	catch(const std::runtime_error& err)
+		{
+		std::cerr<<"Disabling world-name overlay due to exception "<<err.what()<<std::endl;
+		delete worldLabel;
+		worldLabel=0;
+		delete worldLabelFont;
+		worldLabelFont=0;
+		}
 	
 	/* Calculate a bounding box around all potential surfaces: */
 	bbox=Box::empty;
@@ -1666,7 +1699,10 @@ Sandbox::~Sandbox(void)
 	
 	delete mainMenu;
 	delete waterControlDialog;
-	
+
+	delete worldLabel;
+	delete worldLabelFont;
+
 	close(controlPipeFd);
 	}
 
@@ -2450,6 +2486,36 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for colorMap control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"worldLabel"))
+					{
+					if(tokens.size()>=2)
+						{
+						if(worldLabel!=0)
+							{
+							/* Re-assemble the label text from the remaining tokens: */
+							std::string text=tokens[1];
+							for(size_t i=2;i<tokens.size();++i)
+								{
+								text.push_back(' ');
+								text+=tokens[i];
+								}
+							worldLabel->setString(text.c_str());
+
+							/* Anchor the label at the top-right corner of the sandbox: */
+							const GLLabel::Box::Vector& labelSize=worldLabel->getLabelSize();
+							worldLabel->setOrigin(GLLabel::Box::Vector(worldLabelAnchor[0]-labelSize[0],worldLabelAnchor[1]-labelSize[1],worldLabelAnchor[2]));
+
+							/* Show the overlay and restart its color cycle: */
+							worldLabelEndTime=Vrui::getApplicationTime()+7.0;
+							worldLabelPaletteIndex=-1;
+							}
+						}
+					else
+						{
+						/* worldLabel without text hides the overlay: */
+						worldLabelEndTime=0.0;
+						}
+					}
 				else if(isToken(tokens[0],"heightMapPlane"))
 					{
 					if(tokens.size()==5)
@@ -2771,6 +2837,32 @@ void Sandbox::frame(void)
 			}
 		}
 	
+	/* Animate the world-name overlay's high-contrast color cycle while it is visible: */
+	if(worldLabel!=0&&worldLabelEndTime>Vrui::getApplicationTime())
+		{
+		/* High-contrast foreground-on-background pairs the overlay cycles through: */
+		static const GLfloat labelPalettes[6][6]=
+			{
+			{1.0f,1.0f,1.0f, 0.0f,0.0f,0.0f}, // white on black
+			{0.0f,0.0f,0.0f, 1.0f,1.0f,0.0f}, // black on yellow
+			{1.0f,1.0f,0.0f, 0.0f,0.0f,0.5f}, // yellow on navy
+			{0.0f,0.0f,0.0f, 1.0f,1.0f,1.0f}, // black on white
+			{0.0f,1.0f,1.0f, 0.0f,0.0f,0.0f}, // cyan on black
+			{1.0f,0.0f,1.0f, 0.0f,0.0f,0.0f}  // magenta on black
+			};
+		int paletteIndex=int(Math::floor(Vrui::getApplicationTime()/0.6))%6;
+		if(paletteIndex!=worldLabelPaletteIndex)
+			{
+			worldLabelPaletteIndex=paletteIndex;
+			const GLfloat* pal=labelPalettes[paletteIndex];
+			worldLabel->setForeground(GLColor<GLfloat,4>(pal[0],pal[1],pal[2],1.0f));
+			worldLabel->setBackground(GLColor<GLfloat,4>(pal[3],pal[4],pal[5],1.0f));
+			}
+
+		/* Keep frames coming so the color cycle animates even over a still scene: */
+		Vrui::scheduleUpdate(Vrui::getApplicationTime()+1.0/30.0);
+		}
+
 	if(frameRateTextField!=0&&Vrui::getWidgetManager()->isVisible(waterControlDialog))
 		{
 		/* Update the frame rate display: */
@@ -3098,7 +3190,41 @@ void Sandbox::display(GLContextData& contextData) const
 		
 		/* Uninstall any remaining shader programs: */
 		glUseProgramObjectARB(0);
-		
+
+		/* Draw the world-name overlay in the top-right corner of the sandbox: */
+		if(worldLabel!=0&&worldLabelEndTime>Vrui::getApplicationTime())
+			{
+			glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT);
+			glDisable(GL_DEPTH_TEST);
+			glEnable(GL_BLEND);
+			glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+
+			/* Disable lighting and re-sync the light tracker so the label uses its unlit shader and keeps its full-contrast colors: */
+			glDisable(GL_LIGHTING);
+			contextData.getLightTracker()->update();
+
+			/* Render through the same projection as the surface so the label lands on the calibrated sandbox area: */
+			glMatrixMode(GL_PROJECTION);
+			glPushMatrix();
+			glLoadMatrix(projection);
+			glMatrixMode(GL_MODELVIEW);
+			glPushMatrix();
+			glLoadMatrix(ds.modelviewNavigational);
+
+			/* Draw the label in baseplane space: */
+			glMultMatrix(Geometry::invert(boxTransform));
+			worldLabel->draw(contextData);
+
+			glMatrixMode(GL_PROJECTION);
+			glPopMatrix();
+			glMatrixMode(GL_MODELVIEW);
+			glPopMatrix();
+			glPopAttrib();
+
+			/* Re-sync the light tracker after lighting was restored: */
+			contextData.getLightTracker()->update();
+			}
+
 		/* Call the remote server's render method: */
 		if(remoteServer!=0)
 			remoteServer->glRenderAction(projection,ds.modelviewNavigational,contextData);

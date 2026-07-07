@@ -66,6 +66,8 @@ class Lightsource;
 namespace Kinect {
 class Camera;
 }
+class GLFont;
+class GLLabel;
 class FrameFilter;
 class DepthImageRenderer;
 class ElevationColorMap;
@@ -245,6 +247,11 @@ class Sandbox:public Vrui::Application,public GLObject
 	ONTransform boxTransform; // Transformation from camera space to baseplane space (x along long sandbox axis, z up)
 	Scalar boxSize; // Radius of sphere around sandbox area
 	Box bbox; // Bounding box around all potential surfaces
+	GLfloat worldLabelAnchor[3]; // Top-right anchor (margins applied) and base-plane height of the world-name overlay, in baseplane space
+	GLFont* worldLabelFont; // Font for the world-name overlay; null if it failed to load
+	GLLabel* worldLabel; // World-name overlay shown after a world switch; null if the font failed to load
+	double worldLabelEndTime; // Application time at which the world-name overlay expires; <=0 = hidden
+	int worldLabelPaletteIndex; // Current palette index of the overlay's high-contrast color cycle
 	WaterTable2* waterTable; // Water flow simulation object
 	double waterSpeed; // Relative speed of water flow simulation
 	unsigned int waterMaxSteps; // Maximum number of water simulation steps per frame

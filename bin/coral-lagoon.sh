@@ -25,5 +25,6 @@ send "contourLineSpacing 4.0"
 send "colorCycle 0"
 send "waterSpeed 1.2"
 send "rainStrength 0.3"
+send "worldLabel Coral Lagoon"
 echo "Coral Lagoon world applied."
 exit 0

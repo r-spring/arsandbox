@@ -25,5 +25,6 @@ send "contourLineSpacing 5.0"
 send "colorCycle 1 3"
 send "waterSpeed 0.8"
 send "rainStrength 0.2"
+send "worldLabel Kelp Forest"
 echo "Kelp Forest world applied."
 exit 0

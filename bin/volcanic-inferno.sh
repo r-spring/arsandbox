@@ -25,5 +25,6 @@ send "rainStrength 0.8"
 send "waterSpeed 1.5"
 send "waterAttenuation 0.5"
 send "colorCycle 0"
+send "worldLabel Volcanic Inferno"
 echo "Volcanic Inferno world applied."
 exit 0

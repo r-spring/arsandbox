@@ -24,5 +24,6 @@ send "useContourLines off"
 send "colorCycle 1 4"
 send "waterSpeed 0.6"
 send "rainStrength 0.15"
+send "worldLabel Twilight Zone"
 echo "Twilight Zone world applied."
 exit 0

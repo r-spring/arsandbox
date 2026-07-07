@@ -24,5 +24,6 @@ send "useContourLines off"
 send "colorCycle 1 6"
 send "waterSpeed 0.7"
 send "rainStrength 0.15"
+send "worldLabel Hydrothermal Vents"
 echo "Hydrothermal Vents world applied."
 exit 0

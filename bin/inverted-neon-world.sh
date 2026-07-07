@@ -24,5 +24,6 @@ send "waterReflectionColor 0.2 0.0 0.3"
 send "useContourLines on"
 send "contourLineSpacing 5.0"
 send "colorCycle 1 45"
+send "worldLabel Inverted Neon"
 echo "Inverted Neon world applied."
 exit 0

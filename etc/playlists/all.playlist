@@ -1,5 +1,6 @@
-# All worlds — nautical descent followed by the five fantasy worlds.
+# All worlds — Default, then the nautical descent, then the fantasy worlds.
 # Each line is a world id from etc/worlds.catalog.
+default
 coral-lagoon
 kelp-forest
 twilight-zone
@@ -11,3 +12,4 @@ arctic-crystal
 alien-toxic
 volcanic-inferno
 inverted-neon
+lava-world

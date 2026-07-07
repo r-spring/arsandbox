@@ -17,4 +17,5 @@ send() {
 }
 
 send "colormap NeonRainbow.cpt"
+send "worldLabel Neon"
 exit 0

@@ -24,5 +24,6 @@ send "useContourLines off"
 send "colorCycle 1 12"
 send "waterSpeed 0.5"
 send "rainStrength 0.1"
+send "worldLabel Bioluminescence"
 echo "Bioluminescence world applied."
 exit 0

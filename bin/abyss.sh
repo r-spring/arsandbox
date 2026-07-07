@@ -25,5 +25,6 @@ send "contourLineSpacing 10.0"
 send "colorCycle 1 2"
 send "waterSpeed 0.5"
 send "rainStrength 0.1"
+send "worldLabel The Abyss"
 echo "Abyss world applied."
 exit 0

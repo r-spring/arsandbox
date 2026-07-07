@@ -24,5 +24,6 @@ send "useContourLines off"
 send "rainStrength 0.6"
 send "waterSpeed 1.2"
 send "colorCycle 1 15"
+send "worldLabel Alien Toxic"
 echo "Alien Toxic world applied."
 exit 0

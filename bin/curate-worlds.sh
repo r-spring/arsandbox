@@ -354,7 +354,7 @@ USAGE
 PLAYLISTS
   etc/playlists/nautical.playlist   6 nautical worlds (shallow→deep descent)
   etc/playlists/fantasy.playlist    5 original fantasy worlds
-  etc/playlists/all.playlist        All 11 worlds
+  etc/playlists/all.playlist        All 13 worlds (Default first)
 
 EXAMPLES
   curate-worlds.sh use nautical

@@ -26,5 +26,6 @@ send "contourLineSpacing 3.0"
 send "rainStrength 0.3"
 send "waterSpeed 0.7"
 send "colorCycle 0"
+send "worldLabel Arctic Crystal"
 echo "Arctic Crystal world applied."
 exit 0
