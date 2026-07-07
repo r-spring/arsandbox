@@ -169,7 +169,8 @@ Sim::Sim(const Config& cfg)
 	 age(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
 	 agentPos(cfg.numAgents),
 	 agentHeading(cfg.numAgents),
-	 rngState(cfg.rngSeed!=0?cfg.rngSeed:1)
+	 rngState(cfg.rngSeed!=0?cfg.rngSeed:1),
+	 simTime(0.0),lastNodeChangeTime(0.0)
 	{
 	for(unsigned int i=0;i<cfg.numAgents;++i)
 		{
@@ -226,9 +227,26 @@ double Sim::senseNodeAttraction(double x,double y) const
 	return total;
 	}
 
+static bool nodesEqual(const std::vector<Node>& a,const std::vector<Node>& b)
+	{
+	if(a.size()!=b.size())
+		return false;
+	for(std::size_t i=0;i<a.size();++i)
+		{
+		if(std::fabs(a[i].pos.x-b[i].pos.x)>1e-9||std::fabs(a[i].pos.y-b[i].pos.y)>1e-9||
+		   std::fabs(a[i].strength-b[i].strength)>1e-9)
+			return false;
+		}
+	return true;
+	}
+
 void Sim::setNodes(const std::vector<Node>& newNodes)
 	{
-	nodes=capNodes(newNodes,config.maxNodes);
+	std::vector<Node> capped=capNodes(newNodes,config.maxNodes);
+	if(!nodesEqual(capped,nodes))
+		lastNodeChangeTime=simTime;
+	nodes=capped;
+	nodeBloomed.assign(nodes.size(),false);
 	}
 
 void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH)
@@ -325,6 +343,35 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 				age[idx]=0.0f;
 				}
 			}
+
+	simTime+=dt;
+
+	/* Bloom detection: reads density AFTER the walkable-band masking loop
+	   above, so a node sitting in a blocked cell (density forced to 0) will
+	   correctly never bloom. */
+	for(std::size_t i=0;i<nodes.size();++i)
+		{
+		if(nodeBloomed[i])
+			continue;
+		int nx=int(nodes[i].pos.x+0.5);
+		int ny=int(nodes[i].pos.y+0.5);
+		nx=nx<0?0:(nx>=config.width?config.width-1:nx);
+		ny=ny<0?0:(ny>=config.height?config.height-1:ny);
+		if(double(density[std::size_t(ny)*std::size_t(config.width)+std::size_t(nx)])>=config.bloomThreshold)
+			{
+			BloomEvent b;
+			b.pos=nodes[i].pos;
+			b.startTime=simTime;
+			blooms.push_back(b);
+			nodeBloomed[i]=true;
+			}
+		}
+
+	std::vector<BloomEvent> stillActive;
+	for(std::size_t i=0;i<blooms.size();++i)
+		if(simTime-blooms[i].startTime<config.bloomDuration)
+			stillActive.push_back(blooms[i]);
+	blooms=stillActive;
 	}
 
 void Sim::clear(void)

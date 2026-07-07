@@ -2,6 +2,7 @@
 #include "PhysarumField.h"
 
 #include <cstddef>
+#include <cmath>
 
 #include <GL/GLContextData.h>
 #include <GL/Extensions/GLARBTextureFloat.h>
@@ -91,12 +92,44 @@ void PhysarumField::updateTexture(GLContextData& contextData) const
 	const float* density=sim.getDensity();
 	const float* age=sim.getAge();
 	std::size_t numCells=std::size_t(size[0])*std::size_t(size[1]);
+
+	/* Idle breathing: a slow, subtle brightness sway once nothing has
+	   changed for a few seconds. Grace period + ramp keep it from kicking in
+	   the instant a node stops changing. */
+	double idle=sim.getIdleSeconds();
+	double idleGrace=4.0,idleRamp=6.0,idleAmplitude=0.15,idleFrequency=0.5;
+	double idleness=(idle-idleGrace)/idleRamp;
+	if(idleness<0.0) idleness=0.0;
+	if(idleness>1.0) idleness=1.0;
+	float breathe=float(1.0+idleness*idleAmplitude*std::sin(idle*idleFrequency));
+
 	for(std::size_t i=0;i<numCells;++i)
 		{
-		uploadBuffer[i*4+0]=density[i];
+		uploadBuffer[i*4+0]=density[i]*breathe;
 		uploadBuffer[i*4+1]=age[i];
 		uploadBuffer[i*4+2]=0.0f;
 		uploadBuffer[i*4+3]=0.0f;
+		}
+
+	/* Shoreline bloom: a brief radial brightness pulse around each active
+	   bloom's position, strongest at its center and fading over its lifetime. */
+	const std::vector<Physarum::BloomEvent>& blooms=sim.getActiveBlooms();
+	int w=int(size[0]),h=int(size[1]);
+	for(std::size_t b=0;b<blooms.size();++b)
+		{
+		int cx=int(blooms[b].pos.x+0.5),cy=int(blooms[b].pos.y+0.5);
+		int radius=6;
+		for(int dy=-radius;dy<=radius;++dy)
+			for(int dx=-radius;dx<=radius;++dx)
+				{
+				int x=cx+dx,y=cy+dy;
+				if(x<0||x>=w||y<0||y>=h)
+					continue;
+				double dist=std::sqrt(double(dx*dx+dy*dy));
+				double falloff=dist<double(radius)?(1.0-dist/double(radius)):0.0;
+				std::size_t idx=std::size_t(y)*std::size_t(w)+std::size_t(x);
+				uploadBuffer[idx*4+0]=uploadBuffer[idx*4+0]+float(falloff*0.6);
+				}
 		}
 
 	/* Upload the scratch buffer into this context's texture: */

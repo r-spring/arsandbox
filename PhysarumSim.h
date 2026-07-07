@@ -38,6 +38,8 @@ struct Config
 	double ageDecayPerSecond; // Age channel decay rate once density drops back down
 	double settledThreshold; // Density level above which a cell counts as "settled" for aging
 	int maxNodes; // Cap on simultaneously-active nodes
+	double bloomThreshold; // Density level at a node's own cell that triggers one bloom event
+	double bloomDuration; // Seconds a bloom event stays in getActiveBlooms() before expiring
 	unsigned int rngSeed; // Seed for the agent RNG (deterministic for tests)
 
 	Config(void)
@@ -46,7 +48,7 @@ struct Config
 		 sensorAngle(0.5),sensorDist(6.0),turnRatePerSecond(2.0),speedPerSecond(6.0),
 		 slopeCostWeight(4.0),elevMin(0.0),elevMax(1.0),wetDepthThreshold(0.3),
 		 ageGrowPerSecond(0.5),ageDecayPerSecond(0.25),settledThreshold(0.15),
-		 maxNodes(16),rngSeed(1)
+		 maxNodes(16),bloomThreshold(0.5),bloomDuration(3.0),rngSeed(1)
 		{
 		}
 	};
@@ -56,6 +58,12 @@ struct Basin // A connected component of below-threshold terrain found by findBa
 	Vec2 centroid; // Cell-space centroid of the basin
 	double depth; // Deepest point's distance below the threshold
 	int cellCount; // Number of cells in the connected component
+	};
+
+struct BloomEvent // A brief bloom pulse triggered when a node's own cell first crosses bloomThreshold
+	{
+	Vec2 pos;
+	double startTime; // Sim::simTime at the moment the bloom fired
 	};
 
 /* Keeps the maxCount strongest nodes (by Node::strength, descending); returns
@@ -100,6 +108,10 @@ class Sim
 	std::vector<double> agentHeading; // numAgents headings, radians
 	std::vector<Node> nodes; // Currently active nodes (already capped)
 	std::uint64_t rngState; // xorshift64 state, seeded from config.rngSeed
+	double simTime; // Accumulated dt across all step() calls
+	double lastNodeChangeTime; // simTime at the last setNodes() call that actually changed the node list
+	std::vector<bool> nodeBloomed; // Parallel to `nodes`: has this node already fired its one bloom?
+	std::vector<BloomEvent> blooms; // Currently-active bloom events (pruned of expired ones each step)
 
 	/* Private methods: */
 	double nextRandom(void); // Returns a value in [0,1); advances rngState
@@ -119,6 +131,14 @@ class Sim
 	int getWidth(void) const { return config.width; }
 	int getHeight(void) const { return config.height; }
 	void clear(void); // Zeroes density+age, re-scatters agents at random walkable-agnostic positions
+	double getIdleSeconds(void) const // Returns seconds since the node list last actually changed
+		{
+		return simTime-lastNodeChangeTime;
+		}
+	const std::vector<BloomEvent>& getActiveBlooms(void) const // Returns currently-active (non-expired) bloom events
+		{
+		return blooms;
+		}
 	};
 
 } // namespace Physarum

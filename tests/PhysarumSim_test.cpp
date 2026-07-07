@@ -280,6 +280,70 @@ int main(void)
 	CHECK(sim.getHeight()==6);
 	}
 
+	/* getIdleSeconds: starts at 0, grows with simTime, resets to 0 the
+	   instant setNodes() is called with a list that actually differs from
+	   the current one; an identical setNodes() call does NOT reset it. */
+	{
+	Config cfg;
+	cfg.width=10; cfg.height=10; cfg.numAgents=1;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	Sim sim(cfg);
+	std::vector<float> elev(100,0.0f),water(100,0.0f);
+
+	CHECK_NEAR(sim.getIdleSeconds(),0.0,1e-9);
+	sim.step(1.0,&elev[0],10,10,&water[0],10,10);
+	sim.step(1.0,&elev[0],10,10,&water[0],10,10);
+	CHECK_NEAR(sim.getIdleSeconds(),2.0,1e-9);
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{5,5}; n.strength=1.0;
+	nodes.push_back(n);
+	sim.setNodes(nodes); /* first real node list -> resets idle clock */
+	CHECK_NEAR(sim.getIdleSeconds(),0.0,1e-9);
+
+	sim.step(1.0,&elev[0],10,10,&water[0],10,10);
+	CHECK_NEAR(sim.getIdleSeconds(),1.0,1e-9);
+
+	sim.setNodes(nodes); /* identical list -> does NOT reset */
+	CHECK_NEAR(sim.getIdleSeconds(),1.0,1e-9);
+	}
+
+	/* getActiveBlooms: a node whose own cell density crosses bloomThreshold
+	   fires exactly one bloom event, once, and it expires after bloomDuration. */
+	{
+	Config cfg;
+	cfg.width=10; cfg.height=10; cfg.numAgents=500;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	cfg.bloomThreshold=0.05; cfg.bloomDuration=2.0;
+	cfg.rngSeed=99;
+	Sim sim(cfg);
+	std::vector<float> elev(100,0.0f),water(100,0.0f);
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{5,5}; n.strength=20.0; /* strong, close node -> density builds fast at (5,5) */
+	nodes.push_back(n);
+	sim.setNodes(nodes);
+
+	bool bloomed=false;
+	for(int i=0;i<200&&!bloomed;++i)
+		{
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		if(!sim.getActiveBlooms().empty())
+			bloomed=true;
+		}
+	CHECK(bloomed);
+	CHECK(sim.getActiveBlooms().size()==std::size_t(1));
+
+	/* Keep stepping a small amount (within bloomDuration) - still exactly one, not re-triggered: */
+	sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+	CHECK(sim.getActiveBlooms().size()==std::size_t(1));
+
+	/* Step past bloomDuration - it expires: */
+	for(int i=0;i<40;++i)
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10); /* +4.0s, past the 2.0s duration */
+	CHECK(sim.getActiveBlooms().empty());
+	}
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;
