@@ -823,7 +823,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
-	 physarumBathymetry(0),physarumWaterLevel(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),
+	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -1465,6 +1465,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		physarumField->setEnabled(physarumEnabled);
 		physarumBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
 		physarumWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+		physarumWaterDepth=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
 		physarumBathymetryReady=false;
 		physarumNextReadbackTime=0.0;
 
@@ -1703,6 +1704,7 @@ Sandbox::~Sandbox(void)
 	physarumGridRequest.getRequest();
 	delete[] physarumBathymetry;
 	delete[] physarumWaterLevel;
+	delete[] physarumWaterDepth;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -2205,7 +2207,7 @@ void Sandbox::frame(void)
 		const Size& wts=waterTable->getSize();
 		physarumField->step(Vrui::getFrameTime(),
 			physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
-			physarumWaterLevel,int(wts[0]),int(wts[1]));
+			physarumWaterDepth,int(wts[0]),int(wts[1]));
 		}
 
 	/* Re-detect basin nodes on a slow tick (basins don't need per-frame
@@ -2229,7 +2231,7 @@ void Sandbox::frame(void)
 				int cy=int(basins[i].centroid.y+0.5);
 				cx=cx<0?0:(cx>=int(wts[0])?int(wts[0])-1:cx);
 				cy=cy<0?0:(cy>=int(wts[1])?int(wts[1])-1:cy);
-				float waterHere=physarumWaterLevel[std::size_t(cy)*std::size_t(wts[0])+std::size_t(cx)];
+				float waterHere=physarumWaterDepth[std::size_t(cy)*std::size_t(wts[0])+std::size_t(cx)];
 
 				Physarum::Node n;
 				n.pos=Physarum::Vec2{basins[i].centroid.x,basins[i].centroid.y};
@@ -3054,7 +3056,29 @@ void Sandbox::display(GLContextData& contextData) const
 		if(request.isActive()&&request.waterLevelBuffer!=0)
 			waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
 		if(request.isActive())
+			{
 			request.complete();
+
+			/* physarumWaterLevel just got refreshed with the raw water SURFACE height
+			   (bathymetry+depth; see SurfaceAddWaterColor.fs), not depth. Convert it into
+			   physarumWaterDepth by subtracting the interpolated bathymetry at each cell
+			   (4-vertex average, same convention as Physarum::Sim::sampleElevation), clamped
+			   so dry cells never read as negative depth: */
+			const Size& wts=waterTable->getSize();
+			int W=int(wts[0]),H=int(wts[1]),eW=W-1,eH=H-1;
+			for(int y=0;y<H;++y)
+				for(int x=0;x<W;++x)
+					{
+					int ix=x; if(ix<0)ix=0; else if(ix>=eW)ix=eW-1;
+					int iy=y; if(iy<0)iy=0; else if(iy>=eH)iy=eH-1;
+					int x0=ix>0?ix-1:0,x1=ix,y0=iy>0?iy-1:0,y1=iy;
+					double b=0.25*(double(physarumBathymetry[y0*eW+x0])+double(physarumBathymetry[y0*eW+x1])
+					              +double(physarumBathymetry[y1*eW+x0])+double(physarumBathymetry[y1*eW+x1]));
+					double depth=double(physarumWaterLevel[std::size_t(y)*std::size_t(W)+std::size_t(x)])-b;
+					if(depth<0.0)depth=0.0;
+					physarumWaterDepth[std::size_t(y)*std::size_t(W)+std::size_t(x)]=float(depth);
+					}
+			}
 		}
 
 	/* Check if rendering is suspended due to a property grid creation request: */

@@ -1,11 +1,18 @@
-#extension GL_ARB_texture_rectangle : enable
+/***********************************************************************
+SurfaceAddPhysarum.fs - Shader fragment to composite the Physarum
+living-network overlay onto the sandbox surface color. State texture:
+R=trail density, G=network age (0=young/growing tip, 1=settled/mature
+backbone). Mirrors SurfaceAddReaction.fs's structure: privately
+re-declares waterTexCoord (same texel space as the reaction and crust
+overlays, since PhysarumField's texture is sized to match the water
+grid) rather than taking it as an argument.
 
-/* SurfaceAddPhysarum.fs - Composites the Physarum living-network overlay.
-   State texture: R=trail density, G=network age (0=young/growing tip,
-   1=settled/mature backbone). Mirrors SurfaceAddReaction.fs's structure:
-   privately re-declares waterTexCoord (same texel space as the reaction and
-   crust overlays, since PhysarumField's texture is sized to match the water
-   grid) rather than taking it as an argument. */
+Copyright (c) 2026 Oliver Kreylos / AR-Sandbox contributors
+Distributed under the GNU General Public License v2 or later, as part of
+the Augmented Reality Sandbox (SARndbox).
+***********************************************************************/
+
+#extension GL_ARB_texture_rectangle : enable
 
 varying vec2 waterTexCoord; // Texture coordinate for water level texture
 

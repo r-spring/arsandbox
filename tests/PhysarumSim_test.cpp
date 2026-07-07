@@ -443,6 +443,64 @@ int main(void)
 	CHECK(bloomedAgain); /* the moved node fired its own new bloom */
 	}
 
+	/* Fix regression: node STRENGTH jitter alone (no topology change) must not
+	   be treated as a "changed" node set. The real caller re-feeds strength
+	   every basin rescan (0.25-0.5s) via water-level amplification, so a
+	   perfectly static basin still produces a different Node::strength on
+	   every rescan even though its position never moves. Before the fix,
+	   nodesEqual() compared strength too, so setNodes() would look "changed"
+	   on every such rescan: it would reset the bloom latch (re-firing the
+	   already-fired bloom) and reset lastNodeChangeTime (idle time could never
+	   accrue). After the fix, nodesEqual() ignores strength, so a rescan that
+	   keeps the same position but varies strength must: (1) leave
+	   getActiveBlooms() at exactly 1 (no re-fire), and (2) let getIdleSeconds()
+	   keep growing across every one of those rescans (idle clock preserved). */
+	{
+	Config cfg;
+	cfg.width=10; cfg.height=10; cfg.numAgents=500;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	cfg.bloomThreshold=0.05; cfg.bloomDuration=100.0; /* generous duration: nothing expires mid-test */
+	cfg.rngSeed=99;
+	Sim sim(cfg);
+	std::vector<float> elev(100,0.0f),water(100,0.0f);
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{5,5}; n.strength=20.0;
+	nodes.push_back(n);
+	sim.setNodes(nodes);
+
+	bool bloomed=false;
+	for(int i=0;i<200&&!bloomed;++i)
+		{
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		if(!sim.getActiveBlooms().empty())
+			bloomed=true;
+		}
+	CHECK(bloomed);
+	CHECK(sim.getActiveBlooms().size()==std::size_t(1));
+
+	/* Water-jittered rescans at the SAME position with DIFFERENT strengths
+	   each time (mimicking the node-strength water-amplification term
+	   fluctuating every rescan in the real caller): */
+	double strengths[4]={20.0,25.0,18.0,30.0};
+	double prevIdle=sim.getIdleSeconds();
+	for(int rescan=0;rescan<4;++rescan)
+		{
+		std::vector<Node> jittered;
+		Node nj; nj.pos=Vec2{5,5}; nj.strength=strengths[rescan];
+		jittered.push_back(nj);
+		sim.setNodes(jittered); /* same position, different strength -> must NOT reset the bloom latch or the idle clock */
+
+		for(int i=0;i<5;++i)
+			sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+
+		double idleNow=sim.getIdleSeconds();
+		CHECK(idleNow>prevIdle); /* idle clock kept accruing straight through the strength-only "changes" */
+		prevIdle=idleNow;
+		}
+	CHECK(sim.getActiveBlooms().size()==std::size_t(1)); /* did not re-fire on any strength-only rescan */
+	}
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;

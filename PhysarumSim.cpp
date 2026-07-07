@@ -1,4 +1,21 @@
-/* PhysarumSim.cpp - see PhysarumSim.h. Pure CPU logic, no Vrui/OpenGL. */
+/***********************************************************************
+PhysarumSim - see PhysarumSim.h. Pure CPU logic, no Vrui/OpenGL.
+
+Copyright (c) 2026 Oliver Kreylos / AR-Sandbox contributors
+
+This file is part of the Augmented Reality Sandbox (SARndbox).
+
+The Augmented Reality Sandbox is free software; you can redistribute it
+and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation; either version 2 of the
+License, or (at your option) any later version.
+
+The Augmented Reality Sandbox is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+***********************************************************************/
+
 #include "PhysarumSim.h"
 
 #include <algorithm>
@@ -229,12 +246,16 @@ double Sim::senseNodeAttraction(double x,double y) const
 
 static bool nodesEqual(const std::vector<Node>& a,const std::vector<Node>& b)
 	{
+	/* Compare by TOPOLOGY (count + position) only - deliberately NOT strength.
+	   Node strength is water-amplified and re-fed every rescan (see Sandbox::frame's
+	   basin re-scan), so it jitters continuously even over a perfectly static basin;
+	   treating strength-only changes as "different" would defeat both the one-shot
+	   bloom latch and the idle-breathing clock on every rescan. */
 	if(a.size()!=b.size())
 		return false;
 	for(std::size_t i=0;i<a.size();++i)
 		{
-		if(std::fabs(a[i].pos.x-b[i].pos.x)>1e-9||std::fabs(a[i].pos.y-b[i].pos.y)>1e-9||
-		   std::fabs(a[i].strength-b[i].strength)>1e-9)
+		if(std::fabs(a[i].pos.x-b[i].pos.x)>1e-9||std::fabs(a[i].pos.y-b[i].pos.y)>1e-9)
 			return false;
 		}
 	return true;
@@ -243,6 +264,17 @@ static bool nodesEqual(const std::vector<Node>& a,const std::vector<Node>& b)
 void Sim::setNodes(const std::vector<Node>& newNodes)
 	{
 	std::vector<Node> capped=capNodes(newNodes,config.maxNodes);
+
+	/* Sort the capped (strongest-N) set by position so index order is stable
+	   across rescans that land on the same position set, even if per-rescan
+	   water-jittered strengths would otherwise reorder them: */
+	std::sort(capped.begin(),capped.end(),[](const Node& a,const Node& b)
+		{
+		if(a.pos.y!=b.pos.y)
+			return a.pos.y<b.pos.y;
+		return a.pos.x<b.pos.x;
+		});
+
 	if(!nodesEqual(capped,nodes))
 		{
 		lastNodeChangeTime=simTime;

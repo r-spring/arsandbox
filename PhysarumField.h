@@ -1,9 +1,26 @@
-/* PhysarumField.h - GLObject wrapper around a Physarum::Sim. Owns the CPU
-   simulation and uploads its finished trail buffer to a single (non-ping-pong)
-   GL_RGBA32F texture each frame for SurfaceRenderer to composite. Unlike
-   ReactionField, the simulation itself never touches the GPU - only the
-   finished result does, avoiding both the per-agent-scatter-write problem
-   and any GPU->CPU readback for the simulation loop itself. */
+/***********************************************************************
+PhysarumField - GLObject wrapper around a Physarum::Sim. Owns the CPU
+simulation and uploads its finished trail buffer to a single (non-ping-pong)
+GL_RGBA32F texture each frame for SurfaceRenderer to composite. Unlike
+ReactionField, the simulation itself never touches the GPU - only the
+finished result does, avoiding both the per-agent-scatter-write problem
+and any GPU->CPU readback for the simulation loop itself.
+
+Copyright (c) 2026 Oliver Kreylos / AR-Sandbox contributors
+
+This file is part of the Augmented Reality Sandbox (SARndbox).
+
+The Augmented Reality Sandbox is free software; you can redistribute it
+and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation; either version 2 of the
+License, or (at your option) any later version.
+
+The Augmented Reality Sandbox is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+***********************************************************************/
+
 #ifndef PHYSARUMFIELD_INCLUDED
 #define PHYSARUMFIELD_INCLUDED
 

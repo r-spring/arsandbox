@@ -304,7 +304,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	mutable GridRequest gridRequest; // Structure holding pending grid read-back requests
 	mutable GridRequest physarumGridRequest; // Separate throttled grid-readback request for the Physarum overlay (own instance - GridRequest holds one in-flight request at a time)
 	GLfloat* physarumBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered), for Physarum's elevation gating
-	GLfloat* physarumWaterLevel; // CPU copy of the water level grid (wxh, cell-centered), for Physarum's wet-block test and node water-amplification
+	GLfloat* physarumWaterLevel; // CPU copy of the water level grid (wxh, cell-centered) - this is the raw water SURFACE height (bathymetry+depth), as read back from the R channel; do not consume directly, see physarumWaterDepth
+	GLfloat* physarumWaterDepth; // Derived wxh, cell-centered water DEPTH grid (physarumWaterLevel minus the interpolated bathymetry at each cell), recomputed once per readback in display(); this is what Physarum's wet-block test and node water-amplification actually consume
 	bool physarumBathymetryReady; // Set true by physarumReadBackCallback once both buffers hold valid data
 	double physarumNextReadbackTime; // Wall-clock time of the next throttled readback request
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
