@@ -57,7 +57,7 @@ echo "Control pipe: bin/pipe.fifo — try:  bin/next-world.sh   or   printf 'col
 # no writer reads EOF at startup, after which SARndbox's CommandDispatcher
 # closes the pipe and never accepts commands again.
 [ -p bin/pipe.fifo ] || mkfifo bin/pipe.fifo
-sleep 100000 > bin/pipe.fifo &
+sleep 100000 <> bin/pipe.fifo &
 PIPE_KEEPALIVE=$!
 trap 'kill $PIPE_KEEPALIVE 2>/dev/null' EXIT
 
