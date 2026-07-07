@@ -344,6 +344,105 @@ int main(void)
 	CHECK(sim.getActiveBlooms().empty());
 	}
 
+	/* Regression: setNodes() called again with an IDENTICAL node list must NOT
+	   reset the per-node bloom latch (nodeBloomed). The real caller (basin
+	   rescanning) invokes setNodes() every 0.5s even when nothing changed; if
+	   the latch were unconditionally cleared, a node whose own cell density is
+	   still settled at/above bloomThreshold would re-fire a fresh BloomEvent on
+	   the very next step() after every rescan, stacking overlapping blooms
+	   (since bloomDuration outlives the 0.5s rescan interval) into a
+	   continuous pulse instead of firing exactly once. */
+	{
+	Config cfg;
+	cfg.width=10; cfg.height=10; cfg.numAgents=500;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	cfg.bloomThreshold=0.05; cfg.bloomDuration=100.0; /* generous duration: nothing expires mid-test */
+	cfg.rngSeed=99;
+	Sim sim(cfg);
+	std::vector<float> elev(100,0.0f),water(100,0.0f);
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{5,5}; n.strength=20.0; /* strong, close node -> density builds fast and settles >= bloomThreshold */
+	nodes.push_back(n);
+	sim.setNodes(nodes);
+
+	bool bloomed=false;
+	for(int i=0;i<200&&!bloomed;++i)
+		{
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		if(!sim.getActiveBlooms().empty())
+			bloomed=true;
+		}
+	CHECK(bloomed);
+	CHECK(sim.getActiveBlooms().size()==std::size_t(1));
+
+	/* Simulate several 0.5s-ish rescans that find a functionally-unchanged
+	   node list: build a FRESH vector holding identical values (not the same
+	   object, so this genuinely exercises nodesEqual rather than any pointer
+	   shortcut) and call setNodes() again between bursts of stepping. The
+	   node's cell density is still settled above bloomThreshold, so the bug
+	   would re-fire a bloom after every one of these; the fix must leave the
+	   latch alone and keep the count at exactly 1. */
+	for(int rescan=0;rescan<5;++rescan)
+		{
+		std::vector<Node> sameNodes;
+		Node n2; n2.pos=Vec2{5,5}; n2.strength=20.0;
+		sameNodes.push_back(n2);
+		sim.setNodes(sameNodes); /* identical list -> must NOT reset nodeBloomed */
+
+		for(int i=0;i<5;++i)
+			sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		}
+	CHECK(sim.getActiveBlooms().size()==std::size_t(1)); /* did NOT stack a second/sixth bloom */
+	}
+
+	/* Positive control for the same fix: setNodes() with a genuinely DIFFERENT
+	   node list (same node count, but moved to a new position) legitimately
+	   changes lastNodeChangeTime and clears the bloom latch, so that node
+	   remains free to fire its own bloom once its (new) cell density crosses
+	   threshold. This guards against an over-broad "fix" that stops resetting
+	   nodeBloomed altogether, which would silence blooms forever. */
+	{
+	Config cfg;
+	cfg.width=10; cfg.height=10; cfg.numAgents=500;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	cfg.bloomThreshold=0.05; cfg.bloomDuration=100.0;
+	cfg.rngSeed=99;
+	Sim sim(cfg);
+	std::vector<float> elev(100,0.0f),water(100,0.0f);
+
+	std::vector<Node> nodesA;
+	Node a; a.pos=Vec2{5,5}; a.strength=20.0;
+	nodesA.push_back(a);
+	sim.setNodes(nodesA);
+
+	bool bloomed=false;
+	for(int i=0;i<200&&!bloomed;++i)
+		{
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		if(!sim.getActiveBlooms().empty())
+			bloomed=true;
+		}
+	CHECK(bloomed);
+	std::size_t countAfterFirst=sim.getActiveBlooms().size();
+	CHECK(countAfterFirst==std::size_t(1));
+
+	/* Genuinely different list: same size, node moved to a new position. */
+	std::vector<Node> nodesB;
+	Node b; b.pos=Vec2{2,2}; b.strength=20.0;
+	nodesB.push_back(b);
+	sim.setNodes(nodesB);
+
+	bool bloomedAgain=false;
+	for(int i=0;i<400&&!bloomedAgain;++i)
+		{
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		if(sim.getActiveBlooms().size()>countAfterFirst)
+			bloomedAgain=true;
+		}
+	CHECK(bloomedAgain); /* the moved node fired its own new bloom */
+	}
+
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("PhysarumSim_test: OK\n");
 	return 0;

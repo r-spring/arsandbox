@@ -244,9 +244,11 @@ void Sim::setNodes(const std::vector<Node>& newNodes)
 	{
 	std::vector<Node> capped=capNodes(newNodes,config.maxNodes);
 	if(!nodesEqual(capped,nodes))
+		{
 		lastNodeChangeTime=simTime;
+		nodeBloomed.assign(capped.size(),false); // only clear the per-node bloom latch when the node set truly changes
+		}
 	nodes=capped;
-	nodeBloomed.assign(nodes.size(),false);
 	}
 
 void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH)
