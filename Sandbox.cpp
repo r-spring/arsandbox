@@ -3032,8 +3032,12 @@ void Sandbox::frame(void)
 		frameRateTextField->setValue(1.0/Vrui::getCurrentFrameTime());
 		}
 	
-	if(pauseUpdates)
-		Vrui::scheduleUpdate(Vrui::getApplicationTime()+1.0/30.0);
+	/* Keep the Vrui main loop ticking even when no new camera frame is driving
+	   requestUpdate() (paused, a recorded/synth stream has reached its end, or
+	   the source hardware stalls) -- otherwise Vrui's event loop blocks in
+	   select() with no timeout until an unrelated X event (e.g. mouse motion)
+	   wakes it, which looks like the whole application freezing solid: */
+	Vrui::scheduleUpdate(Vrui::getApplicationTime()+1.0/30.0);
 	}
 
 void Sandbox::display(GLContextData& contextData) const
