@@ -109,6 +109,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "PropertyGridCreator.h"
 #include "CrustField.h"
 #include "ReactionField.h"
+#include "PhysarumField.h"
+#include "PhysarumSim.h" // Physarum::findBasins/Node/Basin, called directly below
 #include "NavField.h"
 #include "AbyssGame.h"
 #include "SandSculptTool.h"
@@ -817,13 +819,14 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
-	 reactionField(0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
+	 reactionField(0),physarumField(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
+	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -913,6 +916,21 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	   elevation range, or every height ends up in the same middle regime: */
 	double rdElevMinCm=cfg.retrieveValue<double>("./rdElevMin",-5.0);
 	double rdElevMaxCm=cfg.retrieveValue<double>("./rdElevMax",20.0);
+	/* Physarum living-network overlay parameters: */
+	bool physarumEnabled=cfg.retrieveValue<bool>("./physarumEnabled",true);
+	unsigned int physarumAgents=cfg.retrieveValue<unsigned int>("./physarumAgents",80000);
+	double physarumElevMinCm=cfg.retrieveValue<double>("./physarumElevMin",-1.0);
+	double physarumElevMaxCm=cfg.retrieveValue<double>("./physarumElevMax",20.0);
+	double physarumWetDepthCm=cfg.retrieveValue<double>("./physarumWetDepthThreshold",2.0);
+	double physarumNodeDepthCm=cfg.retrieveValue<double>("./physarumNodeDepthThreshold",3.0);
+	double physarumNodeWaterAmplifyCfg=cfg.retrieveValue<double>("./physarumNodeWaterAmplify",2.0);
+	int physarumMaxNodes=cfg.retrieveValue<int>("./physarumMaxNodes",16);
+	double physarumDecay=cfg.retrieveValue<double>("./physarumDecay",0.5);
+	double physarumDiffuse=cfg.retrieveValue<double>("./physarumDiffuse",0.6);
+	double physarumSlopeCost=cfg.retrieveValue<double>("./physarumSlopeCost",4.0);
+	double physarumAgeGrowRate=cfg.retrieveValue<double>("./physarumAgeGrowRate",0.5);
+	double physarumAgeDecayRate=cfg.retrieveValue<double>("./physarumAgeDecayRate",0.25);
+	physarumReadbackInterval=cfg.retrieveValue<double>("./physarumWaterReadbackInterval",0.25);
 	/* Auto-seeding so an unattended festival loop never sits blank: drop a
 	   handful of seeds at startup, then add one ambient seed every interval so
 	   long loops keep regenerating as the pattern settles/decays. This seeds
@@ -1470,6 +1488,33 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		reactionField->setEnabled(rdEnabled);
 		reactionField->setNumStepsPerFrame(rdStepsPerFrame);
 
+		/* Create the Physarum living-network overlay, matching the water grid size: */
+		Physarum::Config physarumConfig;
+		physarumConfig.width=int(wtSize[0]);
+		physarumConfig.height=int(wtSize[1]);
+		physarumConfig.numAgents=physarumAgents;
+		physarumConfig.elevMin=physarumElevMinCm*sf;
+		physarumConfig.elevMax=physarumElevMaxCm*sf;
+		physarumConfig.wetDepthThreshold=physarumWetDepthCm*sf;
+		physarumConfig.maxNodes=physarumMaxNodes;
+		physarumConfig.decayPerSecond=physarumDecay;
+		physarumConfig.diffusePerSecond=physarumDiffuse;
+		physarumConfig.slopeCostWeight=physarumSlopeCost;
+		physarumConfig.ageGrowPerSecond=physarumAgeGrowRate;
+		physarumConfig.ageDecayPerSecond=physarumAgeDecayRate;
+		physarumField=new PhysarumField(wtSize,waterTable,physarumConfig);
+		physarumField->setEnabled(physarumEnabled);
+		physarumBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
+		physarumWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+		physarumWaterDepth=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+		physarumBathymetryReady=false;
+		physarumNextReadbackTime=0.0;
+
+		/* Persist the node-detection parameters as members (sf is only in scope
+		   here, inside the constructor) for Task 9's frame()-side node scan to use: */
+		physarumNodeDepthThreshold=physarumNodeDepthCm*sf;
+		physarumNodeWaterAmplify=physarumNodeWaterAmplifyCfg;
+
 		/* Auto-seed so the field never sits blank in an unattended loop. These
 		   seeds queue in the field's ring buffer (size 16) and get stamped on the
 		   first rendered frame, so keep the startup burst within the ring so none
@@ -1602,6 +1647,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setWaterTable(waterTable);
 				rsIt->surfaceRenderer->setCrustField(crustField);
 				rsIt->surfaceRenderer->setReactionField(reactionField);
+				rsIt->surfaceRenderer->setPhysarumField(physarumField);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
 				rsIt->surfaceRenderer->setAdvectWaterTexture(true);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
@@ -1694,6 +1740,13 @@ Sandbox::~Sandbox(void)
 	delete[] abyssBathymetry;
 	delete crustField;
 	delete reactionField;
+	delete physarumField;
+	/* Deactivate any in-flight grid read-back so no display() callback can
+	   touch the buffers after they are freed: */
+	physarumGridRequest.getRequest();
+	delete[] physarumBathymetry;
+	delete[] physarumWaterLevel;
+	delete[] physarumWaterDepth;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -1859,6 +1912,12 @@ void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,
 	   abyssBathymetry; flag it for consumption by the next frame() call: */
 	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
 	thisPtr->abyssBathymetryReady=true;
+	}
+
+void Sandbox::physarumReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData)
+	{
+	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
+	thisPtr->physarumBathymetryReady=true;
 	}
 
 void Sandbox::frame(void)
@@ -2179,6 +2238,70 @@ void Sandbox::frame(void)
 			crParam[crCount][2]=c.glow;
 			crParam[crCount][3]=c.fightFlash;
 			++crCount;
+			}
+		}
+
+	/* Advance the Physarum simulation (CPU-only; the GPU texture is refreshed
+	   in display() via updateTexture()). Waits for the first readback to land
+	   so elevation/water-depth aren't sampled as all-zero on startup. wtSize
+	   is a constructor-local (Sandbox.cpp:854) - frame() reads the water
+	   table's own size accessor instead, matching this codebase's existing
+	   convention (see e.g. the `wts` local in Sandbox::rdWipeAtWorld). Placed
+	   outside the abyss block above (and not gated on abyssEnabled) since the
+	   overlay must keep running whether or not the abyss game is on - same
+	   independence as the readback-scheduling block just below: */
+	if(physarumField!=0&&physarumField->isEnabled()&&physarumBathymetryReady)
+		{
+		const Size& wts=waterTable->getSize();
+		physarumField->step(Vrui::getFrameTime(),
+			physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
+			physarumWaterDepth,int(wts[0]),int(wts[1]),physarumTerrainChanged);
+		physarumTerrainChanged=false;
+		}
+
+	/* Re-detect basin nodes on a slow tick (basins don't need per-frame
+	   re-scanning - digging/filling happens on human timescales): */
+	if(physarumField!=0&&physarumField->isEnabled()&&physarumBathymetryReady)
+		{
+		double now=Vrui::getApplicationTime();
+		if(now>=physarumNextNodeScanTime)
+			{
+			physarumNextNodeScanTime=now+0.5;
+
+			const Size& wts=waterTable->getSize();
+			std::vector<Physarum::Basin> basins=Physarum::findBasins(
+				physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
+				float(physarumNodeDepthThreshold),/*minCellCount*/4);
+
+			std::vector<Physarum::Node> nodes;
+			for(std::size_t i=0;i<basins.size();++i)
+				{
+				int cx=int(basins[i].centroid.x+0.5);
+				int cy=int(basins[i].centroid.y+0.5);
+				cx=cx<0?0:(cx>=int(wts[0])?int(wts[0])-1:cx);
+				cy=cy<0?0:(cy>=int(wts[1])?int(wts[1])-1:cy);
+				float waterHere=physarumWaterDepth[std::size_t(cy)*std::size_t(wts[0])+std::size_t(cx)];
+
+				Physarum::Node n;
+				n.pos=Physarum::Vec2{basins[i].centroid.x,basins[i].centroid.y};
+				n.strength=basins[i].depth*(1.0+physarumNodeWaterAmplify*double(waterHere));
+				nodes.push_back(n);
+				}
+
+			physarumField->setNodes(nodes);
+			}
+		}
+
+	/* Throttled Physarum elevation + water-level readback (mirrors the abyss
+	   bathymetry pattern - same GridRequest mechanism, own instance/buffers/
+	   cadence so it doesn't collide with the abyss request): */
+	if(physarumField!=0&&physarumField->isEnabled())
+		{
+		double now=Vrui::getApplicationTime();
+		if(now>=physarumNextReadbackTime)
+			{
+			if(physarumGridRequest.requestGrids(physarumBathymetry,physarumWaterLevel,0,&Sandbox::physarumReadBackCallback,this))
+				physarumNextReadbackTime=now+physarumReadbackInterval;
 			}
 		}
 
@@ -2758,6 +2881,34 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for rdSpeed control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"physarum"))
+					{
+					/* physarum on|off */
+					if(tokens.size()==2&&physarumField!=0)
+						physarumField->setEnabled(isToken(tokens[1],"on"));
+					else if(tokens.size()!=2)
+						std::cerr<<"Wrong number of arguments for physarum control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"physarumClear"))
+					{
+					if(physarumField!=0)
+						physarumField->clear();
+					}
+				else if(isToken(tokens[0],"physarumSeed"))
+					{
+					/* physarumSeed <x> <y> — manual test node at the given cell coordinates */
+					if(tokens.size()==3&&physarumField!=0)
+						{
+						std::vector<Physarum::Node> nodes;
+						Physarum::Node n;
+						n.pos=Physarum::Vec2{atof(tokens[1].c_str()),atof(tokens[2].c_str())};
+						n.strength=10.0;
+						nodes.push_back(n);
+						physarumField->setNodes(nodes);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for physarumSeed control pipe command (expected <x> <y>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"abyss"))
 					{
 					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
@@ -2993,10 +3144,49 @@ void Sandbox::display(GLContextData& contextData) const
 		if(reactionField!=0)
 			reactionField->runSteps(contextData,textureTracker);
 
+		/* Upload the Physarum overlay's CPU-simulated trail state for this context: */
+		if(physarumField!=0)
+			physarumField->updateTexture(contextData);
+
 		/* Mark the water simulation state as up-to-date for this frame: */
 		dataItem->waterTableTime=Vrui::getApplicationTime();
 		}
-	
+
+	/* Drain the Physarum grid request (own instance, same pattern as gridRequest above): */
+	if(waterTable!=0)
+		{
+		GridRequest::Request request=physarumGridRequest.getRequest();
+		if(request.isActive()&&request.bathymetryBuffer!=0)
+			waterTable->readBathymetryTexture(contextData,textureTracker,request.bathymetryBuffer);
+		if(request.isActive()&&request.waterLevelBuffer!=0)
+			waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
+		if(request.isActive())
+			{
+			request.complete();
+			physarumTerrainChanged=true; // A fresh readback just landed; the cached walkability mask must be rebuilt on the next step()
+
+			/* physarumWaterLevel just got refreshed with the raw water SURFACE height
+			   (bathymetry+depth; see SurfaceAddWaterColor.fs), not depth. Convert it into
+			   physarumWaterDepth by subtracting the interpolated bathymetry at each cell
+			   (4-vertex average, same convention as Physarum::Sim::sampleElevation), clamped
+			   so dry cells never read as negative depth: */
+			const Size& wts=waterTable->getSize();
+			int W=int(wts[0]),H=int(wts[1]),eW=W-1,eH=H-1;
+			for(int y=0;y<H;++y)
+				for(int x=0;x<W;++x)
+					{
+					int ix=x; if(ix<0)ix=0; else if(ix>=eW)ix=eW-1;
+					int iy=y; if(iy<0)iy=0; else if(iy>=eH)iy=eH-1;
+					int x0=ix>0?ix-1:0,x1=ix,y0=iy>0?iy-1:0,y1=iy;
+					double b=0.25*(double(physarumBathymetry[y0*eW+x0])+double(physarumBathymetry[y0*eW+x1])
+					              +double(physarumBathymetry[y1*eW+x0])+double(physarumBathymetry[y1*eW+x1]));
+					double depth=double(physarumWaterLevel[std::size_t(y)*std::size_t(W)+std::size_t(x)])-b;
+					if(depth<0.0)depth=0.0;
+					physarumWaterDepth[std::size_t(y)*std::size_t(W)+std::size_t(x)]=float(depth);
+					}
+			}
+		}
+
 	/* Check if rendering is suspended due to a property grid creation request: */
 	if(propertyGridCreator==0||!propertyGridCreator->isRequestActive())
 		{

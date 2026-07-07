@@ -77,6 +77,7 @@ class WaterTable2;
 class PropertyGridCreator;
 class CrustField;
 class ReactionField;
+class PhysarumField;
 class NavField;
 class AbyssGame;
 class HandExtractor;
@@ -260,6 +261,11 @@ class Sandbox:public Vrui::Application,public GLObject
 	CrustField* crustField; // Bioluminescent crust bloom ("sparkling crustaceans") overlay; NULL if water simulation is off
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
 	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
+	PhysarumField* physarumField; // Physarum living-network overlay; NULL if water simulation is off
+	double physarumReadbackInterval; // Seconds between throttled elevation/water-level readbacks (cfg physarumWaterReadbackInterval); read once in the constructor, used every frame in frame()
+	double physarumNodeDepthThreshold; // Elevation threshold for basin detection, already cm*sf-scaled to world units at construction time (raw cfg value is physarumNodeDepthThreshold-cm, local-only in the constructor)
+	double physarumNodeWaterAmplify; // Dimensionless node-strength water multiplier (cfg physarumNodeWaterAmplify; no unit scaling needed)
+	double physarumNextNodeScanTime; // Wall-clock time of the next basin re-scan (frame()-side throttle, separate from the GL-side readback throttle)
 	double rdCmScale; // Scale factor from cm to world units for reaction control-pipe commands
 	bool rdAutoSeed; // Whether to auto-seed the reaction field at startup and at a slow ambient interval (keeps an unattended loop alive)
 	double rdAutoSeedIntervalSec; // Seconds between ambient reaction seeds (0 or less disables the periodic reseed)
@@ -287,6 +293,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	float rdWipeRadius; // RD grid cells cleared by a shockwave/catch wipe
 	void rdWipeAtWorld(double wx,double wy); // Wipe the RD pattern at a world-space (elevation-map xy) position
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
+	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table
 	bool addWaterFunctionRegistered; // Flag if the water adding function is currently registered with the water table
@@ -302,6 +309,13 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat globalWaterRate; // Persistent global add/remove rate for the addWater faucet/drain command
 	GLfloat shockwaveBasePlaneVec4[4]; // Normalized base plane (nx,ny,nz,-offset) for in-plane ring distance
 	mutable GridRequest gridRequest; // Structure holding pending grid read-back requests
+	mutable GridRequest physarumGridRequest; // Separate throttled grid-readback request for the Physarum overlay (own instance - GridRequest holds one in-flight request at a time)
+	GLfloat* physarumBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered), for Physarum's elevation gating
+	GLfloat* physarumWaterLevel; // CPU copy of the water level grid (wxh, cell-centered) - this is the raw water SURFACE height (bathymetry+depth), as read back from the R channel; do not consume directly, see physarumWaterDepth
+	GLfloat* physarumWaterDepth; // Derived wxh, cell-centered water DEPTH grid (physarumWaterLevel minus the interpolated bathymetry at each cell), recomputed once per readback in display(); this is what Physarum's wet-block test and node water-amplification actually consume
+	bool physarumBathymetryReady; // Set true by physarumReadBackCallback once both buffers hold valid data
+	double physarumNextReadbackTime; // Wall-clock time of the next throttled readback request
+	mutable bool physarumTerrainChanged; // True for the one step() following a fresh Physarum readback, so Sim can rebuild its cached walkability mask only when terrain actually changed; mutable because display() (const) is where a fresh readback is detected and this flag gets set
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
 	DEM* activeDem; // The currently active DEM

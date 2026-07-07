@@ -183,6 +183,8 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    WaterTable2.cpp \
                    CrustField.cpp \
                    ReactionField.cpp \
+                   PhysarumSim.cpp \
+                   PhysarumField.cpp \
                    PropertyGridCreator.cpp \
                    WaterRenderer.cpp \
                    HandExtractor.cpp \
