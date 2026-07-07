@@ -93,11 +93,11 @@ void PhysarumField::clear(void)
 	sim.clear();
 	}
 
-void PhysarumField::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH)
+void PhysarumField::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged)
 	{
 	if(!enabled)
 		return;
-	sim.step(dt,elevation,elevW,elevH,waterDepth,waterW,waterH);
+	sim.step(dt,elevation,elevW,elevH,waterDepth,waterW,waterH,terrainChanged);
 	}
 
 void PhysarumField::updateTexture(GLContextData& contextData) const

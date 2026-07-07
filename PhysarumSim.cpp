@@ -120,7 +120,7 @@ std::vector<Basin> findBasins(const float* elevation,int w,int h,float depthThre
 	return result;
 	}
 
-void diffuseAndDecay(float* density,int w,int h,double diffusePerSecond,double decayPerSecond,double dt)
+void diffuseAndDecay(float* density,float* scratch,int w,int h,double diffusePerSecond,double decayPerSecond,double dt)
 	{
 	if(w<=0||h<=0)
 		return;
@@ -131,7 +131,8 @@ void diffuseAndDecay(float* density,int w,int h,double diffusePerSecond,double d
 	double decayFactor=1.0-decayPerSecond*dt;
 	if(decayFactor<0.0) decayFactor=0.0;
 
-	std::vector<float> src(density,density+std::size_t(w)*std::size_t(h));
+	std::copy(density,density+std::size_t(w)*std::size_t(h),scratch);
+	const float* src=scratch;
 
 	for(int y=0;y<h;++y)
 		for(int x=0;x<w;++x)
@@ -184,6 +185,9 @@ Sim::Sim(const Config& cfg)
 	:config(cfg),
 	 density(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
 	 age(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
+	 diffuseScratch(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
+	 walkableMask(std::size_t(cfg.width)*std::size_t(cfg.height),1),
+	 maskValid(false),
 	 agentPos(cfg.numAgents),
 	 agentHeading(cfg.numAgents),
 	 rngState(cfg.rngSeed!=0?cfg.rngSeed:1),
@@ -283,7 +287,7 @@ void Sim::setNodes(const std::vector<Node>& newNodes)
 	nodes=capped;
 	}
 
-void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH)
+void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged)
 	{
 	for(unsigned int i=0;i<config.numAgents;++i)
 		{
@@ -359,20 +363,34 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 		density[didx]=float(double(density[didx])+config.depositPerSecond*dt);
 		}
 
-	diffuseAndDecay(&density[0],config.width,config.height,config.diffusePerSecond,config.decayPerSecond,dt);
+	diffuseAndDecay(&density[0],&diffuseScratch[0],config.width,config.height,config.diffusePerSecond,config.decayPerSecond,dt);
 	updateAge(&age[0],&density[0],config.width,config.height,config.settledThreshold,config.ageGrowPerSecond,config.ageDecayPerSecond,dt);
 
 	/* Enforce the walkable band on the field itself: diffusion can bleed a
 	   trace of density into blocked cells from walkable neighbours, but the
-	   network must be strictly absent from deep water / peaks. */
+	   network must be strictly absent from deep water / peaks. The expensive
+	   4-tap elevation/water sampling only needs to run when the terrain has
+	   actually changed (or on the very first call) - the mask is cached and
+	   reused every other frame; zeroing blocked cells from the mask is cheap
+	   and still happens every frame. */
+	if(terrainChanged||!maskValid)
+		{
+		for(int y=0;y<config.height;++y)
+			for(int x=0;x<config.width;++x)
+				{
+				float e=sampleElevation(elevation,elevW,elevH,double(x)+0.5,double(y)+0.5);
+				float w=sampleWater(waterDepth,waterW,waterH,double(x)+0.5,double(y)+0.5);
+				std::size_t idx=std::size_t(y)*std::size_t(config.width)+std::size_t(x);
+				walkableMask[idx]=isWalkable(e,w,config.elevMin,config.elevMax,config.wetDepthThreshold)?1:0;
+				}
+		maskValid=true;
+		}
 	for(int y=0;y<config.height;++y)
 		for(int x=0;x<config.width;++x)
 			{
-			float e=sampleElevation(elevation,elevW,elevH,double(x)+0.5,double(y)+0.5);
-			float w=sampleWater(waterDepth,waterW,waterH,double(x)+0.5,double(y)+0.5);
-			if(!isWalkable(e,w,config.elevMin,config.elevMax,config.wetDepthThreshold))
+			std::size_t idx=std::size_t(y)*std::size_t(config.width)+std::size_t(x);
+			if(walkableMask[idx]==0)
 				{
-				std::size_t idx=std::size_t(y)*std::size_t(config.width)+std::size_t(x);
 				density[idx]=0.0f;
 				age[idx]=0.0f;
 				}
@@ -412,6 +430,7 @@ void Sim::clear(void)
 	{
 	std::fill(density.begin(),density.end(),0.0f);
 	std::fill(age.begin(),age.end(),0.0f);
+	maskValid=false; // Terrain-independent, but safe: force a mask rebuild on the next step()
 	for(unsigned int i=0;i<config.numAgents;++i)
 		{
 		agentPos[i]=Vec2{nextRandom()*double(config.width),nextRandom()*double(config.height)};

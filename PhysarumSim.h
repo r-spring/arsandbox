@@ -100,7 +100,7 @@ std::vector<Basin> findBasins(const float* elevation,int w,int h,float depthThre
 /* Diffuses (blends each cell toward its 4-neighbor average, scaled by
    diffusePerSecond*dt, clamped to [0,1] blend weight) and decays (multiplies
    by max(0, 1 - decayPerSecond*dt)) a density grid in place. Row-major, w*h. */
-void diffuseAndDecay(float* density,int w,int h,double diffusePerSecond,double decayPerSecond,double dt);
+void diffuseAndDecay(float* density,float* scratch,int w,int h,double diffusePerSecond,double decayPerSecond,double dt);
 
 /* Grows age toward 1 at growPerSecond*dt where density>=settledThreshold,
    decays it toward 0 at decayPerSecond*dt elsewhere. Clamped to [0,1] in place. */
@@ -121,6 +121,9 @@ class Sim
 	Config config;
 	std::vector<float> density; // width*height, current trail density (R channel)
 	std::vector<float> age; // width*height, current network age (G channel)
+	std::vector<float> diffuseScratch; // width*height scratch buffer reused by diffuseAndDecay every step (avoids a per-frame heap alloc)
+	std::vector<unsigned char> walkableMask; // width*height cached walkable mask (1=walkable,0=blocked); rebuilt only when terrain changes
+	bool maskValid; // Whether walkableMask reflects the current terrain (false forces a rebuild on the next step())
 	std::vector<Vec2> agentPos; // numAgents positions, cell-space
 	std::vector<double> agentHeading; // numAgents headings, radians
 	std::vector<Node> nodes; // Currently active nodes (already capped)
@@ -142,7 +145,7 @@ class Sim
 
 	/* Methods: */
 	void setNodes(const std::vector<Node>& newNodes); // Replaces the active node list (caller pre-caps via capNodes, or Sim caps internally to config.maxNodes)
-	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH); // Advances agents + trail field by dt seconds
+	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged); // Advances agents + trail field by dt seconds
 	const float* getDensity(void) const { return &density[0]; }
 	const float* getAge(void) const { return &age[0]; }
 	int getWidth(void) const { return config.width; }

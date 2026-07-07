@@ -120,8 +120,9 @@ int main(void)
 	{
 	const int w=3,h=3;
 	float density[9]={0,0,0, 0,1,0, 0,0,0};
+	std::vector<float> scratch(std::size_t(w)*std::size_t(h));
 	/* diffusePerSecond=1.0, dt=0.5 -> blend 50% toward the 4-neighbor average each call. */
-	diffuseAndDecay(density,w,h,/*diffusePerSecond*/1.0,/*decayPerSecond*/0.0,/*dt*/0.5);
+	diffuseAndDecay(density,&scratch[0],w,h,/*diffusePerSecond*/1.0,/*decayPerSecond*/0.0,/*dt*/0.5);
 	/* Center cell's neighbor average was 0 (all neighbors were 0), so it should
 	   have dropped roughly halfway toward 0: */
 	CHECK(density[1*w+1]<1.0);
@@ -139,7 +140,8 @@ int main(void)
 	{
 	const int w=2,h=1;
 	float density[2]={1.0f,1.0f};
-	diffuseAndDecay(density,w,h,/*diffusePerSecond*/0.0,/*decayPerSecond*/0.5,/*dt*/1.0);
+	std::vector<float> scratch(std::size_t(w)*std::size_t(h));
+	diffuseAndDecay(density,&scratch[0],w,h,/*diffusePerSecond*/0.0,/*decayPerSecond*/0.5,/*dt*/1.0);
 	CHECK_NEAR(density[0],0.5,1e-6); /* 1 * max(0, 1 - 0.5*1.0) */
 	}
 
@@ -147,7 +149,8 @@ int main(void)
 	{
 	const int w=1,h=1;
 	float density[1]={1.0f};
-	diffuseAndDecay(density,w,h,0.0,/*decayPerSecond*/10.0,/*dt*/1.0);
+	std::vector<float> scratch(std::size_t(w)*std::size_t(h));
+	diffuseAndDecay(density,&scratch[0],w,h,0.0,/*decayPerSecond*/10.0,/*dt*/1.0);
 	CHECK_NEAR(density[0],0.0,1e-9);
 	}
 
@@ -211,7 +214,7 @@ int main(void)
 	std::vector<float> water(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f); /* dry */
 
 	for(int i=0;i<300;++i)
-		sim.step(/*dt*/0.1,&elev[0],cfg.width,cfg.height,&water[0],cfg.width,cfg.height);
+		sim.step(/*dt*/0.1,&elev[0],cfg.width,cfg.height,&water[0],cfg.width,cfg.height,true);
 
 	const float* density=sim.getDensity();
 	/* Sample near the node vs. far from it (opposite corner): */
@@ -244,7 +247,7 @@ int main(void)
 			elev[std::size_t(y)*std::size_t(cfg.width)+std::size_t(x)]=x>=10?-200.0f:0.0f;
 
 	for(int i=0;i<300;++i)
-		sim.step(0.1,&elev[0],cfg.width,cfg.height,&water[0],cfg.width,cfg.height);
+		sim.step(0.1,&elev[0],cfg.width,cfg.height,&water[0],cfg.width,cfg.height,true);
 
 	const float* density=sim.getDensity();
 	float deepInsideBlocked=density[5*cfg.width+18]; /* right at the node, but blocked */
@@ -259,7 +262,7 @@ int main(void)
 	Sim sim(cfg);
 	std::vector<float> elev(25,0.0f),water(25,0.0f);
 	for(int i=0;i<20;++i)
-		sim.step(0.1,&elev[0],5,5,&water[0],5,5);
+		sim.step(0.1,&elev[0],5,5,&water[0],5,5,true);
 	sim.clear();
 	const float* density=sim.getDensity();
 	const float* age=sim.getAge();
@@ -291,8 +294,8 @@ int main(void)
 	std::vector<float> elev(100,0.0f),water(100,0.0f);
 
 	CHECK_NEAR(sim.getIdleSeconds(),0.0,1e-9);
-	sim.step(1.0,&elev[0],10,10,&water[0],10,10);
-	sim.step(1.0,&elev[0],10,10,&water[0],10,10);
+	sim.step(1.0,&elev[0],10,10,&water[0],10,10,true);
+	sim.step(1.0,&elev[0],10,10,&water[0],10,10,true);
 	CHECK_NEAR(sim.getIdleSeconds(),2.0,1e-9);
 
 	std::vector<Node> nodes;
@@ -301,7 +304,7 @@ int main(void)
 	sim.setNodes(nodes); /* first real node list -> resets idle clock */
 	CHECK_NEAR(sim.getIdleSeconds(),0.0,1e-9);
 
-	sim.step(1.0,&elev[0],10,10,&water[0],10,10);
+	sim.step(1.0,&elev[0],10,10,&water[0],10,10,true);
 	CHECK_NEAR(sim.getIdleSeconds(),1.0,1e-9);
 
 	sim.setNodes(nodes); /* identical list -> does NOT reset */
@@ -327,7 +330,7 @@ int main(void)
 	bool bloomed=false;
 	for(int i=0;i<200&&!bloomed;++i)
 		{
-		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 		if(!sim.getActiveBlooms().empty())
 			bloomed=true;
 		}
@@ -335,12 +338,12 @@ int main(void)
 	CHECK(sim.getActiveBlooms().size()==std::size_t(1));
 
 	/* Keep stepping a small amount (within bloomDuration) - still exactly one, not re-triggered: */
-	sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+	sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 	CHECK(sim.getActiveBlooms().size()==std::size_t(1));
 
 	/* Step past bloomDuration - it expires: */
 	for(int i=0;i<40;++i)
-		sim.step(0.1,&elev[0],10,10,&water[0],10,10); /* +4.0s, past the 2.0s duration */
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true); /* +4.0s, past the 2.0s duration */
 	CHECK(sim.getActiveBlooms().empty());
 	}
 
@@ -369,7 +372,7 @@ int main(void)
 	bool bloomed=false;
 	for(int i=0;i<200&&!bloomed;++i)
 		{
-		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 		if(!sim.getActiveBlooms().empty())
 			bloomed=true;
 		}
@@ -391,7 +394,7 @@ int main(void)
 		sim.setNodes(sameNodes); /* identical list -> must NOT reset nodeBloomed */
 
 		for(int i=0;i<5;++i)
-			sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+			sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 		}
 	CHECK(sim.getActiveBlooms().size()==std::size_t(1)); /* did NOT stack a second/sixth bloom */
 	}
@@ -419,7 +422,7 @@ int main(void)
 	bool bloomed=false;
 	for(int i=0;i<200&&!bloomed;++i)
 		{
-		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 		if(!sim.getActiveBlooms().empty())
 			bloomed=true;
 		}
@@ -436,7 +439,7 @@ int main(void)
 	bool bloomedAgain=false;
 	for(int i=0;i<400&&!bloomedAgain;++i)
 		{
-		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 		if(sim.getActiveBlooms().size()>countAfterFirst)
 			bloomedAgain=true;
 		}
@@ -472,7 +475,7 @@ int main(void)
 	bool bloomed=false;
 	for(int i=0;i<200&&!bloomed;++i)
 		{
-		sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 		if(!sim.getActiveBlooms().empty())
 			bloomed=true;
 		}
@@ -492,13 +495,63 @@ int main(void)
 		sim.setNodes(jittered); /* same position, different strength -> must NOT reset the bloom latch or the idle clock */
 
 		for(int i=0;i<5;++i)
-			sim.step(0.1,&elev[0],10,10,&water[0],10,10);
+			sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
 
 		double idleNow=sim.getIdleSeconds();
 		CHECK(idleNow>prevIdle); /* idle clock kept accruing straight through the strength-only "changes" */
 		prevIdle=idleNow;
 		}
 	CHECK(sim.getActiveBlooms().size()==std::size_t(1)); /* did not re-fire on any strength-only rescan */
+	}
+
+	/* step()'s walkability mask is cached and must only be rebuilt when
+	   terrainChanged is true (or on the very first step()). A step() called
+	   with terrainChanged=false must reuse the stale (all-walkable) mask even
+	   if the elevation buffer passed THIS call would newly block a cell that
+	   already holds settled density - only once terrainChanged=true does the
+	   mask get rebuilt against that same blocking elevation and force the
+	   cell to 0. This test fails under either broken variant: rebuilding
+	   unconditionally (would zero the cell on the false-case step) or never
+	   invalidating (would never zero it even once terrainChanged=true). */
+	{
+	Config cfg;
+	cfg.width=10; cfg.height=10; cfg.numAgents=500;
+	cfg.elevMin=-100.0; cfg.elevMax=100.0; cfg.wetDepthThreshold=100.0;
+	cfg.rngSeed=99;
+	Sim sim(cfg);
+
+	std::vector<float> elev(100,0.0f); /* all-walkable */
+	std::vector<float> water(100,0.0f); /* dry */
+
+	std::vector<Node> nodes;
+	Node n; n.pos=Vec2{5,5}; n.strength=20.0; /* strong, close node -> density builds fast at cell C=(5,5) */
+	nodes.push_back(n);
+	sim.setNodes(nodes);
+
+	const std::size_t cIdx=std::size_t(5)*std::size_t(cfg.width)+std::size_t(5); /* cell C, int(5+0.5)=5 both axes */
+
+	/* Build up settled density at C on an all-walkable grid, rebuilding the
+	   (all-walkable) mask every step - terrainChanged=true is always safe. */
+	for(int i=0;i<250;++i)
+		sim.step(0.1,&elev[0],10,10,&water[0],10,10,true);
+
+	float densityBefore=sim.getDensity()[cIdx];
+	CHECK(densityBefore>0.05); /* C has settled meaningful density before the terrain "changes" */
+
+	/* An elevation buffer that would block EVERY cell, including C: exactly
+	   elevMin is "at or below elevMin -> blocked" per isWalkable. Passed with
+	   terrainChanged=false, so the cached mask (built above, all-walkable)
+	   must be reused rather than rebuilt against this blocking elevation. */
+	std::vector<float> blockingElev(100,float(cfg.elevMin));
+	sim.step(0.1,&blockingElev[0],10,10,&water[0],10,10,false);
+	float densityAfterStale=sim.getDensity()[cIdx];
+	CHECK(densityAfterStale>0.02); /* NOT forced to 0 - the stale cached mask still says walkable */
+
+	/* Same blocking elevation, now with terrainChanged=true: the mask must be
+	   rebuilt against it, genuinely blocking C, forcing its density to 0. */
+	sim.step(0.1,&blockingElev[0],10,10,&water[0],10,10,true);
+	float densityAfterRebuild=sim.getDensity()[cIdx];
+	CHECK_NEAR(densityAfterRebuild,0.0,1e-6); /* mask rebuilt -> C is blocked -> forced to 0 */
 	}
 
 	if(g_failures){ std::printf("PhysarumSim_test: %d FAILURE(S)\n",g_failures); return 1; }

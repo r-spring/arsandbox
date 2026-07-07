@@ -308,6 +308,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat* physarumWaterDepth; // Derived wxh, cell-centered water DEPTH grid (physarumWaterLevel minus the interpolated bathymetry at each cell), recomputed once per readback in display(); this is what Physarum's wet-block test and node water-amplification actually consume
 	bool physarumBathymetryReady; // Set true by physarumReadBackCallback once both buffers hold valid data
 	double physarumNextReadbackTime; // Wall-clock time of the next throttled readback request
+	mutable bool physarumTerrainChanged; // True for the one step() following a fresh Physarum readback, so Sim can rebuild its cached walkability mask only when terrain actually changed; mutable because display() (const) is where a fresh readback is detected and this flag gets set
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
 	DEM* activeDem; // The currently active DEM

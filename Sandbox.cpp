@@ -823,7 +823,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
-	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),
+	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -2207,7 +2207,8 @@ void Sandbox::frame(void)
 		const Size& wts=waterTable->getSize();
 		physarumField->step(Vrui::getFrameTime(),
 			physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
-			physarumWaterDepth,int(wts[0]),int(wts[1]));
+			physarumWaterDepth,int(wts[0]),int(wts[1]),physarumTerrainChanged);
+		physarumTerrainChanged=false;
 		}
 
 	/* Re-detect basin nodes on a slow tick (basins don't need per-frame
@@ -3058,6 +3059,7 @@ void Sandbox::display(GLContextData& contextData) const
 		if(request.isActive())
 			{
 			request.complete();
+			physarumTerrainChanged=true; // A fresh readback just landed; the cached walkability mask must be rebuilt on the next step()
 
 			/* physarumWaterLevel just got refreshed with the raw water SURFACE height
 			   (bathymetry+depth; see SurfaceAddWaterColor.fs), not depth. Convert it into
