@@ -191,14 +191,45 @@ static double islandsElevation(int x,int y)
 	return e;
 	}
 
+/* ---- "islandmorph" scene: three small islands slowly become two big ones ----
+   Over the WHOLE stream (progress p: 0->1), the lower-centre island C drifts
+   up and to the left and MERGES with the upper-left island A into one big
+   western landmass, while the upper-right island B swells into a big eastern
+   one. C's original lower-centre site sinks back beneath the sea as its mass
+   migrates, so a walkable-band overlay (Physarum) dies back there and regrows
+   along the drift path, bridges the two merging western islands, and thickens
+   on the two swelling landmasses. Islands sit in an open deep basin (-10 cm,
+   colormap "sea") with NO perimeter wall, so every bit of walkable land is on
+   terrain that is actually moving. All elevations in cm. */
+static inline double lerp(double a,double b,double s){ return a+(b-a)*s; }
+
+static double islandMorphElevation(int x,int y,double p)
+	{
+	double xc=(double(x)-CX)*SX;   // cm from centre
+	double yc=(double(y)-CY)*SY;
+	/* Island A (upper-left) grows and drifts down to the western merge point: */
+	double axA=lerp(-24.0,-21.0,p), ayA=lerp( 12.0,-2.0,p), pkA=lerp(7.0,12.0,p), rA=lerp(9.0,11.0,p);
+	/* Island C (lower-centre) migrates up-left into A -> one big western island: */
+	double axC=lerp(  2.0,-14.0,p), ayC=lerp(-22.0,-6.0,p), pkC=lerp(6.0,12.0,p), rC=lerp(8.0,11.0,p);
+	/* Island B (upper-right) swells in place into the big eastern island: */
+	double axB=lerp( 24.0, 22.0,p), ayB=lerp( 12.0, 2.0,p), pkB=lerp(7.0,13.0,p), rB=lerp(9.0,13.0,p);
+	double bump=0.0;
+	bump=std::max(bump,islandBump(xc,yc,axA,ayA,pkA,rA));
+	bump=std::max(bump,islandBump(xc,yc,axC,ayC,pkC,rC));
+	bump=std::max(bump,islandBump(xc,yc,axB,ayB,pkB,rB));
+	return ISL_FLOOR+bump;
+	}
+
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (whale-vs-kraken w/ timed dig), or "islands" (walled basin + 3 islands)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), or "islandmorph" (3 islands morph into 2 over the whole stream)
 	bool abyssScene=strcmp(scene,"abyss")==0;
 	bool islandsScene=strcmp(scene,"islands")==0;
+	bool islandMorphScene=strcmp(scene,"islandmorph")==0;
 	const int fps=30;
+	const int ISLMORPH_REFRESH=4; // recompute the morphing terrain every N frames (the morph is slow)
 	const int nframes=seconds*fps;
 	Size depthSize(W,H);
 	const int CW=640,CH=480; // dummy color size; Theora needs multiples of 16
@@ -253,7 +284,8 @@ int main(int argc,char** argv)
 	for(int y=0;y<H;++y)
 		for(int x=0;x<W;++x)
 			{
-			double e=islandsScene?islandsElevation(x,y)
+			double e=islandMorphScene?islandMorphElevation(x,y,0.0)
+			        :islandsScene?islandsElevation(x,y)
 			        :abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
 			baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
 			}
@@ -272,6 +304,18 @@ int main(int argc,char** argv)
 			for(int y=y0;y<=y1;++y)
 				for(int x=RIDGE_X0;x<RIDGE_X1;++x)
 					baseRaw[size_t(y)*W+x]=int((CAM_H-abyssElevation(x,y,ts))*10.0+0.5);
+			}
+
+		/* Island-morph scene: the whole terrain slowly morphs 3 -> 2 islands
+		   across the entire stream. Recompute the full frame every few frames
+		   (smoothstep-eased progress p = 0..1 over the stream duration): */
+		if(islandMorphScene&&(f%ISLMORPH_REFRESH==0))
+			{
+			double praw=ts/double(seconds); if(praw>1.0) praw=1.0;
+			double p=praw*praw*(3.0-2.0*praw); // smoothstep easing
+			for(int y=0;y<H;++y)
+				for(int x=0;x<W;++x)
+					baseRaw[size_t(y)*W+x]=int((CAM_H-islandMorphElevation(x,y,p))*10.0+0.5);
 			}
 
 		/* Depth frame: hill + small per-pixel sensor noise (~+-2mm). */
