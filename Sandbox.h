@@ -75,6 +75,7 @@ class WaterTable2;
 class PropertyGridCreator;
 class CrustField;
 class ReactionField;
+class PhysarumField;
 class NavField;
 class AbyssGame;
 class HandExtractor;
@@ -253,6 +254,11 @@ class Sandbox:public Vrui::Application,public GLObject
 	CrustField* crustField; // Bioluminescent crust bloom ("sparkling crustaceans") overlay; NULL if water simulation is off
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
 	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
+	PhysarumField* physarumField; // Physarum living-network overlay; NULL if water simulation is off
+	double physarumReadbackInterval; // Seconds between throttled elevation/water-level readbacks (cfg physarumWaterReadbackInterval); read once in the constructor, used every frame in frame()
+	double physarumNodeDepthThreshold; // Elevation threshold for basin detection, already cm*sf-scaled to world units at construction time (raw cfg value is physarumNodeDepthThreshold-cm, local-only in the constructor)
+	double physarumNodeWaterAmplify; // Dimensionless node-strength water multiplier (cfg physarumNodeWaterAmplify; no unit scaling needed)
+	double physarumNextNodeScanTime; // Wall-clock time of the next basin re-scan (frame()-side throttle, separate from the GL-side readback throttle)
 	double rdCmScale; // Scale factor from cm to world units for reaction control-pipe commands
 	bool rdAutoSeed; // Whether to auto-seed the reaction field at startup and at a slow ambient interval (keeps an unattended loop alive)
 	double rdAutoSeedIntervalSec; // Seconds between ambient reaction seeds (0 or less disables the periodic reseed)
