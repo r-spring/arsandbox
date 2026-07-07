@@ -108,6 +108,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "CrustField.h"
 #include "ReactionField.h"
 #include "PhysarumField.h"
+#include "PhysarumSim.h" // Physarum::findBasins/Node/Basin, called directly below
 #include "NavField.h"
 #include "AbyssGame.h"
 #include "SandSculptTool.h"
@@ -2189,6 +2190,56 @@ void Sandbox::frame(void)
 			}
 		}
 
+	/* Advance the Physarum simulation (CPU-only; the GPU texture is refreshed
+	   in display() via updateTexture()). Waits for the first readback to land
+	   so elevation/water-depth aren't sampled as all-zero on startup. wtSize
+	   is a constructor-local (Sandbox.cpp:854) - frame() reads the water
+	   table's own size accessor instead, matching this codebase's existing
+	   convention (see e.g. the `wts` local in Sandbox::rdWipeAtWorld). Placed
+	   outside the abyss block above (and not gated on abyssEnabled) since the
+	   overlay must keep running whether or not the abyss game is on - same
+	   independence as the readback-scheduling block just below: */
+	if(physarumField!=0&&physarumField->isEnabled()&&physarumBathymetryReady)
+		{
+		const Size& wts=waterTable->getSize();
+		physarumField->step(Vrui::getFrameTime(),
+			physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
+			physarumWaterLevel,int(wts[0]),int(wts[1]));
+		}
+
+	/* Re-detect basin nodes on a slow tick (basins don't need per-frame
+	   re-scanning - digging/filling happens on human timescales): */
+	if(physarumField!=0&&physarumField->isEnabled()&&physarumBathymetryReady)
+		{
+		double now=Vrui::getApplicationTime();
+		if(now>=physarumNextNodeScanTime)
+			{
+			physarumNextNodeScanTime=now+0.5;
+
+			const Size& wts=waterTable->getSize();
+			std::vector<Physarum::Basin> basins=Physarum::findBasins(
+				physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
+				float(physarumNodeDepthThreshold),/*minCellCount*/4);
+
+			std::vector<Physarum::Node> nodes;
+			for(std::size_t i=0;i<basins.size();++i)
+				{
+				int cx=int(basins[i].centroid.x+0.5);
+				int cy=int(basins[i].centroid.y+0.5);
+				cx=cx<0?0:(cx>=int(wts[0])?int(wts[0])-1:cx);
+				cy=cy<0?0:(cy>=int(wts[1])?int(wts[1])-1:cy);
+				float waterHere=physarumWaterLevel[std::size_t(cy)*std::size_t(wts[0])+std::size_t(cx)];
+
+				Physarum::Node n;
+				n.pos=Physarum::Vec2{basins[i].centroid.x,basins[i].centroid.y};
+				n.strength=basins[i].depth*(1.0+physarumNodeWaterAmplify*double(waterHere));
+				nodes.push_back(n);
+				}
+
+			physarumField->setNodes(nodes);
+			}
+		}
+
 	/* Throttled Physarum elevation + water-level readback (mirrors the abyss
 	   bathymetry pattern - same GridRequest mechanism, own instance/buffers/
 	   cadence so it doesn't collide with the abyss request): */
@@ -2956,6 +3007,10 @@ void Sandbox::display(GLContextData& contextData) const
 		/* Advance the reaction-diffusion overlay (reads the fresh bathymetry): */
 		if(reactionField!=0)
 			reactionField->runSteps(contextData,textureTracker);
+
+		/* Upload the Physarum overlay's CPU-simulated trail state for this context: */
+		if(physarumField!=0)
+			physarumField->updateTexture(contextData);
 
 		/* Mark the water simulation state as up-to-date for this frame: */
 		dataItem->waterTableTime=Vrui::getApplicationTime();
