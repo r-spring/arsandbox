@@ -917,7 +917,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	unsigned int physarumAgents=cfg.retrieveValue<unsigned int>("./physarumAgents",80000);
 	double physarumElevMinCm=cfg.retrieveValue<double>("./physarumElevMin",-1.0);
 	double physarumElevMaxCm=cfg.retrieveValue<double>("./physarumElevMax",20.0);
-	double physarumWetDepthCm=cfg.retrieveValue<double>("./physarumWetDepthThreshold",0.3);
+	double physarumWetDepthCm=cfg.retrieveValue<double>("./physarumWetDepthThreshold",2.0);
 	double physarumNodeDepthCm=cfg.retrieveValue<double>("./physarumNodeDepthThreshold",3.0);
 	double physarumNodeWaterAmplifyCfg=cfg.retrieveValue<double>("./physarumNodeWaterAmplify",2.0);
 	int physarumMaxNodes=cfg.retrieveValue<int>("./physarumMaxNodes",16);

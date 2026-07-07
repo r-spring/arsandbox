@@ -63,7 +63,7 @@ struct Config
 		:width(1),height(1),numAgents(0),
 		 decayPerSecond(0.5),diffusePerSecond(0.6),depositPerSecond(1.0),
 		 sensorAngle(0.5),sensorDist(6.0),turnRatePerSecond(2.0),speedPerSecond(6.0),
-		 slopeCostWeight(4.0),elevMin(0.0),elevMax(1.0),wetDepthThreshold(0.3),
+		 slopeCostWeight(4.0),elevMin(0.0),elevMax(1.0),wetDepthThreshold(2.0),
 		 ageGrowPerSecond(0.5),ageDecayPerSecond(0.25),settledThreshold(0.15),
 		 maxNodes(16),bloomThreshold(0.5),bloomDuration(3.0),rngSeed(1)
 		{
