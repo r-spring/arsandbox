@@ -47,6 +47,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "WaterTable2.h"
 #include "CrustField.h"
 #include "ReactionField.h"
+#include "PhysarumField.h"
 #include "ShaderHelper.h"
 #include "Config.h"
 
@@ -453,6 +454,18 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addReactionColor(gl_FragCoord.xy,baseColor);\n\
 					\n";
 				}
+
+			/* Add the Physarum living-network overlay on top of the reaction-diffusion pattern: */
+			if(physarumField!=0)
+				{
+				fragmentDeclarations+="\
+					void addPhysarumColor(in vec2,inout vec4);\n";
+				shader.addShader(compileFragmentShader("SurfaceAddPhysarum"));
+				fragmentMain+="\
+					/* Add the Physarum living-network overlay: */\n\
+					addPhysarumColor(gl_FragCoord.xy,baseColor);\n\
+					\n";
+				}
 			}
 
 		/* Finish the fragment shader's main function: */
@@ -473,8 +486,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		*******************************************************************/
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
-		/* Must cover the worst-case lockstep walk below (currently 30 registered on the widest path, incl. crustSampler + 3 abyss creature uniforms + reactionSampler); grow this if uniforms are added: */
-		shader.setNumUniforms(31);
+		/* Must cover the worst-case lockstep walk below (currently 31 registered on the widest path, incl. crustSampler + 3 abyss creature uniforms + reactionSampler + physarumSampler); grow this if uniforms are added: */
+		shader.setNumUniforms(32);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -539,6 +552,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			/* Query the reaction-diffusion overlay uniform (registered inside the water block, after the abyss creature uniforms — order matches the uploads in renderSinglePass): */
 			if(reactionField!=0)
 				shader.setUniformLocation("reactionSampler");
+
+			/* Query the Physarum living-network overlay uniform (registered inside the water block, after the reaction-diffusion overlay — order matches the uploads in renderSinglePass): */
+			if(physarumField!=0)
+				shader.setUniformLocation("physarumSampler");
 			}
 		shader.setUniformLocation("shockwaveCount");
 		shader.setUniformLocation("shockwaves");
@@ -645,7 +662,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 dippingBedPlane(Plane::Vector(0,0,1),0.0f),dippingBedThickness(1),
 	 dem(0),demDistScale(1.0f),
 	 illuminate(false),
-	 waterTable(0),crustField(0),reactionField(0),advectWaterTexture(false),waterOpacity(2.0f),
+	 waterTable(0),crustField(0),reactionField(0),physarumField(0),advectWaterTexture(false),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
@@ -849,6 +866,12 @@ void SurfaceRenderer::setCrustField(CrustField* newCrustField)
 void SurfaceRenderer::setReactionField(ReactionField* newReactionField)
 	{
 	reactionField=newReactionField;
+	++surfaceSettingsVersion;
+	}
+
+void SurfaceRenderer::setPhysarumField(PhysarumField* newPhysarumField)
+	{
+	physarumField=newPhysarumField;
 	++surfaceSettingsVersion;
 	}
 
@@ -1101,6 +1124,10 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		/* Bind the reaction-diffusion state texture (matches the reactionSampler registration inside the water block, after the abyss creature uniforms): */
 		if(reactionField!=0)
 			dataItem->heightMapShader.uploadUniform(reactionField->bindStateTexture(contextData,textureTracker,true));
+
+		/* Bind the Physarum living-network state texture (matches the physarumSampler registration inside the water block, after the reaction-diffusion overlay): */
+		if(physarumField!=0)
+			dataItem->heightMapShader.uploadUniform(physarumField->bindStateTexture(contextData,textureTracker,true));
 		}
 
 	/* Upload the fistbump energy-wave shockwaves: */

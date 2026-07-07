@@ -1604,6 +1604,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setWaterTable(waterTable);
 				rsIt->surfaceRenderer->setCrustField(crustField);
 				rsIt->surfaceRenderer->setReactionField(reactionField);
+				rsIt->surfaceRenderer->setPhysarumField(physarumField);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
 				rsIt->surfaceRenderer->setAdvectWaterTexture(true);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);

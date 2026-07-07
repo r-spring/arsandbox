@@ -45,6 +45,7 @@ class DEM;
 class WaterTable2;
 class CrustField;
 class ReactionField;
+class PhysarumField;
 
 class SurfaceRenderer:public GLObject
 	{
@@ -100,6 +101,7 @@ class SurfaceRenderer:public GLObject
 	WaterTable2* waterTable; // Pointer to the water table object; if NULL, water is ignored
 	CrustField* crustField; // Pointer to the crust bloom ("sparkling crustaceans") overlay; if NULL, crust is ignored
 	ReactionField* reactionField; // Pointer to the Gray-Scott reaction-diffusion overlay; if NULL, the overlay is ignored
+	PhysarumField* physarumField; // Pointer to the Physarum living-network overlay; if NULL, the overlay is ignored
 	bool advectWaterTexture; // Flag whether water texture coordinates are advected to visualize water flow
 	GLfloat waterOpacity; // Scaling factor for water opacity
 	GLfloat waterColor[3]; // RGB color for water rendering
@@ -143,6 +145,7 @@ class SurfaceRenderer:public GLObject
 	void setWaterTable(WaterTable2* newWaterTable); // Sets the pointer to the water table; NULL disables water handling
 	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
+	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
 	void setAdvectWaterTexture(bool newAdvectWaterTexture); // Sets the water texture coordinate advection flag
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)
