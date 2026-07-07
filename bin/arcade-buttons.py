@@ -180,6 +180,10 @@ class ArcadeDaemon:
         self._steering = False            # currently commanding the whale?
         self._settle_until = 0.0          # ignore input until this time after a (re)connect
 
+        # Spring-loaded faucet state: button numbers currently held that opened
+        # global-water flow, so their release can cancel exactly what they added.
+        self._water_held: set = set()
+
     # -----------------------------------------------------------------------
     # Public event entry points
     # -----------------------------------------------------------------------
@@ -205,24 +209,49 @@ class ArcadeDaemon:
             return
 
         if etype & JS_EVENT_BUTTON:
-            if value == 1:  # press only
-                action = self._button_map.get(number)
-                if action:
-                    self.dispatch(action)
-                else:
+            action = self._button_map.get(number)
+            if action is None:
+                if value == 1:
                     log.debug("unmapped button %d", number)
+                return
+            # Press (value==1) fires every action. Release (value==0) matters
+            # only for the spring-loaded faucet actions, which cancel on release
+            # so global water stops when the button is let go.
+            if value == 1:
+                self.dispatch(action, number=number, pressed=True)
+            elif value == 0:
+                self.dispatch(action, number=number, pressed=False)
 
-    def dispatch(self, action: str):
-        """Execute a named action."""
+    def dispatch(self, action: str, number: int = None, pressed: bool = True):
+        """Execute a named action. `pressed` is True on button-down, False on
+        button-up; only the spring-loaded faucet actions act on release."""
         p = self._params
+        # Spring-loaded faucet: press opens the global-water flow, release
+        # cancels exactly what the press added, mirroring the stock
+        # GlobalWaterTool (hold to fill, let go to stop). This replaces the old
+        # ratchet, where each press latched the addWater rate up with no off.
+        if action in ("add_water", "reduce_water"):
+            step = f"{p['water_step']:.3g}"
+            opening = "+" if action == "add_water" else "-"
+            closing = "-" if action == "add_water" else "+"
+            if pressed:
+                self._water_held.add(number)
+                self._sender.send(f"addWater {opening}{step}")
+            elif number in self._water_held:
+                # Only cancel a press we actually saw, so a stray release (e.g.
+                # a press dropped during the reconnect settle window) can't leak
+                # an uncanceled drain/fill.
+                self._water_held.discard(number)
+                self._sender.send(f"addWater {closing}{step}")
+            return
+
+        # All other actions fire on press only.
+        if not pressed:
+            return
         if action == "next_world":
             self._sender.run_script("next-world.sh")
         elif action == "prev_world":
             self._sender.run_script("previous-world.sh")
-        elif action == "add_water":
-            self._sender.send(f"addWater +{p['water_step']:.3g}")
-        elif action == "reduce_water":
-            self._sender.send(f"addWater -{p['water_step']:.3g}")
         elif action == "cycle_faster":
             self._cycle_speed_up()
         elif action == "cycle_slower":
@@ -231,6 +260,19 @@ class ArcadeDaemon:
             self._sender.send("waveBurst 1.0")
         else:
             log.warning("unknown action: %s", action)
+
+    def _release_all_water(self):
+        """Cancel every still-held faucet button and forget them. Called on
+        (re)connect so a hold interrupted by a disconnect — whose physical
+        release we'll never see — can't leave global water latched on."""
+        step = f"{self._params['water_step']:.3g}"
+        for num in list(self._water_held):
+            action = self._button_map.get(num)
+            if action == "add_water":
+                self._sender.send(f"addWater -{step}")
+            elif action == "reduce_water":
+                self._sender.send(f"addWater +{step}")
+        self._water_held.clear()
 
     def poll_steer(self, now: float):
         """Emit a whaleControl command from the current stick position, re-sent
@@ -319,6 +361,7 @@ class ArcadeDaemon:
                     # encoder can never flood the pipe with garbage steering.
                     self._axis = {}
                     self._steering = False
+                    self._release_all_water()  # don't leave water latched across a drop
                     self._settle_until = time.monotonic() + RECONNECT_SETTLE
 
                 # --- wait for an event OR a steer tick (whichever first) ---
@@ -483,11 +526,11 @@ def run_selftest():
     assert mock.log == [], f"centered stick should be silent: {mock.log}"
     print("PASS  centered stick -> no whaleControl (autonomous)")
 
-    # --- Button release (value==0) must be ignored ---
+    # --- Release of a non-faucet button (value==0) must be ignored ---
     before = len(mock.log)
-    feed(BUTTON, 0, 0)   # release of button 0
-    assert len(mock.log) == before, "button release should produce no output"
-    print("PASS  button release ignored")
+    feed(BUTTON, 0, 0)   # release of button 0 (next_world) — press-only action
+    assert len(mock.log) == before, "non-faucet button release should produce no output"
+    print("PASS  non-faucet button release ignored")
 
     # --- next_world (button 0) ---
     mock.log.clear()
@@ -512,6 +555,38 @@ def run_selftest():
     feed(BUTTON, 3, 1)
     assert mock.log == ["addWater -0.5"], f"reduce_water fail: {mock.log}"
     print("PASS  reduce_water → addWater -0.5")
+
+    # --- add_water is spring-loaded: press opens flow, release cancels it ---
+    mock.log.clear()
+    feed(BUTTON, 2, 1)   # press: open flow
+    feed(BUTTON, 2, 0)   # release: cancel exactly what the press added
+    assert mock.log == ["addWater +0.5", "addWater -0.5"], \
+        f"add_water press+release fail: {mock.log}"
+    print("PASS  add_water hold → +0.5 on press, -0.5 on release (nets zero)")
+
+    # --- reduce_water is spring-loaded too ---
+    mock.log.clear()
+    feed(BUTTON, 3, 1)
+    feed(BUTTON, 3, 0)
+    assert mock.log == ["addWater -0.5", "addWater +0.5"], \
+        f"reduce_water press+release fail: {mock.log}"
+    print("PASS  reduce_water hold → -0.5 on press, +0.5 on release (nets zero)")
+
+    # --- release with no matching press is silent (no stray drain/fill) ---
+    mock.log.clear()
+    feed(BUTTON, 2, 0)   # button 2 is not currently held
+    assert mock.log == [], f"unheld water release should be silent: {mock.log}"
+    print("PASS  water release with no held press → no output")
+
+    # --- reconnect cancels a still-held faucet so it can't latch on ---
+    mock.log.clear()
+    feed(BUTTON, 2, 1)              # press and hold add_water
+    assert mock.log == ["addWater +0.5"], f"held press fail: {mock.log}"
+    mock.log.clear()
+    daemon._release_all_water()    # simulate a disconnect while held
+    assert mock.log == ["addWater -0.5"], f"reconnect should cancel held faucet: {mock.log}"
+    assert daemon._water_held == set(), "held set should be empty after release_all"
+    print("PASS  reconnect cancels held faucet → addWater -0.5")
 
     # --- wave_burst (button 6) ---
     mock.log.clear()

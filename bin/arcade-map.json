@@ -19,7 +19,7 @@
     "x_axis": 0,
     "y_axis": 1,
     "deadzone": 0.22,
-    "invert_x": false,
+    "invert_x": true,
     "invert_y": false,
     "swap_xy": false,
     "send_interval": 0.12
