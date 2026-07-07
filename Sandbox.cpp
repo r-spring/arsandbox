@@ -2800,6 +2800,34 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for rdSpeed control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"physarum"))
+					{
+					/* physarum on|off */
+					if(tokens.size()==2&&physarumField!=0)
+						physarumField->setEnabled(isToken(tokens[1],"on"));
+					else if(tokens.size()!=2)
+						std::cerr<<"Wrong number of arguments for physarum control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"physarumClear"))
+					{
+					if(physarumField!=0)
+						physarumField->clear();
+					}
+				else if(isToken(tokens[0],"physarumSeed"))
+					{
+					/* physarumSeed <x> <y> — manual test node at the given cell coordinates */
+					if(tokens.size()==3&&physarumField!=0)
+						{
+						std::vector<Physarum::Node> nodes;
+						Physarum::Node n;
+						n.pos=Physarum::Vec2{atof(tokens[1].c_str()),atof(tokens[2].c_str())};
+						n.strength=10.0;
+						nodes.push_back(n);
+						physarumField->setNodes(nodes);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for physarumSeed control pipe command (expected <x> <y>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"abyss"))
 					{
 					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))

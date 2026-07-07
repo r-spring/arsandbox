@@ -60,6 +60,7 @@ class PhysarumField:public GLObject
 		return enabled;
 		}
 	void setNodes(const std::vector<Physarum::Node>& nodes); // Sets the currently active food/attractant nodes
+	void clear(void); // Clears the trail/age state and re-scatters agents (forwards to Sim::clear)
 	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH); // Advances the CPU simulation; no-op if disabled. Call once per frame from Sandbox::frame()
 	void updateTexture(GLContextData& contextData) const; // Uploads the CPU simulation's current buffers into this context's texture. Call once per frame from Sandbox::display(), after step()
 	GLint bindStateTexture(GLContextData& contextData,TextureTracker& textureTracker,bool linearSampling) const; // Binds the current state texture to the next available texture unit; returns the used unit's index

@@ -70,6 +70,11 @@ void PhysarumField::setNodes(const std::vector<Physarum::Node>& nodes)
 	sim.setNodes(nodes);
 	}
 
+void PhysarumField::clear(void)
+	{
+	sim.clear();
+	}
+
 void PhysarumField::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH)
 	{
 	if(!enabled)
