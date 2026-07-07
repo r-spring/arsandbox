@@ -822,6 +822,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
+	 physarumBathymetry(0),physarumWaterLevel(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -1461,6 +1462,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		physarumConfig.ageDecayPerSecond=physarumAgeDecayRate;
 		physarumField=new PhysarumField(wtSize,waterTable,physarumConfig);
 		physarumField->setEnabled(physarumEnabled);
+		physarumBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
+		physarumWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+		physarumBathymetryReady=false;
+		physarumNextReadbackTime=0.0;
 
 		/* Persist the node-detection parameters as members (sf is only in scope
 		   here, inside the constructor) for Task 9's frame()-side node scan to use: */
@@ -1691,6 +1696,8 @@ Sandbox::~Sandbox(void)
 	delete crustField;
 	delete reactionField;
 	delete physarumField;
+	delete[] physarumBathymetry;
+	delete[] physarumWaterLevel;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -1853,6 +1860,12 @@ void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,
 	   abyssBathymetry; flag it for consumption by the next frame() call: */
 	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
 	thisPtr->abyssBathymetryReady=true;
+	}
+
+void Sandbox::physarumReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData)
+	{
+	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
+	thisPtr->physarumBathymetryReady=true;
 	}
 
 void Sandbox::frame(void)
@@ -2170,6 +2183,19 @@ void Sandbox::frame(void)
 			crParam[crCount][2]=c.glow;
 			crParam[crCount][3]=c.fightFlash;
 			++crCount;
+			}
+		}
+
+	/* Throttled Physarum elevation + water-level readback (mirrors the abyss
+	   bathymetry pattern - same GridRequest mechanism, own instance/buffers/
+	   cadence so it doesn't collide with the abyss request): */
+	if(physarumField!=0&&physarumField->isEnabled())
+		{
+		double now=Vrui::getApplicationTime();
+		if(now>=physarumNextReadbackTime)
+			{
+			if(physarumGridRequest.requestGrids(physarumBathymetry,physarumWaterLevel,0,&Sandbox::physarumReadBackCallback,this))
+				physarumNextReadbackTime=now+physarumReadbackInterval;
 			}
 		}
 
@@ -2931,7 +2957,18 @@ void Sandbox::display(GLContextData& contextData) const
 		/* Mark the water simulation state as up-to-date for this frame: */
 		dataItem->waterTableTime=Vrui::getApplicationTime();
 		}
-	
+
+	/* Drain the Physarum grid request (own instance, same pattern as gridRequest above): */
+	{
+	GridRequest::Request request=physarumGridRequest.getRequest();
+	if(request.isActive()&&request.bathymetryBuffer!=0)
+		waterTable->readBathymetryTexture(contextData,textureTracker,request.bathymetryBuffer);
+	if(request.isActive()&&request.waterLevelBuffer!=0)
+		waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
+	if(request.isActive())
+		request.complete();
+	}
+
 	/* Check if rendering is suspended due to a property grid creation request: */
 	if(propertyGridCreator==0||!propertyGridCreator->isRequestActive())
 		{
