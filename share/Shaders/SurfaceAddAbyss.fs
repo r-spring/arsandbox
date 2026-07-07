@@ -123,74 +123,100 @@ float sdSegment(in vec2 p, in vec2 a, in vec2 b)
           roll sine in the caller, so the whale appears to bank/breathe.
 ====================================================================*/
 float sdWhale(in vec2 lp, in float animPhase, in float swayGain, in float rollW, in float mouthOpen)
-	{
-	/* Longitudinal sway displacement (applied to Y before SDF eval): */
-	float lx       = lp.x;
-	float swayAmt  = clamp((-lx - 0.1) * 1.8, 0.0, 1.0); /* ramps 0→1 toward tail */
-	float sway     = sin(animPhase + lx * 2.4) * swayGain * swayAmt;
-	vec2  p        = vec2(lp.x, lp.y - sway);
+{
+    // ---- frame constants: snout at +x, fluke at -x
+    float xT = -0.44;               // peduncle end / fluke root
+    float xH = 0.55;                // snout tip
+    float kw = 2.7;                 // one low-frequency wave along the body
 
-	/* Peduncle taper: narrow the body toward the tail so the fluke sits
-	   on a slim wrist rather than the full trunk radius.  A pure radius
-	   ramp from 1.0 (mid-body) to ~0.45 (tail) achieved via an extra
-	   longitudinal squeeze of the SDF near the tail. */
-	float pedT    = smoothstep(-0.10, -0.42, p.x);           /* 0 fwd → 1 tail */
-	float bodyR   = (0.13 - 0.075 * pedT) * rollW;           /* trunk → slim wrist */
+    // ---- travelling wave, head -> tail; amplitude ramps 0 at head to max at fluke
+    float xc = clamp(lp.x, xT - 0.12, xH);
+    float s = min((xH - xc) / (xH - xT), 1.05);
+    float amp = swayGain * 0.75 * (0.04 + 0.96 * pow(s, 1.7));
+    float wav = amp * sin(kw * xc + animPhase);
+    vec2 p = vec2(lp.x, lp.y - wav);
 
-	/* Main body capsule (blunt head, tapered, banked half-width via rollW): */
-	float body = sdCapsule(p - vec2(0.02, 0.0), 0.48, bodyR);
+    float bodyScale = 1.0 + 0.6 * (rollW - 1.0);
 
-	/* Dorsal hump: a low rounded ellipse riding the back just aft of the
-	   head, unioned into the trunk so the dorsal profile is not a plain
-	   capsule.  Sits on +Y (dorsal) at a mild forward-of-centre station. */
-	vec2  hp    = p - vec2(0.10, 0.085 * rollW);
-	float hump  = sdEllipse(hp, 0.20, 0.06) - 0.01;
-	body = min(body, hump);
+    // ---- body: slab between asymmetric dorsal/ventral half-depth profiles
+    float u = (xc - xT) / (xH - xT);
+    float capv = sqrt(clamp((1.0 - u) * 7.0, 0.0, 1.0));
+    float bump = smoothstep(0.50, 0.70, u) * (1.0 - smoothstep(0.74, 0.97, u));
+    float hT = (0.020 + 0.075 * smoothstep(0.02, 0.35, u) + 0.006 * bump
+                - 0.024 * smoothstep(0.78, 1.0, u)) * capv * bodyScale;
+    float hB = (0.026 + 0.106 * smoothstep(0.02, 0.48, u)
+                - 0.026 * smoothstep(0.80, 1.02, u)) * capv * bodyScale;
+    float d = max(p.y - hT, -p.y - hB);
+    d = max(d, lp.x - xH);
+    d = max(d, (xT - 0.04) - lp.x);
 
-	/* Pectoral-fin hint: a short swept capsule off the lower flank near
-	   the head, angled back ~30° — reads as a flipper. */
-	vec2  fp    = p - vec2(0.20, -0.11 * rollW);
-	vec2  finDir= vec2(-0.87, -0.5);                         /* back-and-down */
-	float fpt   = clamp(dot(fp, finDir), 0.0, 0.16);
-	float pect  = length(fp - finDir * fpt) - 0.030;
-	body = min(body, pect);
+    // ---- dorsal fin: small swept-back falcate fin, ~75% of the way to the tail
+    float xd = -0.31;
+    float tb = clamp(((xd - xT) / (xH - xT) - 0.02) / 0.33, 0.0, 1.0);
+    float yb = (0.020 + 0.075 * tb * tb * (3.0 - 2.0 * tb)) * bodyScale;
+    vec2 dpa = vec2(p.x - (xd + 0.02), p.y - (yb - 0.02));
+    vec2 dba = vec2(-0.095, 0.08);
+    float dh = clamp(dot(dpa, dba) / dot(dba, dba), 0.0, 1.0);
+    float ddor = length(dpa - dba * dh) - (0.026 - 0.022 * pow(dh, 0.85));
+    float h1 = clamp(0.5 + 0.5 * (ddor - d) / 0.015, 0.0, 1.0);
+    d = mix(ddor, d, h1) - 0.015 * h1 * (1.0 - h1);
 
-	/* Crescent fluke: two small capsules meeting at the tail, angled ±25°. */
-	float c25 = 0.906; /* cos(25°) */
-	float s25 = 0.423; /* sin(25°) */
-	/* Upper fluke arm */
-	vec2  fukeDir = vec2(-c25, s25);
-	vec2  fukeOri = vec2(-0.44, 0.0);
-	/* Project onto the arm axis: */
-	float ft1 = dot(p - fukeOri, fukeDir);
-	ft1 = clamp(ft1, 0.0, 0.22);
-	float fuke1 = length(p - fukeOri - fukeDir * ft1) - 0.055;
-	/* Lower fluke arm */
-	vec2  flkDir = vec2(-c25, -s25);
-	float ft2 = dot(p - fukeOri, flkDir);
-	ft2 = clamp(ft2, 0.0, 0.22);
-	float fuke2 = length(p - fukeOri - flkDir * ft2) - 0.055;
+    // ---- fluke: two broad mirrored lobes with a concave trailing-edge carve,
+    //      pitching (lead/lag) about the peduncle root
+    float pitch = 2.0 * swayGain * cos(kw * xT + animPhase - 0.9);
+    float cp = cos(pitch);
+    float sp = sin(pitch);
+    vec2 q = vec2(p.x - (xT + 0.02), p.y);
+    vec2 qr = vec2(cp * q.x + sp * q.y, -sp * q.x + cp * q.y);
+    float rollF = 1.0 + 0.5 * (rollW - 1.0);
+    vec2 fpa = vec2(qr.x - 0.03, abs(qr.y));
+    vec2 fba = vec2(-0.175, 0.205 * rollF);
+    float fh = clamp(dot(fpa, fba) / dot(fba, fba), 0.0, 1.0);
+    float dflk = length(fpa - fba * fh) - (0.075 - 0.063 * pow(fh, 0.8));
+    dflk = max(dflk, 0.15 - length(vec2(qr.x + 0.34, qr.y)));
+    float h2 = clamp(0.5 + 0.5 * (dflk - d) / 0.055, 0.0, 1.0);
+    d = mix(dflk, d, h2) - 0.055 * h2 * (1.0 - h2);
 
-	float d = min(body, min(fuke1, fuke2));
+    // ---- pectoral flipper: long slender paddle, trailing out of phase
+    float phi = -0.15 - 0.85 * swayGain * sin(animPhase - 1.5);
+    float cf = cos(phi);
+    float sf = sin(phi);
+    vec2 fp = vec2(p.x - 0.19, p.y + 0.085 * bodyScale);
+    vec2 fr = vec2(cf * fp.x + sf * fp.y, -sf * fp.x + cf * fp.y);
+    vec2 wba = vec2(-0.185 * rollW, -0.075 * rollW);
+    float wh = clamp(dot(fr, wba) / dot(wba, wba), 0.0, 1.0);
+    float dfin = length(fr - wba * wh) - (0.034 - 0.025 * pow(wh, 0.8));
+    float h3 = clamp(0.5 + 0.5 * (dfin - d) / 0.018, 0.0, 1.0);
+    d = mix(dfin, d, h3) - 0.018 * h3 * (1.0 - h3);
 
-	/* JAW: carve an opening wedge out of the lower head when the mouth opens.
-	   Pivot at the mouth corner; the upper-jaw line stays fixed and the lower
-	   jaw swings down by up to ~34 deg, exposing the gape (teeth glints are
-	   added separately by the caller along these same two jaw lines). */
-	if(mouthOpen > 0.02)
-		{
-		vec2  q  = p - vec2(0.24, -0.01);
-		float th = mouthOpen * 0.6;
-		float cs = cos(th);
-		float sn = sin(th);
-		/* inside-wedge (negative): in front of the pivot, below the fixed upper
-		   jaw line, above the swung lower jaw line: */
-		float cut = max(max(-q.x, q.y), -(cs * q.y + sn * q.x));
-		d = max(d, -cut);
-		}
+    // ---- mouth: gape wedge, pivot (0.26,-0.04), axis +0.09 rad off +x,
+    //      symmetric half-angle 0.34*mouthOpen (tiny slit when closed)
+    vec2 m = vec2(p.x - 0.26, p.y + 0.04);
+    float ca = cos(0.09);
+    float sa = sin(0.09);
+    vec2 mr = vec2(ca * m.x + sa * m.y, -sa * m.x + ca * m.y);
+    float wj = mouthOpen * 0.34 + 0.004;
+    float cw = cos(wj);
+    float sw = sin(wj);
+    float dwed = max(mr.y * cw - mr.x * sw, -mr.y * cw - mr.x * sw);
+    dwed = max(dwed, mr.x - (0.26 + 0.32 * mouthOpen));
+    d = max(d, -dwed);
 
-	return d;
-	}
+    // ---- jaws riding the gape lines: slim rostrum blade above, bulky mandible below
+    float au = 0.09 + wj;
+    vec2 jua = vec2(m.x, m.y - 0.010);
+    vec2 jub = vec2(0.26 * cos(au), 0.26 * sin(au));
+    float ju = clamp(dot(jua, jub) / dot(jub, jub), 0.0, 1.0);
+    float dju = length(jua - jub * ju) - (0.024 - 0.016 * ju);
+    float al = 0.09 - wj;
+    vec2 jla = vec2(m.x, m.y + 0.010);
+    vec2 jlb = vec2(0.26 * cos(al), 0.26 * sin(al));
+    float jl = clamp(dot(jla, jlb) / dot(jlb, jlb), 0.0, 1.0);
+    float djl = length(jla - jlb * jl) - (0.034 - 0.024 * jl);
+    d = min(d, min(dju, djl));
+
+    return d;
+}
 
 /*====================================================================
   KRAKEN SDF
@@ -355,9 +381,9 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		   in local space, i.e. opposite heading).  Long in -X, thin in Y,
 		   with a soft head so it emerges from the body.  Reads as stirred
 		   plankton glow.  Cheap: no loop, closed-form gaussian. */
-		float trailX   = lp.x + 0.5;                 /* centre lobe ~0.5 behind origin */
-		float trailLen = 0.55;                       /* longitudinal sigma-scale (short puff, not a long streak) */
-		float trailWid = 0.14;                       /* lateral sigma-scale */
+		float trailX   = lp.x + 0.45;                /* centre lobe just behind the body */
+		float trailLen = 0.40;                       /* longitudinal sigma (tight puff) */
+		float trailWid = 0.09;                       /* lateral sigma (crisp, not smeared) */
 		/* Only behind the body (lp.x < ~0.2); fade in from the tail. */
 		float behind   = smoothstep(0.25, -0.3, lp.x);
 		float tg       = exp(-(trailX * trailX) / (2.0 * trailLen * trailLen)
@@ -390,12 +416,15 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float sdfTexels = sdf * scale;
 
 		/* Darkness contribution: interior fills toward deep blue-black. */
-		float interior = 1.0 - smoothstep(-0.5, 0.5, sdfTexels); /* tight = crisp silhouette */
+		float interior = 1.0 - smoothstep(-0.35, 0.35, sdfTexels); /* sub-pixel edge = hard silhouette */
 		totalDark = max(totalDark, interior);
 
-		/* Rim glow: a narrow band around sdf == 0 (±rimWidth texels wide). */
-		float rimWidth  = 1.5; /* was 2.5 — narrower band = sharper outline */
+		/* Rim glow: a narrow band around sdf == 0 (±rimWidth texels wide).
+		   Squared profile concentrates the energy into a crisp bright core
+		   instead of a soft halo; slight gain keeps overall presence. */
+		float rimWidth  = 0.9;
 		float rimBand   = smoothstep(rimWidth, 0.0, abs(sdfTexels));
+		rimBand = rimBand * rimBand * 1.4;
 
 		/* Working copy of the rim colour for this fragment (glint accents
 		   are added on top of the phase/species base). */
@@ -409,34 +438,40 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 			   that puffs periodically (animPhase-timed) — a spout flash.
 			   The smoothstep on sin(phase) opens a short bright window
 			   near the top of each breathing cycle. */
-			vec2  bh    = lp - vec2(0.36, 0.055 * rollW);
+			/* Blowhole rides the Rorqual Glide dorsal profile, fwd of mid: */
+			vec2  bh    = lp - vec2(0.32, 0.062 * rollW);
 			float bhd   = dot(bh, bh);                 /* squared dist to blowhole */
 			float puff  = smoothstep(0.85, 1.0, sin(animPhase * 1.3) * 0.5 + 0.5);
-			float glint = exp(-bhd * 240.0);           /* tight point */
+			float glint = exp(-bhd * 500.0);           /* tight point */
 			accent += glint * (0.35 + 0.9 * puff);
 
-			/* SHARP TEETH: two serrated bright zigzag lines along the jaw edges,
-			   fading in with the gape — visible during yawns and attack runs.
-			   Same pivot/angle as the sdWhale jaw carve so they track the jaw. */
+			/* EYE GLINT: small steady point behind the jaw corner (Rorqual
+			   Glide eyePosition) for a lifelike face. */
+			vec2  ey    = lp - vec2(0.225, 0.005);
+			accent += exp(-dot(ey, ey) * 900.0) * 0.35;
+
+			/* SHARP TEETH: two serrated bright zigzag lines along the gape,
+			   fading in with the jaw — visible during yawns and attack runs.
+			   Rorqual Glide jaw contract: gape lines pass through pivot
+			   (0.26,-0.04) at angles 0.09 +/- (0.34*mouthOpen + 0.004) rad. */
 			if(mouthOpen > 0.12)
 				{
-				vec2  jq = lp - vec2(0.24, -0.01);
-				float th = mouthOpen * 0.6;
-				/* Triangular tooth profile along a jaw-aligned coordinate u:
-				   teeth hang below the upper jaw and stand above the lower jaw. */
-				float u     = clamp(jq.x, 0.02, 0.24);
-				float saw   = abs(fract(u * 14.0) - 0.5) * 2.0;   /* 1 at tips, 0 at gaps */
-				float toothH= 0.028 * saw;                        /* pointy profile */
-				/* upper jaw (fixed, along +X): teeth point down from y = 0 */
-				float dUp = abs(jq.y + toothH) ;
-				float rowU = smoothstep(0.014, 0.0, dUp) * step(0.02, jq.x) * step(jq.x, 0.26);
-				/* lower jaw (swung by -th): rotate into jaw frame, teeth point up */
-				vec2  jr = vec2(cos(th) * jq.x - sin(th) * jq.y,
-				                sin(th) * jq.x + cos(th) * jq.y);
-				float u2    = clamp(jr.x, 0.02, 0.24);
-				float saw2  = abs(fract(u2 * 14.0) - 0.5) * 2.0;
-				float dLo = abs(jr.y - 0.028 * saw2);
-				float rowL = smoothstep(0.014, 0.0, dLo) * step(0.02, jr.x) * step(jr.x, 0.26);
+				vec2  jq = lp - vec2(0.26, -0.04);
+				float wj = mouthOpen * 0.34 + 0.004;
+				/* upper gape line at angle 0.09+wj: rotate jq into its frame */
+				float au = 0.09 + wj;
+				vec2  jru = vec2( cos(au) * jq.x + sin(au) * jq.y,
+				                 -sin(au) * jq.x + cos(au) * jq.y);
+				float saw  = abs(fract(clamp(jru.x, 0.02, 0.24) * 14.0) - 0.5) * 2.0;
+				float rowU = smoothstep(0.010, 0.0, abs(jru.y + 0.024 * saw))
+				           * step(0.02, jru.x) * step(jru.x, 0.24);
+				/* lower gape line at angle 0.09-wj: teeth point up into the gape */
+				float al = 0.09 - wj;
+				vec2  jrl = vec2( cos(al) * jq.x + sin(al) * jq.y,
+				                 -sin(al) * jq.x + cos(al) * jq.y);
+				float saw2 = abs(fract(clamp(jrl.x, 0.02, 0.24) * 14.0) - 0.5) * 2.0;
+				float rowL = smoothstep(0.010, 0.0, abs(jrl.y - 0.024 * saw2))
+				           * step(0.02, jrl.x) * step(jrl.x, 0.24);
 				/* Bright white teeth, gated by the gape (added straight to the
 				   output accumulator so glow scaling can't dim them): */
 				float teeth = (rowU + rowL) * smoothstep(0.12, 0.5, mouthOpen);
@@ -449,7 +484,7 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 			   mantle flanks (±Y), steady low glow that brightens on fight. */
 			vec2  eL   = lp - vec2(-0.30,  0.055);
 			vec2  eR   = lp - vec2(-0.30, -0.055);
-			float eye  = exp(-dot(eL, eL) * 320.0) + exp(-dot(eR, eR) * 320.0);
+			float eye  = exp(-dot(eL, eL) * 700.0) + exp(-dot(eR, eR) * 700.0);
 			accent += eye * (0.5 + 0.8 * fightFlash);
 			}
 
@@ -493,7 +528,7 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 				vec2  a     = vec2(-0.35, 0.55);
 				vec2  b     = vec2( 0.35, 0.55);
 				float sd    = sdSegment(slp, a, b) * scale;   /* texel space */
-				float sBand = smoothstep(1.8, 0.0, sd);
+				float sBand = smoothstep(1.2, 0.0, sd);
 				/* Per-slash flicker: distinct pulse phases so they wink. */
 				float flick = max(0.0, sin(waterAnimationTime * 22.0 + fs * 2.0));
 				totalRim += vec3(1.0) * sBand * flick * fightFlash * 0.9;
