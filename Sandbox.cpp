@@ -1696,6 +1696,9 @@ Sandbox::~Sandbox(void)
 	delete crustField;
 	delete reactionField;
 	delete physarumField;
+	/* Deactivate any in-flight grid read-back so no display() callback can
+	   touch the buffers after they are freed: */
+	physarumGridRequest.getRequest();
 	delete[] physarumBathymetry;
 	delete[] physarumWaterLevel;
 	delete propertyGridCreator;
@@ -2959,15 +2962,16 @@ void Sandbox::display(GLContextData& contextData) const
 		}
 
 	/* Drain the Physarum grid request (own instance, same pattern as gridRequest above): */
-	{
-	GridRequest::Request request=physarumGridRequest.getRequest();
-	if(request.isActive()&&request.bathymetryBuffer!=0)
-		waterTable->readBathymetryTexture(contextData,textureTracker,request.bathymetryBuffer);
-	if(request.isActive()&&request.waterLevelBuffer!=0)
-		waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
-	if(request.isActive())
-		request.complete();
-	}
+	if(waterTable!=0)
+		{
+		GridRequest::Request request=physarumGridRequest.getRequest();
+		if(request.isActive()&&request.bathymetryBuffer!=0)
+			waterTable->readBathymetryTexture(contextData,textureTracker,request.bathymetryBuffer);
+		if(request.isActive()&&request.waterLevelBuffer!=0)
+			waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
+		if(request.isActive())
+			request.complete();
+		}
 
 	/* Check if rendering is suspended due to a property grid creation request: */
 	if(propertyGridCreator==0||!propertyGridCreator->isRequestActive())
