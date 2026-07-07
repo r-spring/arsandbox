@@ -17,5 +17,7 @@ send() {
 }
 
 send "colormap NeonRainbow.cpt"
+send "useContourLines on"
+send "contourLineSpacing 5.0"
 send "worldLabel Neon"
 exit 0

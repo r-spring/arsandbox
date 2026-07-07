@@ -26,6 +26,14 @@
 #     accent band just above the surface (the "glow").
 #   * Each world owns a PRIMARY HUE identity for its deep water and a
 #     single ACCENT HUE for its above-surface glow.
+#   * HUE LADDER (2026-07-07): every world must read as AT LEAST FOUR
+#     distinct colours on the sand, so the single deep->accent journey
+#     became a five-station ladder: DEEP (primary) -> MID-WATER
+#     (mid_hue) -> SHORELINE (shore_hue) -> GLOW (accent / glow_hue) ->
+#     PEAK (peak_hue). Stations interpolate the short way around the hue
+#     circle; the deep band keeps the primary identity (and the darkness
+#     gate), and the glow band still carries the declared accent, so the
+#     harmony contract below is unchanged.
 #
 # HARMONY RULE:  COMPLEMENT-OR-ANALOGOUS by a single signed hue OFFSET.
 #   Every world's accent hue is  accent = (primary + offset) mod 360.
@@ -182,65 +190,94 @@ SPINE_C = [1.00, 1.00, 0.95, 0.85, 0.75, 0.62, 0.45, 1.00, 0.85, 0.78, 0.70]
 #   hue           : primary (deep-water) hue in OKLCH degrees
 #   accent_offset : signed degrees; accent = (hue + accent_offset) % 360
 #   harmony       : "complementary" or "analogous" (validated vs offset)
+#   mid_hue       : mid-water hue (idx 3..5 ramp deep->mid; default = hue)
+#   shore_hue     : shoreline hue (idx 6; default = 40% toward the glow)
+#   peak_hue      : summit hue (peaks migrate glow -> peak_hue; default =
+#                   accent, which reproduces the old two-station journey)
 #   c_deep        : chroma scale for the deep band (idx 0..2)
+#   c_mid         : chroma scale for the mid-water band (default: the old
+#                   deep->shore fade)
 #   c_shore       : chroma scale at the shoreline (idx 6)
 #   c_accent      : chroma scale for the +2 glow band (idx 7)
 #   c_peak        : chroma scale at the peaks (idx 8..10)
 #   l_deep_mul    : per-world multiplier on the deep lightness (lets the
 #                   near-black worlds -- Biolum, Vents, Abyss -- sit darker).
-#   The accent hue is applied to the surface/glow band (idx 6..10) as a
-#   hue that migrates from primary (deep) to accent (peak); l_deep_mul
-#   keeps DEEP DARK for the overlay.
+#   The hue ladder walks primary -> mid_hue -> shore_hue -> glow -> peak_hue
+#   from the depths to the summit; l_deep_mul keeps DEEP DARK for the
+#   overlay.
 WORLDS = {
     # -- Sunlit shallows: turquoise deep, coral-pink glow --------------
     #    primary 195 (turquoise/cyan) -> accent 15 (warm coral).
     #    COMPLEMENTARY. Bright, high-chroma, sunlit.
+    #    Ladder: turquoise deep -> seafoam mid -> sandy-gold shore ->
+    #    coral glow -> peach peaks.
     "CoralLagoon": dict(
         hue=195.0, accent_offset=180.0, harmony="complementary",
-        c_deep=0.085, c_shore=0.045, c_accent=0.145, c_peak=0.075,
+        mid_hue=165.0, shore_hue=95.0, peak_hue=45.0,
+        c_deep=0.085, c_mid=0.075, c_shore=0.075, c_accent=0.145,
+        c_peak=0.090,
         l_deep_mul=1.35,
     ),
     # -- Kelp forest: emerald-green deep, warm amber peaks -------------
     #    primary 150 (green) -> accent 88 (amber). ANALOGOUS (both warm-
     #    side greens/yellows; a single-temperature drop-off).
+    #    Ladder: emerald deep -> yellow-green mid -> olive-sand shore ->
+    #    amber glow -> burnt-gold peaks.
     "KelpForest": dict(
         hue=150.0, accent_offset=-62.0, harmony="analogous",
-        c_deep=0.075, c_shore=0.050, c_accent=0.120, c_peak=0.100,
+        mid_hue=120.0, shore_hue=95.0, peak_hue=60.0,
+        c_deep=0.075, c_mid=0.085, c_shore=0.070, c_accent=0.120,
+        c_peak=0.110,
         l_deep_mul=1.15,
     ),
     # -- Twilight zone: indigo deep, cyan shaft accent ----------------
     #    primary 264 (indigo) -> accent 214 (cyan). ANALOGOUS (cold blue
     #    family; light shafts are a nearby cyan, not an opposite).
+    #    Ladder: indigo deep -> azure mid -> steel-cyan shore -> cyan
+    #    glow -> pale-aqua peaks.
     "TwilightZone": dict(
         hue=264.0, accent_offset=-50.0, harmony="analogous",
-        c_deep=0.070, c_shore=0.045, c_accent=0.115, c_peak=0.062,
+        mid_hue=235.0, shore_hue=200.0, peak_hue=170.0,
+        c_deep=0.085, c_mid=0.105, c_shore=0.075, c_accent=0.115,
+        c_peak=0.070,
         l_deep_mul=1.05,
     ),
     # -- Bioluminescence: near-black deep, cyan -> magenta glow --------
-    #    THE SHOWPIECE. primary 200 (cyan) -> accent 340 (hot magenta).
+    #    THE SHOWPIECE. primary 190 (cyan) -> accent 340 (hot magenta).
     #    COMPLEMENTARY. Deep pushed as dark as the spine allows.
+    #    Ladder: black-cyan deep -> deep blue-violet mid -> green-teal
+    #    shore -> cyan glow -> magenta peaks (sqrt-eased, as before).
     "Bioluminescence": dict(
         hue=190.0, accent_offset=150.0, harmony="complementary",
         glow_hue=195.0,   # surface glow reads CYAN, peaks migrate to magenta
-        c_deep=0.050, c_shore=0.030, c_accent=0.205, c_peak=0.175,
+        mid_hue=250.0, shore_hue=155.0,
+        c_deep=0.050, c_mid=0.075, c_shore=0.055, c_accent=0.205,
+        c_peak=0.175,
         l_deep_mul=0.60,
     ),
     # -- Hydrothermal vents: basalt deep, ember-orange -> white-hot ----
     #    primary 42 (warm basalt-brown) -> accent 62 (ember orange-gold).
-    #    ANALOGOUS (one warm family; peak goes white-hot via low chroma,
-    #    high L rather than a hue change).
+    #    ANALOGOUS (one warm family; the summit now passes through sulfur
+    #    yellow on its way to white-hot).
+    #    Ladder: basalt deep -> rust-red mid -> warm-tan shore -> ember
+    #    glow -> sulfur-yellow peaks.
     "HydrothermalVents": dict(
         hue=42.0, accent_offset=20.0, harmony="analogous",
-        c_deep=0.045, c_shore=0.038, c_accent=0.180, c_peak=0.070,
+        mid_hue=20.0, shore_hue=70.0, peak_hue=95.0,
+        c_deep=0.045, c_mid=0.095, c_shore=0.085, c_accent=0.180,
+        c_peak=0.095,
         l_deep_mul=0.70,
     ),
     # -- Abyss: blackest blue-violet deep, ghost-pale violet peaks -----
     #    primary 288 (blue-violet) -> accent 300 (violet). ANALOGOUS
-    #    (the whole world stays cold-violet; peaks are ghost-pale via
-    #    very low chroma + high L).
+    #    (the whole world stays cold; peaks fade to pale ice).
+    #    Ladder: black-violet deep -> deep-blue mid -> slate-steel shore
+    #    -> ghost-violet glow -> ice-cyan peaks.
     "Abyss": dict(
         hue=288.0, accent_offset=12.0, harmony="analogous",
-        c_deep=0.055, c_shore=0.030, c_accent=0.070, c_peak=0.048,
+        mid_hue=255.0, shore_hue=215.0, peak_hue=190.0,
+        c_deep=0.055, c_mid=0.070, c_shore=0.060, c_accent=0.085,
+        c_peak=0.060,
         l_deep_mul=0.58,
     ),
 }
@@ -280,12 +317,20 @@ def _lerp_hue(h0, h1, t):
 # Per-anchor chroma scale, built from the four world knobs, shaped by the
 # shared SPINE_C envelope.
 def _chroma_scale_for_index(p, idx):
-    # Map the 11 anchors to the four control chroma values.
+    # Map the 11 anchors to the control chroma values.
     if idx <= 2:            # deep band
         base = p["c_deep"]
-    elif idx <= 5:          # mid/just-below -> ramp deep..shore
-        t = (idx - 2) / 3.0
-        base = _lerp(p["c_deep"], p["c_shore"], t)
+    elif idx <= 5:          # mid/just-below band
+        cm = p.get("c_mid")
+        if cm is None:      # legacy fade deep..shore
+            t = (idx - 2) / 3.0
+            base = _lerp(p["c_deep"], p["c_shore"], t)
+        elif idx == 3:      # -8: arriving at the mid identity
+            base = _lerp(p["c_deep"], cm, 0.66)
+        elif idx == 4:      # -5: the mid-water band proper
+            base = cm
+        else:               # -1: easing toward the shoreline
+            base = _lerp(cm, p["c_shore"], 0.5)
     elif idx == 6:          # shoreline
         base = p["c_shore"]
     elif idx == 7:          # +2 glow accent band
@@ -296,9 +341,11 @@ def _chroma_scale_for_index(p, idx):
     return base * SPINE_C[idx]
 
 
-# Per-anchor hue: the deep half sits on the primary hue; from the
-# shoreline up the hue migrates toward the accent so the glow/peaks carry
-# the accent identity.
+# Per-anchor hue: the five-station HUE LADDER. The deep band sits on the
+# primary hue, the mid-water band ramps to mid_hue, the shoreline takes
+# shore_hue, the +2 band takes the glow (accent or glow_hue), and the
+# peaks migrate glow -> peak_hue. Every default reproduces the original
+# two-station (primary -> accent) journey, so worlds opt in per station.
 #
 # Optional "glow_hue": if a world sets it, the +2 glow band (idx 7) is
 # pinned to that hue and the peaks migrate glow_hue -> accent. This is how
@@ -308,22 +355,28 @@ def _chroma_scale_for_index(p, idx):
 def _hue_for_index(p, idx):
     ah = accent_hue(p)
     gh = p.get("glow_hue")
-    if idx <= 5:            # deep + just-below: primary hue
+    glow = gh if gh is not None else ah
+    mh = p.get("mid_hue", p["hue"])
+    sh = p.get("shore_hue")
+    ph = p.get("peak_hue", ah)
+    if idx <= 2:            # deep band: primary hue
         return p["hue"]
-    elif idx == 6:          # shoreline: 40% toward the glow (or accent)
-        target = gh if gh is not None else ah
-        return _lerp_hue(p["hue"], target, 0.40)
+    elif idx <= 5:          # -8,-5,-1: ramp primary -> mid_hue
+        t = (idx - 2) / 3.0
+        return _lerp_hue(p["hue"], mh, t)
+    elif idx == 6:          # shoreline: shore_hue, or 40% toward the glow
+        if sh is not None:
+            return sh
+        return _lerp_hue(mh, glow, 0.40)
     elif idx == 7:          # +2 glow band
-        return gh if gh is not None else ah
-    else:                   # +8,+15,+25 peaks
-        if gh is not None:  # migrate glow_hue -> accent across the peaks
-            # Ease-out (sqrt) so the accent (e.g. magenta) arrives by +8,
-            # at a lightness where its chroma still survives the gamut,
-            # rather than only reaching it at the near-white summit.
-            t = ((idx - 7) / 3.0) ** 0.5
-            return _lerp_hue(gh, ah, t)
-        t = min(1.0, (idx - 6) / 3.0)
-        return _lerp_hue(p["hue"], ah, 0.60 + 0.40 * t)
+        return glow
+    else:                   # +8,+15,+25 peaks: migrate glow -> peak_hue
+        # Arrive at the destination hue BY +8 (t clamps to 1 from the
+        # first land stop) so the peak colour actually reads at a
+        # lightness where its chroma survives the gamut, instead of only
+        # reaching the target hue at the washed-out near-white summit.
+        t = min(1.0, 1.75 * ((idx - 7) / 3.0) ** 0.5)
+        return _lerp_hue(glow, ph, t)
 
 
 def build_world(name):
