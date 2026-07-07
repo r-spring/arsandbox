@@ -53,11 +53,14 @@ fi
 echo "Launching SARndbox on the synthetic stream (windowed; press Esc to quit, F11 fullscreen)."
 echo "Control pipe: bin/pipe.fifo — try:  bin/next-world.sh   or   printf 'colorCycle 1 15\\n' > bin/pipe.fifo"
 
-# Hold the control pipe open for writing for the app's lifetime: a FIFO with
-# no writer reads EOF at startup, after which SARndbox's CommandDispatcher
-# closes the pipe and never accepts commands again.
+# Hold the control pipe open for the app's lifetime: with no writer attached
+# a FIFO read returns EOF, after which SARndbox's CommandDispatcher closes
+# the pipe and never accepts commands again. Open it READ-WRITE (<>) so the
+# holder attaches instantly without blocking for a reader — a write-only
+# open (>) blocks until SARndbox opens the pipe and can lose the race
+# against its first read.
 [ -p bin/pipe.fifo ] || mkfifo bin/pipe.fifo
-sleep 100000 > bin/pipe.fifo &
+sleep 100000 <> bin/pipe.fifo &
 PIPE_KEEPALIVE=$!
 trap 'kill $PIPE_KEEPALIVE 2>/dev/null' EXIT
 

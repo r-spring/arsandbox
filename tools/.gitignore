@@ -2,3 +2,7 @@ synth.color
 synth.depth
 synth-boxlayout.txt
 synth-kinect
+synth-*.color
+synth-*.depth
+synth-*-boxlayout.txt
+verify-synth

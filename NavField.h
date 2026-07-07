@@ -39,6 +39,8 @@ class NavField
 	int height;             // Nav-grid rows   (default 96)
 	float seaLevel;         // Virtual sea level in cm (elevation units)
 	float whaleDraft;       // Minimum clearance depth in cm; navigable = elev < seaLevel-whaleDraft
+	int borderCells;        // Width (in nav cells) of a forced non-navigable rim around all four
+	                        // edges, so creatures can never reach the box boundary (0 = no border)
 	bool dirty;             // True when mask or sources have changed since last recompute()
 
 	std::vector<bool>  mask;   // true = navigable; size width*height, row-major
@@ -67,6 +69,9 @@ class NavField
 	/* Methods: */
 	void resize(int newWidth,int newHeight);
 	void setSeaLevel(float newSeaLevel,float newWhaleDraft);  // cm
+	/* Force the outer `n` rings of nav cells non-navigable, so water creatures
+	   stay inside a software border regardless of terrain (0 disables). */
+	void setBorderCells(int n);
 	/* Row-major cm elevation grid (water-grid res, e.g. 640x480);
 	   box-resampled down to the nav grid; marks field dirty. */
 	void updateTerrain(const float* elevations,int sourceWidth,int sourceHeight);

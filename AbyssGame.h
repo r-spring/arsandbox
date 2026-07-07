@@ -49,6 +49,9 @@ class AbyssGame
 		float scale;      // render scale multiplier (1.0 = nominal)
 		float glow;       // 0..1; raised when highlighted or fighting
 		float fightFlash; // 0..1; pulses at ~4 Hz during FIGHT state
+		float mouth;      // 0..1 jaw opening (whale only): yawns on the tail-slap
+		                  // display, gapes on dive-hunts and fight bites; drives
+		                  // the shader's jaw carve + teeth accents
 		int   state;      // internal state enum, exposed for debugging/telemetry
 		};
 

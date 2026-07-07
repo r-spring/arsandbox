@@ -18,6 +18,7 @@ Usage: synth-kinect [seconds=60] [prefix=tools/synth]
 Copyright (c) 2026. GNU GPL v2 or later.
 ***********************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -44,8 +45,12 @@ typedef IP::PTransform PTransform;
 static const int W=512;          // depth frame width
 static const int H=424;          // depth frame height
 static const double CAM_H=100.0; // camera height above the flat sandbox (cm)
-static const double BOX_W=100.0; // sandbox width covered by the frame (cm)
-static const double BOX_D=83.0;  // sandbox depth covered (cm), ~ 512:424 aspect
+/* Physical sandbox footprint: 40 in long x 30 in wide = 101.6 x 76.2 cm (true 4:3),
+   matching the real box and the 4:3 window/screen. Pixels are slightly non-square
+   (the Kinect frame is 512x424 ~ 1.207); the depthProjection carries SX,SY
+   independently so the terrain maps correctly. */
+static const double BOX_W=101.6; // sandbox long axis covered by the frame (cm) = 40 in
+static const double BOX_D=76.2;  // sandbox wide axis covered by the frame (cm) = 30 in
 static const double SX=BOX_W/double(W); // cm per pixel, x
 static const double SY=BOX_D/double(H); // cm per pixel, y
 static const double CX=double(W)/2.0;   // frame center px
@@ -133,12 +138,66 @@ static double abyssElevation(int x,int y,double t)
 	return BASIN_E; // kraken basin
 	}
 
+/* ---- "islands" scene: a walled basin with three shallow islands ----
+   A 10-inch-high (25 cm) wall runs around the whole perimeter (the box rim,
+   colormap white), containing a shallow sea (dark blue) dotted with three low
+   islands (green/gold land just poking above sea level). Static, no timed
+   changes. Elevations in cm; the physical box is 40x30 in = 101.6x76.2 cm.
+   The wall crest sits at the top of the -10..+15 range (= the box's ~10-inch
+   depth), so it reads as a full-height rim that contains water and creatures. */
+static const double ISL_WALL_TOP   = 15.0;  // wall crest (cm): box rim / colormap top (white)
+static const double ISL_WALL_CREST = 2.5;   // flat-top width at the crest (cm)
+static const double ISL_WALL_W     = 8.0;   // total wall band: crest + inner ramp (cm)
+static const double ISL_FLOOR      = -10.0; // basin water floor (cm): the deep base plane (colormap bottom)
+
+static double islandBump(double xc,double yc,double icx,double icy,double peak,double rad)
+	{
+	double dx=xc-icx, dy=yc-icy;
+	return (peak-ISL_FLOOR)*std::exp(-(dx*dx+dy*dy)/(2.0*rad*rad));
+	}
+
+static double islandsElevation(int x,int y)
+	{
+	double xc=(double(x)-CX)*SX;   // cm from center (~ -50.8 .. +50.8)
+	double yc=(double(y)-CY)*SY;   // cm from center (~ -38.1 .. +38.1)
+	double halfW=BOX_W/2.0, halfD=BOX_D/2.0;
+
+	/* Deep basin + three SMALL low islands set off-centre (max() so overlaps
+	   don't stack). Small islands leave a large connected DEEP basin filling the
+	   middle of the box, so the squid school has plenty of deep water to spawn
+	   in well inside the edges rather than only in wall-adjacent corners. */
+	double bump=0.0;
+	bump=std::max(bump,islandBump(xc,yc,-22.0, 13.0, 6.0,8.0)); // island A (upper-left)
+	bump=std::max(bump,islandBump(xc,yc, 22.0, 13.0, 6.0,8.0)); // island B (upper-right)
+	bump=std::max(bump,islandBump(xc,yc,  0.0,-20.0, 5.0,8.0)); // island C (lower-centre)
+	double e=ISL_FLOOR+bump;
+
+	/* Perimeter wall: flat crest at the very edge, ramping down to the basin
+	   over the inner part of the band. max() so the wall overrides interior. */
+	double edge=std::min(halfW-std::fabs(xc),halfD-std::fabs(yc)); // 0 at edge, grows inward
+	if(edge<ISL_WALL_W)
+		{
+		double wall;
+		if(edge<ISL_WALL_CREST)
+			wall=ISL_WALL_TOP;
+		else
+			{
+			double t=1.0-(edge-ISL_WALL_CREST)/(ISL_WALL_W-ISL_WALL_CREST); // 1 at crest, 0 at foot
+			double s=t*t*(3.0-2.0*t);                                       // smoothstep
+			wall=ISL_FLOOR+(ISL_WALL_TOP-ISL_FLOOR)*s;
+			}
+		e=std::max(e,wall);
+		}
+	return e;
+	}
+
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope) or "abyss" (whale-vs-kraken test w/ timed channel dig)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (whale-vs-kraken w/ timed dig), or "islands" (walled basin + 3 islands)
 	bool abyssScene=strcmp(scene,"abyss")==0;
+	bool islandsScene=strcmp(scene,"islands")==0;
 	const int fps=30;
 	const int nframes=seconds*fps;
 	Size depthSize(W,H);
@@ -194,7 +253,8 @@ int main(int argc,char** argv)
 	for(int y=0;y<H;++y)
 		for(int x=0;x<W;++x)
 			{
-			double e=abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
+			double e=islandsScene?islandsElevation(x,y)
+			        :abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
 			baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
 			}
 
@@ -249,14 +309,17 @@ int main(int argc,char** argv)
 	if(bl!=0)
 		{
 		double inset=8.0;
-		/* VIEW_SCALE widens the emitted box corners around the center so
-		   SARndbox's reset-navigation (which frames the box quadrilateral,
-		   in a tilted perspective view) shows the WHOLE terrain: at 1.0 the
-		   view over-zooms and crops the peaks and the deep end off-screen.
-		   Tuned empirically on the 960x720 4:3 window (white peak and deep
-		   navy both visible at 1.96). Synth-only: real hardware frames via
-		   the calibrated BoxLayout + projector calibration. */
-		const double VIEW_SCALE=1.96;
+		/* CAUTION: the box layout defines the water/nav DOMAIN, not just the
+		   view. Corners widened beyond the depth image leave a ring of
+		   never-rendered bathymetry at the clear value domain.min[2] (-20 cm) —
+		   phantom "deep water" OUTSIDE the visible terrain that squids/whales
+		   happily spawn into (the "creatures off-screen" bug at the old 1.96).
+		   SARndbox's resetNavigation maps the box half-diagonal to the screen,
+		   so 1.0 puts the terrain exactly edge-to-edge (perimeter walls cropped);
+		   1.15 leaves a ~13% margin so the walls are visible while the phantom
+		   ring stays a thin rim that abyssBorderCells (>= 8) masks off from the
+		   creatures. Real hardware uses its own calibrated BoxLayout. */
+		const double VIEW_SCALE=1.5;
 		double xL=(inset-CX)*SX*VIEW_SCALE, xR=(double(W)-1.0-inset-CX)*SX*VIEW_SCALE;
 		double yLo=(inset-CY)*SY*VIEW_SCALE, yHi=(double(H)-1.0-inset-CY)*SY*VIEW_SCALE;
 		double z=-CAM_H;

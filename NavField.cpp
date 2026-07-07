@@ -53,7 +53,7 @@ int NavField::clampY(float y) const
 	}
 
 NavField::NavField(void)
-	:width(128),height(96),seaLevel(0.0f),whaleDraft(5.0f),dirty(true)
+	:width(128),height(96),seaLevel(0.0f),whaleDraft(5.0f),borderCells(0),dirty(true)
 	{
 	int n=width*height;
 	mask.assign(n,false);
@@ -73,6 +73,16 @@ void NavField::resize(int newWidth,int newHeight)
 	   non-navigable until updateTerrain() is called again. */
 	elev.clear();
 	dirty=true;
+	}
+
+void NavField::setBorderCells(int n)
+	{
+	if(n<0) n=0;
+	if(n!=borderCells)
+		{
+		borderCells=n;
+		dirty=true;
+		}
 	}
 
 void NavField::setSeaLevel(float newSeaLevel,float newWhaleDraft)
@@ -161,6 +171,22 @@ void NavField::rebuildMask(void)
 		{
 		/* No terrain data yet — mark everything non-navigable. */
 		mask.assign(n,false);
+		}
+
+	/* Forced non-navigable rim: clear a border of `borderCells` cells around all
+	   four edges so whales and squids can never reach the box boundary (and so
+	   the flood/gradient steering keeps them well inside the visible area),
+	   regardless of how deep the terrain runs out to the edge. */
+	if(borderCells>0)
+		{
+		int b=borderCells;
+		if(b*2>=width)  b=(width-1)/2;   // never mask the whole field away
+		if(b*2>=height) b=(height-1)/2;
+		if(b>0)
+			for(int y=0;y<height;++y)
+				for(int x=0;x<width;++x)
+					if(x<b||x>=width-b||y<b||y>=height-b)
+						mask[idx(x,y)]=false;
 		}
 	}
 

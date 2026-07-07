@@ -860,6 +860,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	waterMaxSteps=cfg.retrieveValue<unsigned int>("./waterMaxSteps",30U);
 	float waterMinTimeStep=cfg.retrieveValue<float>("./waterMinTimeStep",0.0f);
 	bool waterAmortizeCfl=cfg.retrieveValue<bool>("./waterAmortizeCfl",true);
+	bool waterEdgeWalls=cfg.retrieveValue<bool>("./waterEdgeWalls",false);
 	Math::Interval<double> rainElevationRange=cfg.retrieveValue<Math::Interval<double> >("./rainElevationRange",Math::Interval<double>(-1000.0,1000.0));
 	rainStrength=cfg.retrieveValue<GLfloat>("./rainStrength",0.25f);
 	double snowLine=cfg.retrieveValue<double>("./snowLine",1000.0);
@@ -923,6 +924,9 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	abyssEnabled=cfg.retrieveValue<bool>("./abyssGame",false);
 	double abyssSeaLevelCm=cfg.retrieveValue<double>("./abyssSeaLevel",0.0);
 	double abyssWhaleDraftCm=cfg.retrieveValue<double>("./abyssWhaleDraft",2.0);
+	/* Forced non-navigable rim (nav cells, on a 128x96 grid) that keeps whales and
+	   squids inside the box no matter how deep the terrain runs out to the edge: */
+	int abyssBorderCells=cfg.retrieveValue<int>("./abyssBorderCells",6);
 	int abyssNumWhales=cfg.retrieveValue<int>("./abyssNumWhales",1);
 	int abyssNumKrakens=cfg.retrieveValue<int>("./abyssNumKrakens",1);
 	abyssCreatureSize=cfg.retrieveValue<GLfloat>("./abyssCreatureSize",16.0f);
@@ -1434,6 +1438,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		if(waterMinTimeStep>0.0f)
 			waterTable->forceMinStepSize(waterMinTimeStep);
 		waterTable->setAmortizeCfl(waterAmortizeCfl);
+		/* Reflecting edge walls: skip the dry-boundary pass so water pools
+		   against the box edges (like the physical walls) instead of draining
+		   off the surface. */
+		waterTable->setDryBoundary(!waterEdgeWalls);
 		snowLine=Math::clamp(snowLine,elevationRange.getMin(),elevationRange.getMax());
 		waterTable->setSnowLine(snowLine);
 		waterTable->setSnowMelt(snowMelt);
@@ -1481,6 +1489,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		abyssWhaleDraft=abyssWhaleDraftCm*sf;
 		navField=new NavField;
 		navField->setSeaLevel(float(abyssSeaLevel),float(abyssWhaleDraft));
+		navField->setBorderCells(abyssBorderCells);
 		abyssGame=new AbyssGame(20260702u);
 		abyssGame->setCounts(abyssNumWhales,abyssNumKrakens);
 		abyssGame->setEcologyParams(float(squidDepthThresholdCm*sf),cellsPerSquidCfg,maxSquidsCfg,
@@ -2162,7 +2171,10 @@ void Sandbox::frame(void)
 			crPos[crCount][1]=c.y*navToWaterY;
 			crPos[crCount][2]=c.heading;
 			crPos[crCount][3]=c.animPhase;
-			crParam[crCount][0]=GLfloat(c.species);
+			/* The species channel doubles as the whale jaw: 0..0.45 = whale with
+			   mouthOpen = value/0.45; 1.0 = kraken. All shader species tests use
+			   "< 0.5", so the encoding stays transparent to them. */
+			crParam[crCount][0]=c.species==0?GLfloat(c.mouth*0.45f):GLfloat(1.0f);
 			crParam[crCount][1]=abyssCreatureSize*c.scale;
 			crParam[crCount][2]=c.glow;
 			crParam[crCount][3]=c.fightFlash;

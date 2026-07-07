@@ -49,7 +49,7 @@ static const float WANDER_TURN_RANGE     = 0.8f;  // radians, half-range of rand
 static const float DIG_HINT_GLOW         = 0.7f;  // glow intensity when in DIG_HINT state
 static const float REVEALED_GLOW         = 0.85f; // glow intensity when kraken is REVEALED
 static const float FIGHT_GLOW            = 1.0f;  // glow during FIGHT
-static const float WANDER_GLOW           = 0.2f;  // baseline glow when wandering
+static const float WANDER_GLOW           = 0.4f;  // baseline glow when wandering (bright enough to read over water)
 static const float DESCEND_GLOW          = 0.5f;  // glow when descending
 
 /* ---- Deep-Hunt ecosystem ---- */
@@ -88,14 +88,14 @@ static const float VICTORY_GLOW            = 0.95f; // elevated glow during the 
 /* ---- Idle micro-behaviour (upgrade 3) ---- */
 static const float WHALE_SLAP_INTERVAL_MIN = 6.0f;  // seconds; min gap between whale tail slaps
 static const float WHALE_SLAP_INTERVAL_MAX =12.0f;  // seconds; max gap between whale tail slaps
-static const float WHALE_SLAP_DURATION     = 0.6f;  // seconds; length of a tail-slap event
+static const float WHALE_SLAP_DURATION     = 1.2f;  // seconds; length of a tail-slap + yawn display
 static const float WHALE_SLAP_GLOW_PEAK    = 0.6f;  // peak glow blip during a tail slap
 static const float WHALE_SLAP_ANIM_SURGE   = 6.0f;  // extra animPhase advance rate during a slap
 static const float KRAKEN_FLARE_INTERVAL_MIN=8.0f;  // seconds; min gap between tentacle flares
 static const float KRAKEN_FLARE_INTERVAL_MAX=15.0f; // seconds; max gap between tentacle flares
 static const float KRAKEN_FLARE_DURATION   = 0.8f;  // seconds; length of a tentacle-flare event
-static const float KRAKEN_FLARE_GLOW_PEAK  = 0.4f;  // peak glow during a tentacle flare
-static const float KRAKEN_FLARE_GLOW_BASE  = 0.1f;  // baseline lurk glow the flare rises from
+static const float KRAKEN_FLARE_GLOW_PEAK  = 0.8f;  // peak glow during a tentacle flare
+static const float KRAKEN_FLARE_GLOW_BASE  = 0.45f; // baseline lurk glow (bright enough the squid school reads clearly in the deep)
 
 /* ---- Dig-hint nose bump (upgrade 4) ---- */
 static const float DIG_BUMP_PERIOD         = 2.0f;  // seconds per nudge-and-recoil cycle
@@ -153,37 +153,51 @@ bool AbyssGame::findShallowSpawn(NavField& navField,float& outX,float& outY)
 	if(w<=0||h<=0)
 		return false;
 
-	/* Strategy 1: terrain hint present — find navigable cell with highest
-	   elevation (shallowest depth below sea level). */
+	/* Strategy 1: terrain hint present — pick a shallow (near-sea-level)
+	   navigable cell that is as INTERIOR as possible (farthest from the grid
+	   perimeter / walls), so the whale appears in open water in the middle of
+	   the basin rather than at whatever single shallowest cell happens to sit
+	   against a wall foot. (Distance-to-centre is wrong here: the centre may be
+	   an island, with the water in a ring around it.) */
 	if(!terrainHint.empty()&&hintW>0&&hintH>0)
 		{
-		float bestElev=-std::numeric_limits<float>::max();
-		int   bestX=-1,bestY=-1;
 		float scaleX=static_cast<float>(hintW)/static_cast<float>(w);
 		float scaleY=static_cast<float>(hintH)/static_cast<float>(h);
+		/* Pass 1: shallowest navigable elevation anywhere. */
+		float bestElev=-std::numeric_limits<float>::max();
 		for(int ny=0;ny<h;++ny)
 			for(int nx=0;nx<w;++nx)
 				{
 				if(!navField.isNavigable(static_cast<float>(nx),static_cast<float>(ny)))
 					continue;
-				/* Sample hint grid at corresponding cell. */
-				int hx=static_cast<int>(nx*scaleX);
-				int hy=static_cast<int>(ny*scaleY);
-				if(hx>=hintW) hx=hintW-1;
-				if(hy>=hintH) hy=hintH-1;
+				int hx=static_cast<int>(nx*scaleX); if(hx>=hintW) hx=hintW-1;
+				int hy=static_cast<int>(ny*scaleY); if(hy>=hintH) hy=hintH-1;
 				float elev=terrainHint[hy*hintW+hx];
-				if(elev>bestElev)
-					{
-					bestElev=elev;
-					bestX=nx;
-					bestY=ny;
-					}
+				if(elev>bestElev) bestElev=elev;
 				}
-		if(bestX>=0)
+		if(bestElev>-std::numeric_limits<float>::max())
 			{
-			outX=static_cast<float>(bestX);
-			outY=static_cast<float>(bestY);
-			return true;
+			/* Pass 2: among cells within `band` cm of the shallowest, take the
+			   MOST INTERIOR one (largest distance to the nearest grid edge). */
+			const float band=3.0f;
+			int bestX=-1,bestY=-1,bestEdge=-1;
+			for(int ny=0;ny<h;++ny)
+				for(int nx=0;nx<w;++nx)
+					{
+					if(!navField.isNavigable(static_cast<float>(nx),static_cast<float>(ny)))
+						continue;
+					int hx=static_cast<int>(nx*scaleX); if(hx>=hintW) hx=hintW-1;
+					int hy=static_cast<int>(ny*scaleY); if(hy>=hintH) hy=hintH-1;
+					if(terrainHint[hy*hintW+hx]<bestElev-band) continue;
+					int e=std::min(std::min(nx,w-1-nx),std::min(ny,h-1-ny));
+					if(e>bestEdge){bestEdge=e;bestX=nx;bestY=ny;}
+					}
+			if(bestX>=0)
+				{
+				outX=static_cast<float>(bestX);
+				outY=static_cast<float>(bestY);
+				return true;
+				}
 			}
 		}
 
@@ -242,13 +256,19 @@ bool AbyssGame::findDeepSpawn(NavField& navField,float& outX,float& outY)
 	if(w<=0||h<=0)
 		return false;
 
-	/* Strategy 1: terrain hint — navigable cell with lowest elevation. */
+	/* Strategy 1: terrain hint. Collect EVERY navigable cell in the deep band
+	   (elevation below the squid-depth threshold) and pick one at random, so the
+	   school spreads across the whole basin instead of every squid stacking on
+	   the single deepest cell (which piled the entire school onto one point).
+	   Fall back to the lowest navigable cell if nothing clears the threshold. */
 	if(!terrainHint.empty()&&hintW>0&&hintH>0)
 		{
 		float bestElev=std::numeric_limits<float>::max();
 		int   bestX=-1,bestY=-1;
 		float scaleX=static_cast<float>(hintW)/static_cast<float>(w);
 		float scaleY=static_cast<float>(hintH)/static_cast<float>(h);
+		std::vector<int> deep;
+		deep.reserve(256);
 		for(int ny=0;ny<h;++ny)
 			for(int nx=0;nx<w;++nx)
 				{
@@ -259,6 +279,8 @@ bool AbyssGame::findDeepSpawn(NavField& navField,float& outX,float& outY)
 				if(hx>=hintW) hx=hintW-1;
 				if(hy>=hintH) hy=hintH-1;
 				float elev=terrainHint[hy*hintW+hx];
+				if(elev<squidDepthThreshold)
+					deep.push_back(ny*w+nx);
 				if(elev<bestElev)
 					{
 					bestElev=elev;
@@ -266,6 +288,28 @@ bool AbyssGame::findDeepSpawn(NavField& navField,float& outX,float& outY)
 					bestY=ny;
 					}
 				}
+		if(!deep.empty())
+			{
+			/* Keep spawns INSIDE THE EDGES: restrict to deep cells at least
+			   `margin` cells from the grid boundary (the walls), then pick one at
+			   random so the school spreads across that interior deep water. Fall
+			   back to all deep cells only if none clear the margin. */
+			int margin=std::min(w,h)/5; // ~20% inset from every edge
+			std::vector<int> inside;
+			inside.reserve(deep.size());
+			for(int idx:deep)
+				{
+				int nx=idx%w,ny=idx/w;
+				int e=std::min(std::min(nx,w-1-nx),std::min(ny,h-1-ny));
+				if(e>=margin) inside.push_back(idx);
+				}
+			std::vector<int>& pool=inside.empty()?deep:inside;
+			std::uniform_int_distribution<int> pick(0,static_cast<int>(pool.size())-1);
+			int cell=pool[pick(rng)];
+			outX=static_cast<float>(cell%w);
+			outY=static_cast<float>(cell/w);
+			return true;
+			}
 		if(bestX>=0)
 			{
 			outX=static_cast<float>(bestX);
@@ -345,9 +389,10 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	{
 	Creature c;
 	c.species=0;
-	c.scale   =1.5f; // blue whale: the largest creature
+	c.scale   =1.7f; // blue whale: the largest creature
 	c.glow    =WANDER_GLOW;
 	c.fightFlash=0.0f;
+	c.mouth   =0.0f;
 	c.animPhase =0.0f;
 
 	CreaturePriv p;
@@ -413,9 +458,10 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	{
 	Creature c;
 	c.species=1;
-	c.scale   =0.85f; // squid: small next to the blue whale
+	c.scale   =0.92f; // squid: 20% smaller than the old 1.15 — clearly smaller than the whale
 	c.glow    =0.1f;
 	c.fightFlash=0.0f;
+	c.mouth   =0.0f;
 	c.animPhase =0.0f;
 
 	CreaturePriv p;
@@ -736,6 +782,36 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 
 	static const float TWO_PI=6.28318530717959f;
 
+	/* Jaw animation: pick a target opening from behaviour, then ease toward it.
+	   The mouth gapes on a dive-hunt (attack run), snaps with the flash pulses
+	   in a fight, and yawns along with the periodic tail-slap display — so the
+	   teeth show "once in a while" and always when attacking a squid. */
+	float mouthTarget=0.0f;
+	switch(c.state)
+		{
+		case WHALE_DESCEND:
+			mouthTarget=1.0f;
+			break;
+		case WHALE_ENGAGE:
+			mouthTarget=0.5f;
+			break;
+		case WHALE_FIGHT:
+			mouthTarget=0.4f+0.6f*c.fightFlash;
+			break;
+		case WHALE_WANDER:
+			if(p.microActive>0.0)
+				{
+				/* Yawn with the tail slap: same triangular envelope. */
+				float sprog=1.0f-static_cast<float>(p.microActive/WHALE_SLAP_DURATION);
+				sprog=std::min(std::max(sprog,0.0f),1.0f);
+				mouthTarget=1.0f-std::fabs(2.0f*sprog-1.0f);
+				}
+			break;
+		default:
+			break;
+		}
+	c.mouth+=(mouthTarget-c.mouth)*std::min(1.0f,static_cast<float>(dt)*8.0f);
+
 	/* Manual joystick control: while a recent whaleControl command keeps
 	   manualTimer alive, the player steers the whale directly and the
 	   autonomous state machine is suspended. Movement stays on navigable water
@@ -825,6 +901,20 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 
 		case WHALE_WANDER:
 			{
+			/* Stranded self-heal: if the whale sits on a non-navigable cell (bad
+			   startup placement, or the crowd buried its patch of sea), relocate
+			   it to fresh shallow water rather than leaving it wandering
+			   invisibly over dry sand. */
+			if(!navField.isNavigable(c.x,c.y))
+				{
+				float rx,ry;
+				if(findShallowSpawn(navField,rx,ry))
+					{
+					c.x=rx;
+					c.y=ry;
+					}
+				}
+
 			/* Victory lap (upgrade 2): a just-won whale circles tightly and
 			   brightly for VICTORY_DURATION before resuming normal wandering.
 			   This runs before the descend/engage checks so the celebration
@@ -1226,6 +1316,21 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 		case KRAKEN_LURK:
 		case KRAKEN_REVEALED:
 			{
+			/* Stranded self-heal: if this squid sits on a non-navigable cell
+			   (a bad startup placement, or a visitor piled sand on top of it),
+			   slip away to fresh deep water instead of lurking invisibly on
+			   land forever. */
+			if(!navField.isNavigable(c.x,c.y))
+				{
+				float rx,ry;
+				if(findDeepSpawn(navField,rx,ry))
+					{
+					c.x=rx;
+					c.y=ry;
+					navDirty=true;
+					}
+				}
+
 			/* Victory lap (upgrade 2): a just-won kraken circles tightly and
 			   brightly for VICTORY_DURATION before sinking back to lurking.
 			   Runs before the reveal/drift logic so it isn't interrupted. */
@@ -1270,7 +1375,7 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 			else if(!anyNearby&&c.state==KRAKEN_REVEALED)
 				{ c.state=KRAKEN_LURK; }
 
-			float targetGlow=(c.state==KRAKEN_REVEALED)?REVEALED_GLOW:0.1f;
+			float targetGlow=(c.state==KRAKEN_REVEALED)?REVEALED_GLOW:KRAKEN_FLARE_GLOW_BASE;
 			/* Smooth glow transition. */
 			c.glow+=(targetGlow-c.glow)*static_cast<float>(dt)*2.0f;
 
@@ -1403,6 +1508,25 @@ void AbyssGame::update(double timeStep,NavField& navField)
 	/* Populate/trim to the desired per-species counts. spawnWhale() can
 	   grow numWhales while krakens already occupy the whales-first layout,
 	   so count by species instead of trusting index ranges: */
+	/* No usable terrain yet: DO NOT spawn or trim — any creature placed now
+	   would land on phantom/incomplete terrain (the startup race that piled
+	   the squid school onto a border corner). Existing creatures (from before
+	   a mid-run terrain dropout) just idle in place with animation only: */
+	if(!spawnsValid)
+		{
+		for(int i=0;i<static_cast<int>(creatures.size());++i)
+			{
+			Creature& c=creatures[i];
+			c.state=(c.species==0)?int(WHALE_WANDER):int(KRAKEN_LURK);
+			c.glow=(c.species==0)?WANDER_GLOW:0.1f;
+			c.fightFlash=0.0f;
+			c.animPhase+=static_cast<float>(timeStep);
+			priv[i].fightPartner=-1;
+			}
+		pendingPing=false;
+		return;
+		}
+
 	int actualWhales=0,actualKrakens=0;
 	for(std::vector<Creature>::const_iterator cIt=creatures.begin();cIt!=creatures.end();++cIt)
 		{
@@ -1436,25 +1560,6 @@ void AbyssGame::update(double timeStep,NavField& navField)
 		{
 		initKraken(static_cast<int>(creatures.size()),navField);
 		++actualKrakens;
-		}
-
-	/* No usable terrain yet: idle in place with animation only. Running the
-	   full state machines here would fight the bogus center-stacked
-	   placement (instant ENGAGE/FIGHT between creatures at the fallback
-	   spawn) before the real terrain arrives: */
-	if(!spawnsValid)
-		{
-		for(int i=0;i<static_cast<int>(creatures.size());++i)
-			{
-			Creature& c=creatures[i];
-			c.state=(c.species==0)?int(WHALE_WANDER):int(KRAKEN_LURK);
-			c.glow=(c.species==0)?WANDER_GLOW:0.1f;
-			c.fightFlash=0.0f;
-			c.animPhase+=static_cast<float>(timeStep);
-			priv[i].fightPartner=-1;
-			}
-		pendingPing=false;
-		return;
 		}
 
 	/* Restore the whales-first ordering the index ranges below rely on;
