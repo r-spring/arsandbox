@@ -91,6 +91,47 @@ struct DeepDigHit
 
 bool detectDeepDig(const GridView& elev,float elevThreshold,DeepDigHit& out);
 
+enum EggId { EggVolcano=0,EggTwinPeaks,EggLagoon,EggFlat,EggDeepDig,NumEggs };
+
+struct EggEvent
+	{
+	EggId id;
+	float x,y;      /* primary location, grid cells (Flat: grid center) */
+	float x2,y2;    /* secondary location (TwinPeaks peak b), else 0 */
+	float value;    /* crater depth / lagoon area / min elev / 0 */
+	float value2;   /* Volcano only: rim elevation (crust band center), else 0 */
+	std::vector<std::pair<int,int> > shore; /* Lagoon only */
+	};
+
+struct EggEngineConfig
+	{
+	bool enabled[NumEggs];          /* default all true */
+	double cooldown[NumEggs];       /* sec after fire before re-arm check; default 120 */
+	double rearmClear[NumEggs];     /* sec predicate must be FALSE to re-arm; default 10 */
+	double flatHold;                /* sec flatness must persist to fire; default 8 */
+	CraterParams crater;            /* defaults: {6,1.5f,2.0f} */
+	TwinPeaksParams twins;          /* defaults: {2.5f,1.0f,60,300} */
+	LagoonParams lagoon;            /* defaults: {0.3f,400,40000} */
+	FlatParams flat;                /* defaults: {1.0f,40} */
+	float deepDigThreshold;         /* elevation units; default -8.0f */
+	EggEngineConfig(void);          /* fills the defaults above */
+	};
+
+class EggEngine
+	{
+	public:
+	EggEngine(const EggEngineConfig& cfg);
+	/* waterDepth may be null (water sim off): Lagoon is skipped. */
+	std::vector<EggEvent> evaluate(const GridView& elev,const GridView* waterDepth,double now);
+	const char* stateName(EggId id) const; /* "armed"|"cooldown"|"waiting-clear"|"holding"|"disabled" */
+	void setEnabled(EggId id,bool enabled);
+	private:
+	EggEngineConfig config;
+	enum State { Armed,Cooldown,WaitingClear } state[NumEggs];
+	double stateTime[NumEggs];      /* Cooldown: until; WaitingClear: clear-since */
+	double flatSince;               /* <0 = not currently flat */
+	};
+
 }
 
 #endif

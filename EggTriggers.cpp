@@ -225,4 +225,156 @@ bool detectDeepDig(const GridView& g,float elevThreshold,DeepDigHit& out)
 	return found;
 	}
 
+EggEngineConfig::EggEngineConfig(void)
+	{
+	for(int i=0;i<NumEggs;++i)
+		{
+		enabled[i]=true;
+		cooldown[i]=120.0;
+		rearmClear[i]=10.0;
+		}
+	flatHold=8.0;
+	crater.rimRadiusCells=6; crater.minDepth=1.5f; crater.minRelief=2.0f;
+	twins.minProminence=2.5f; twins.maxElevDiff=1.0f;
+	twins.minSeparationCells=60; twins.maxSeparationCells=300;
+	lagoon.minDepth=0.3f; lagoon.minAreaCells=400; lagoon.maxAreaCells=40000;
+	flat.maxRange=1.0f; flat.borderMarginCells=40;
+	deepDigThreshold=-8.0f;
+	}
+
+EggEngine::EggEngine(const EggEngineConfig& cfg)
+	:config(cfg),flatSince(-1.0)
+	{
+	for(int i=0;i<NumEggs;++i)
+		{
+		state[i]=Armed;
+		stateTime[i]=0.0;
+		}
+	}
+
+std::vector<EggEvent> EggEngine::evaluate(const GridView& elev,const GridView* waterDepth,double now)
+	{
+	std::vector<EggEvent> fired;
+	for(int i=0;i<NumEggs;++i)
+		{
+		EggId id=EggId(i);
+		if(!config.enabled[i]) continue;
+		/* Evaluate this egg's predicate: */
+		bool hit=false;
+		EggEvent e;
+		e.id=id; e.x=e.y=e.x2=e.y2=0.0f; e.value=0.0f; e.value2=0.0f;
+		switch(id)
+			{
+			case EggVolcano:
+				{
+				CraterHit h;
+				if(detectCrater(elev,config.crater,h))
+					{
+					hit=true;
+					e.x=float(h.cx); e.y=float(h.cy);
+					e.value=h.rimElev-h.floorElev;
+					e.value2=h.rimElev;
+					}
+				break;
+				}
+			case EggTwinPeaks:
+				{
+				TwinPeaksHit h;
+				if(detectTwinPeaks(elev,config.twins,h))
+					{
+					hit=true;
+					e.x=float(h.a.x); e.y=float(h.a.y);
+					e.x2=float(h.b.x); e.y2=float(h.b.y);
+					}
+				break;
+				}
+			case EggLagoon:
+				{
+				LagoonHit h;
+				if(waterDepth!=0&&detectLagoon(*waterDepth,config.lagoon,h))
+					{
+					hit=true;
+					e.x=h.cx; e.y=h.cy;
+					e.value=float(h.areaCells);
+					e.shore=h.shore;
+					}
+				break;
+				}
+			case EggFlat:
+				{
+				if(detectFlat(elev,config.flat))
+					{
+					if(flatSince<0.0) flatSince=now;
+					if(now-flatSince>=config.flatHold)
+						{
+						hit=true;
+						e.x=float(elev.width)*0.5f;
+						e.y=float(elev.height)*0.5f;
+						}
+					}
+				else
+					flatSince=-1.0;
+				break;
+				}
+			case EggDeepDig:
+				{
+				DeepDigHit h;
+				if(detectDeepDig(elev,config.deepDigThreshold,h))
+					{
+					hit=true;
+					e.x=float(h.x); e.y=float(h.y);
+					e.value=h.elev;
+					}
+				break;
+				}
+			default:
+				break;
+			}
+		/* Advance the lifecycle: */
+		switch(state[i])
+			{
+			case Armed:
+				if(hit)
+					{
+					fired.push_back(e);
+					state[i]=Cooldown;
+					stateTime[i]=now+config.cooldown[i];
+					if(id==EggFlat) flatSince=-1.0;
+					}
+				break;
+			case Cooldown:
+				if(now>=stateTime[i])
+					{
+					state[i]=WaitingClear;
+					stateTime[i]=now;
+					}
+				break;
+			case WaitingClear:
+				if(hit)
+					stateTime[i]=now; /* still present: reset clear timer */
+				else if(now-stateTime[i]>=config.rearmClear[i])
+					state[i]=Armed;
+				break;
+			}
+		}
+	return fired;
+	}
+
+const char* EggEngine::stateName(EggId id) const
+	{
+	if(!config.enabled[id]) return "disabled";
+	switch(state[id])
+		{
+		case Armed: return id==EggFlat&&flatSince>=0.0?"holding":"armed";
+		case Cooldown: return "cooldown";
+		case WaitingClear: return "waiting-clear";
+		}
+	return "?";
+	}
+
+void EggEngine::setEnabled(EggId id,bool enabled)
+	{
+	config.enabled[id]=enabled;
+	}
+
 }

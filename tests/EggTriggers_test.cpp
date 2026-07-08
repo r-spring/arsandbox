@@ -232,6 +232,63 @@ static void testFlatAndDeep(void)
 	CHECK(hit.x==0&&hit.y==0);
 	}
 
+static void testEngineVolcanoLifecycle(void)
+	{
+	int W=64,H=48;
+	EggEngineConfig ec;
+	ec.cooldown[EggVolcano]=30.0;
+	ec.rearmClear[EggVolcano]=5.0;
+	ec.crater.rimRadiusCells=6; ec.crater.minDepth=2.0f; ec.crater.minRelief=2.0f;
+	EggEngine eng(ec);
+	/* crater grid from testDetectCrater */
+	std::vector<float> g=flat(W,H,0.0f);
+	stampCone(g,W,H,32,24,16.0f,12.0f);
+	for(int y=0;y<H;++y)
+		for(int x=0;x<W;++x)
+			{
+			float d=std::sqrt(float((x-32)*(x-32)+(y-24)*(y-24)));
+			if(d<4.0f) g[size_t(y)*size_t(W)+size_t(x)]-=4.0f*(1.0f-d/4.0f)+3.0f;
+			}
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	std::vector<float> f=flat(W,H,0.0f);
+	GridView vflat0; vflat0.width=W; vflat0.height=H; vflat0.data=f.data();
+
+	std::vector<EggEvent> ev=eng.evaluate(v,0,100.0);
+	bool volcanoFired=false;
+	for(size_t i=0;i<ev.size();++i) if(ev[i].id==EggVolcano) volcanoFired=true;
+	CHECK(volcanoFired);
+	/* Immediately again: cooldown, no fire. */
+	ev=eng.evaluate(v,0,101.0);
+	for(size_t i=0;i<ev.size();++i) CHECK(ev[i].id!=EggVolcano);
+	/* After cooldown but crater still present: still no fire (waiting-clear). */
+	ev=eng.evaluate(v,0,131.0);
+	for(size_t i=0;i<ev.size();++i) CHECK(ev[i].id!=EggVolcano);
+	/* Crater removed for >=5s, then rebuilt: fires again. */
+	eng.evaluate(vflat0,0,132.0);
+	eng.evaluate(vflat0,0,138.0);
+	ev=eng.evaluate(v,0,140.0);
+	volcanoFired=false;
+	for(size_t i=0;i<ev.size();++i) if(ev[i].id==EggVolcano) volcanoFired=true;
+	CHECK(volcanoFired);
+	}
+
+static void testEngineFlatHold(void)
+	{
+	int W=64,H=48;
+	EggEngineConfig ec;
+	ec.flatHold=8.0;
+	ec.flat.maxRange=0.5f; ec.flat.borderMarginCells=4;
+	/* Disable others so a flat grid doesn't trip DeepDig etc. */
+	for(int i=0;i<NumEggs;++i) if(i!=EggFlat) ec.enabled[i]=false;
+	EggEngine eng(ec);
+	std::vector<float> f=flat(W,H,3.0f);
+	GridView v; v.width=W; v.height=H; v.data=f.data();
+	CHECK(eng.evaluate(v,0,10.0).empty());   /* starts holding */
+	CHECK(eng.evaluate(v,0,14.0).empty());   /* still holding */
+	std::vector<EggEvent> ev=eng.evaluate(v,0,18.5); /* >=8s held */
+	CHECK(ev.size()==1&&ev[0].id==EggFlat);
+	}
+
 int main(void)
 	{
 	testGridView();
@@ -241,6 +298,8 @@ int main(void)
 	testDetectTwinPeaks();
 	testDetectLagoon();
 	testFlatAndDeep();
+	testEngineVolcanoLifecycle();
+	testEngineFlatHold();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);
