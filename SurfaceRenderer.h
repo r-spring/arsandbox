@@ -68,8 +68,6 @@ class SurfaceRenderer:public GLObject
 		Shader heightMapShader; // Shader program to render the surface using a height color map
 		unsigned int surfaceSettingsVersion; // Version number of surface settings for which the height map shader was built
 		unsigned int lightTrackerVersion; // Version number of light tracker state for which the height map shader was built
-		Shader globalAmbientHeightMapShader; // Shader program to render the global ambient component of the surface using a height color map
-		Shader shadowedIlluminatedHeightMapShader; // Shader program to render the surface using illumination with shadows and a height color map
 		
 		/* Constructors and destructors: */
 		DataItem(void);
@@ -102,7 +100,6 @@ class SurfaceRenderer:public GLObject
 	CrustField* crustField; // Pointer to the crust bloom ("sparkling crustaceans") overlay; if NULL, crust is ignored
 	ReactionField* reactionField; // Pointer to the Gray-Scott reaction-diffusion overlay; if NULL, the overlay is ignored
 	PhysarumField* physarumField; // Pointer to the Physarum living-network overlay; if NULL, the overlay is ignored
-	bool advectWaterTexture; // Flag whether water texture coordinates are advected to visualize water flow
 	GLfloat waterOpacity; // Scaling factor for water opacity
 	GLfloat waterColor[3]; // RGB color for water rendering
 	GLfloat waterReflectionColor[3]; // RGB color for water reflections
@@ -150,7 +147,6 @@ class SurfaceRenderer:public GLObject
 	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
 	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
-	void setAdvectWaterTexture(bool newAdvectWaterTexture); // Sets the water texture coordinate advection flag
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)
 	void setWaterReflectionColor(const GLfloat newWaterReflectionColor[3]); // Sets the water reflection color (RGB values 0.0-1.0)
@@ -161,10 +157,6 @@ class SurfaceRenderer:public GLObject
 	void setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*extras)[4]); // Sets active abyss creatures (water-grid texel space)
 	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4]); // Sets active abyss prey fish (water-grid texel space)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings
-	#if 0
-	void renderGlobalAmbientHeightMap(GLuint heightColorMapTexture,GLContextData& contextData) const; // Renders the global ambient component of the surface as an illuminated height map in the current OpenGL context using the given pixel-corner elevation texture and 1D height color map
-	void renderShadowedIlluminatedHeightMap(GLuint heightColorMapTexture,GLuint shadowTexture,const PTransform& shadowProjection,GLContextData& contextData) const; // Renders the surface as an illuminated height map in the current OpenGL context using the given pixel-corner elevation texture and 1D height color map
-	#endif
 	};
 
 #endif

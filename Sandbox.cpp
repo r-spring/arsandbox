@@ -39,6 +39,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Misc/FixedArray.h>
 #include <Misc/FunctionCalls.h>
 #include <Misc/MessageLogger.h>
+#include <Misc/StdError.h>
 #include <Misc/FileNameExtensions.h>
 #include <Misc/StandardValueCoders.h>
 #include <Misc/ArrayValueCoders.h>
@@ -63,11 +64,9 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <GL/GLLightTracker.h>
 #include <GL/GLFont.h>
 #include <GL/GLLabel.h>
-#include <GL/Extensions/GLARBDepthTexture.h>
 #include <GL/Extensions/GLARBShaderObjects.h>
 #include <GL/Extensions/GLARBTextureRectangle.h>
 #include <GL/Extensions/GLARBVertexProgram.h>
-#include <GL/Extensions/GLEXTFramebufferObject.h>
 #include <GL/GLContextData.h>
 #include <GL/GLGeometryWrappers.h>
 #include <GL/GLTransformationWrappers.h>
@@ -90,13 +89,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Kinect/MultiplexedFrameSource.h>
 #include <Kinect/DirectFrameSource.h>
 #include <Kinect/OpenDirectFrameSource.h>
-
-#define SAVEDEPTH 0
-
-#if SAVEDEPTH
-#include <Images/RGBImage.h>
-#include <Images/WriteImageFile.h>
-#endif
 
 #include "FrameFilter.h"
 #include "TextureTracker.h"
@@ -122,7 +114,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "GlobalWaterTool.h"
 #include "LocalWaterTool.h"
 #include "DEMTool.h"
-#include "BathymetrySaverTool.h"
 
 #include "Config.h"
 
@@ -133,23 +124,17 @@ Methods of class Sandbox::DataItem:
 **********************************/
 
 Sandbox::DataItem::DataItem(void)
-	:waterTableTime(0.0),
-	 shadowFramebufferObject(0),shadowDepthTextureObject(0)
+	:waterTableTime(0.0)
 	{
 	/* Initialize all required extensions, will throw exceptions if any are unsupported: */
-	GLARBDepthTexture::initExtension();
 	GLARBShaderObjects::initExtension();
 	GLARBTextureRectangle::initExtension();
 	GLARBVertexProgram::initExtension();
-	GLEXTFramebufferObject::initExtension();
 	TextureTracker::initExtensions();
 	}
 
 Sandbox::DataItem::~DataItem(void)
 	{
-	/* Delete all buffers and texture objects: */
-	glDeleteFramebuffersEXT(1,&shadowFramebufferObject);
-	glDeleteTextures(1,&shadowDepthTextureObject);
 	}
 
 /****************************************
@@ -159,7 +144,6 @@ Methods of class Sandbox::RenderSettings:
 Sandbox::RenderSettings::RenderSettings(void)
 	:fixProjectorView(false),projectorTransform(PTransform::identity),projectorTransformValid(false),
 	 hillshade(false),surfaceMaterial(GLMaterial::Color(1.0f,1.0f,1.0f)),
-	 useShadows(false),
 	 elevationColorMap(0),
 	 useContourLines(true),contourLineSpacing(2.0f),
 	 renderWaterSurface(false),waterOpacity(2.0f),
@@ -172,7 +156,6 @@ Sandbox::RenderSettings::RenderSettings(void)
 Sandbox::RenderSettings::RenderSettings(const Sandbox::RenderSettings& source)
 	:fixProjectorView(source.fixProjectorView),projectorTransform(source.projectorTransform),projectorTransformValid(source.projectorTransformValid),
 	 hillshade(source.hillshade),surfaceMaterial(source.surfaceMaterial),
-	 useShadows(source.useShadows),
 	 elevationColorMap(source.elevationColorMap!=0?new ElevationColorMap(*source.elevationColorMap):0),
 	 useContourLines(source.useContourLines),contourLineSpacing(source.contourLineSpacing),
 	 renderWaterSurface(source.renderWaterSurface),waterOpacity(source.waterOpacity),
@@ -773,10 +756,6 @@ void printUsage(void)
 	std::cout<<"     Disables hill shading"<<std::endl;
 	std::cout<<"  -uhs"<<std::endl;
 	std::cout<<"     Enables hill shading"<<std::endl;
-	std::cout<<"  -ns"<<std::endl;
-	std::cout<<"     Disables shadows"<<std::endl;
-	std::cout<<"  -us"<<std::endl;
-	std::cout<<"     Enables shadows"<<std::endl;
 	std::cout<<"  -nhm"<<std::endl;
 	std::cout<<"     Disables elevation color mapping"<<std::endl;
 	std::cout<<"  -uhm [elevation color map file name]"<<std::endl;
@@ -978,6 +957,12 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	renderSettings.push_back(RenderSettings());
 	for(int i=1;i<argc;++i)
 		{
+		auto nextArg=[&](const char* opt)->const char*
+			{
+			if(i+1>=argc)
+				throw Misc::makeStdErr(__PRETTY_FUNCTION__,"missing argument for command line option %s",opt);
+			return argv[++i];
+			};
 		if(argv[i][0]=='-')
 			{
 			if(strcasecmp(argv[i]+1,"h")==0)
@@ -987,43 +972,35 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				/* Check if there is an optional port number: */
 				if(i+1<argc&&argv[i+1][0]>='0'&&argv[i+1][0]<='9')
 					{
-					++i;
-					remoteServerPortId=atoi(argv[i]);
+					remoteServerPortId=atoi(nextArg("-remote"));
 					}
 				
 				useRemoteServer=true;
 				}
 			else if(strcasecmp(argv[i]+1,"c")==0)
 				{
-				++i;
-				cameraIndex=atoi(argv[i]);
+				cameraIndex=atoi(nextArg("-c"));
 				}
 			else if(strcasecmp(argv[i]+1,"f")==0)
 				{
-				++i;
-				frameFilePrefix=argv[i];
+				frameFilePrefix=nextArg("-f");
 				}
 			else if(strcasecmp(argv[i]+1,"p")==0)
 				{
-				++i;
-				kinectServerName=argv[i];
+				kinectServerName=nextArg("-p");
 				}
 			else if(strcasecmp(argv[i]+1,"s")==0)
 				{
-				++i;
-				scale=atof(argv[i]);
+				scale=atof(nextArg("-s"));
 				}
 			else if(strcasecmp(argv[i]+1,"slf")==0)
 				{
-				++i;
-				sandboxLayoutFileName=argv[i];
+				sandboxLayoutFileName=nextArg("-slf");
 				}
 			else if(strcasecmp(argv[i]+1,"er")==0)
 				{
-				++i;
-				double elevationMin=atof(argv[i]);
-				++i;
-				double elevationMax=atof(argv[i]);
+				double elevationMin=atof(nextArg("-er"));
+				double elevationMax=atof(nextArg("-er"));
 				elevationRange=Math::Interval<double>(elevationMin,elevationMax);
 				}
 			else if(strcasecmp(argv[i]+1,"hmp")==0)
@@ -1033,48 +1010,39 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				double hmp[4];
 				for(int j=0;j<4;++j)
 					{
-					++i;
-					hmp[j]=atof(argv[i]);
+					hmp[j]=atof(nextArg("-hmp"));
 					}
 				heightMapPlane=Plane(Plane::Vector(hmp),hmp[3]);
 				heightMapPlane.normalize();
 				}
 			else if(strcasecmp(argv[i]+1,"nas")==0)
 				{
-				++i;
-				numAveragingSlots=atoi(argv[i]);
+				numAveragingSlots=atoi(nextArg("-nas"));
 				}
 			else if(strcasecmp(argv[i]+1,"sp")==0)
 				{
-				++i;
-				minNumSamples=atoi(argv[i]);
-				++i;
-				maxVariance=atoi(argv[i]);
+				minNumSamples=atoi(nextArg("-sp"));
+				maxVariance=atoi(nextArg("-sp"));
 				}
 			else if(strcasecmp(argv[i]+1,"he")==0)
 				{
-				++i;
-				hysteresis=float(atof(argv[i]));
+				hysteresis=float(atof(nextArg("-he")));
 				}
 			else if(strcasecmp(argv[i]+1,"wts")==0)
 				{
 				for(int j=0;j<2;++j)
 					{
-					++i;
-					wtSize[j]=(unsigned int)(atoi(argv[i]));
+					wtSize[j]=(unsigned int)(atoi(nextArg("-wts")));
 					}
 				}
 			else if(strcasecmp(argv[i]+1,"ws")==0)
 				{
-				++i;
-				waterSpeed=atof(argv[i]);
-				++i;
-				waterMaxSteps=atoi(argv[i]);
+				waterSpeed=atof(nextArg("-ws"));
+				waterMaxSteps=atoi(nextArg("-ws"));
 				}
 			else if(strcasecmp(argv[i]+1,"wmts")==0)
 				{
-				++i;
-				waterMinTimeStep=atof(argv[i]);
+				waterMinTimeStep=atof(nextArg("-wmts"));
 				}
 			else if(strcasecmp(argv[i]+1,"weng")==0)
 				{
@@ -1082,41 +1050,33 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				}
 			else if(strcasecmp(argv[i]+1,"rer")==0)
 				{
-				++i;
-				double rainElevationMin=atof(argv[i]);
-				++i;
-				double rainElevationMax=atof(argv[i]);
+				double rainElevationMin=atof(nextArg("-rer"));
+				double rainElevationMax=atof(nextArg("-rer"));
 				rainElevationRange=Math::Interval<double>(rainElevationMin,rainElevationMax);
 				}
 			else if(strcasecmp(argv[i]+1,"rs")==0)
 				{
-				++i;
-				rainStrength=GLfloat(atof(argv[i]));
+				rainStrength=GLfloat(atof(nextArg("-rs")));
 				}
 			else if(strcasecmp(argv[i]+1,"sl")==0)
 				{
-				++i;
-				snowLine=atof(argv[i]);
+				snowLine=atof(nextArg("-sl"));
 				}
 			else if(strcasecmp(argv[i]+1,"sm")==0)
 				{
-				++i;
-				snowMelt=atof(argv[i]);
+				snowMelt=atof(nextArg("-sm"));
 				}
 			else if(strcasecmp(argv[i]+1,"evr")==0)
 				{
-				++i;
-				evaporationRate=atof(argv[i]);
+				evaporationRate=atof(nextArg("-evr"));
 				}
 			else if(strcasecmp(argv[i]+1,"dds")==0)
 				{
-				++i;
-				demDistScale=float(atof(argv[i]));
+				demDistScale=float(atof(nextArg("-dds")));
 				}
 			else if(strcasecmp(argv[i]+1,"wi")==0)
 				{
-				++i;
-				windowIndex=atoi(argv[i]);
+				windowIndex=atoi(nextArg("-wi"));
 				
 				/* Extend the list of render settings if an index beyond the end is selected: */
 				while(int(renderSettings.size())<=windowIndex)
@@ -1131,18 +1091,13 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				if(i+1<argc&&argv[i+1][0]!='-')
 					{
 					/* Load the projector transformation file specified in the next argument: */
-					++i;
-					renderSettings.back().loadProjectorTransform(argv[i]);
+					renderSettings.back().loadProjectorTransform(nextArg("-fpv"));
 					}
 				}
 			else if(strcasecmp(argv[i]+1,"nhs")==0)
 				renderSettings.back().hillshade=false;
 			else if(strcasecmp(argv[i]+1,"uhs")==0)
 				renderSettings.back().hillshade=true;
-			else if(strcasecmp(argv[i]+1,"ns")==0)
-				renderSettings.back().useShadows=false;
-			else if(strcasecmp(argv[i]+1,"us")==0)
-				renderSettings.back().useShadows=true;
 			else if(strcasecmp(argv[i]+1,"nhm")==0)
 				{
 				delete renderSettings.back().elevationColorMap;
@@ -1153,8 +1108,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				if(i+1<argc&&argv[i+1][0]!='-')
 					{
 					/* Load the height color map file specified in the next argument: */
-					++i;
-					renderSettings.back().loadHeightMap(argv[i]);
+					renderSettings.back().loadHeightMap(nextArg("-uhm"));
 					}
 				else
 					{
@@ -1170,8 +1124,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				if(i+1<argc&&argv[i+1][0]!='-')
 					{
 					/* Read the contour line spacing: */
-					++i;
-					renderSettings.back().contourLineSpacing=GLfloat(atof(argv[i]));
+					renderSettings.back().contourLineSpacing=GLfloat(atof(nextArg("-ucl")));
 					}
 				}
 			else if(strcasecmp(argv[i]+1,"rws")==0)
@@ -1180,13 +1133,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				renderSettings.back().renderWaterSurface=false;
 			else if(strcasecmp(argv[i]+1,"wo")==0)
 				{
-				++i;
-				renderSettings.back().waterOpacity=GLfloat(atof(argv[i]));
+				renderSettings.back().waterOpacity=GLfloat(atof(nextArg("-wo")));
 				}
 			else if(strcasecmp(argv[i]+1,"cp")==0)
 				{
-				++i;
-				controlPipeName=argv[i];
+				controlPipeName=nextArg("-cp");
 				}
 			else
 				std::cerr<<"Ignoring unrecognized command line switch "<<argv[i]<<std::endl;
@@ -1655,7 +1606,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setReactionField(reactionField);
 				rsIt->surfaceRenderer->setPhysarumField(physarumField);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
-				rsIt->surfaceRenderer->setAdvectWaterTexture(true);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
 			}
@@ -1682,8 +1632,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	LocalWaterTool::initClass(*Vrui::getToolManager());
 	DEMTool::initClass(*Vrui::getToolManager());
 	SandSculptTool::initClass(*Vrui::getToolManager());
-	if(waterTable!=0)
-		BathymetrySaverTool::initClass(waterTable,*Vrui::getToolManager());
 	addEventTool("Pause Topography",0,0);
 	addEventTool("Set Roughness",0,1);
 	addEventTool("Set Absorption",0,2);
@@ -3501,176 +3449,8 @@ void Sandbox::display(GLContextData& contextData) const
 			glMaterial(GLMaterialEnums::FRONT,rs.surfaceMaterial);
 			}
 		
-		#if 0
-		if(rs.hillshade&&rs.useShadows)
-			{
-			/* Set up OpenGL state: */
-			glPushAttrib(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_ENABLE_BIT|GL_POLYGON_BIT);
-			
-			GLLightTracker& lt=*contextData.getLightTracker();
-			
-			/* Save the currently-bound frame buffer and viewport: */
-			GLint currentFrameBuffer;
-			glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT,&currentFrameBuffer);
-			GLint currentViewport[4];
-			glGetIntegerv(GL_VIEWPORT,currentViewport);
-			
-			/*******************************************************************
-			First rendering pass: Global ambient illumination only
-			*******************************************************************/
-			
-			/* Draw the surface mesh: */
-			surfaceRenderer->glRenderGlobalAmbientHeightMap(dataItem->heightColorMapObject,contextData,textureTracker);
-			
-			/*******************************************************************
-			Second rendering pass: Add local illumination for every light source
-			*******************************************************************/
-			
-			/* Enable additive rendering: */
-			glEnable(GL_BLEND);
-			glBlendFunc(GL_ONE,GL_ONE);
-			glDepthFunc(GL_LEQUAL);
-			glDepthMask(GL_FALSE);
-			
-			for(int lightSourceIndex=0;lightSourceIndex<lt.getMaxNumLights();++lightSourceIndex)
-				if(lt.getLightState(lightSourceIndex).isEnabled())
-					{
-					/***************************************************************
-					First step: Render to the light source's shadow map
-					***************************************************************/
-					
-					/* Set up OpenGL state to render to the shadow map: */
-					glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,dataItem->shadowFramebufferObject);
-					glViewport(0,0,dataItem->shadowBufferSize[0],dataItem->shadowBufferSize[1]);
-					glDepthMask(GL_TRUE);
-					glClear(GL_DEPTH_BUFFER_BIT);
-					glCullFace(GL_FRONT);
-					
-					/*************************************************************
-					Calculate the shadow projection matrix:
-					*************************************************************/
-					
-					/* Get the light source position in eye space: */
-					Geometry::HVector<float,3> lightPosEc;
-					glGetLightfv(GL_LIGHT0+lightSourceIndex,GL_POSITION,lightPosEc.getComponents());
-					
-					/* Transform the light source position to camera space: */
-					Vrui::ONTransform::HVector lightPosCc=Vrui::getDisplayState(contextData).modelviewNavigational.inverseTransform(Vrui::ONTransform::HVector(lightPosEc));
-					
-					/* Calculate the direction vector from the center of the bounding box to the light source: */
-					Point bboxCenter=Geometry::mid(bbox.min,bbox.max);
-					Vrui::Vector lightDirCc=Vrui::Vector(lightPosCc.getComponents())-Vrui::Vector(bboxCenter.getComponents())*lightPosCc[3];
-					
-					/* Build a transformation that aligns the light direction with the positive z axis: */
-					Vrui::ONTransform shadowModelview=Vrui::ONTransform::rotate(Vrui::Rotation::rotateFromTo(lightDirCc,Vrui::Vector(0,0,1)));
-					shadowModelview*=Vrui::ONTransform::translateToOriginFrom(bboxCenter);
-					
-					/* Create a projection matrix, based on whether the light is positional or directional: */
-					PTransform shadowProjection(0.0);
-					if(lightPosEc[3]!=0.0f)
-						{
-						/* Modify the modelview transformation such that the light source is at the origin: */
-						shadowModelview.leftMultiply(Vrui::ONTransform::translate(Vrui::Vector(0,0,-lightDirCc.mag())));
-						
-						/***********************************************************
-						Create a perspective projection:
-						***********************************************************/
-						
-						/* Calculate the perspective bounding box of the surface bounding box in eye space: */
-						Box pBox=Box::empty;
-						for(int i=0;i<8;++i)
-							{
-							Point bc=shadowModelview.transform(bbox.getVertex(i));
-							pBox.addPoint(Point(-bc[0]/bc[2],-bc[1]/bc[2],-bc[2]));
-							}
-						
-						/* Upload the frustum matrix: */
-						double l=pBox.min[0]*pBox.min[2];
-						double r=pBox.max[0]*pBox.min[2];
-						double b=pBox.min[1]*pBox.min[2];
-						double t=pBox.max[1]*pBox.min[2];
-						double n=pBox.min[2];
-						double f=pBox.max[2];
-						shadowProjection.getMatrix()(0,0)=2.0*n/(r-l);
-						shadowProjection.getMatrix()(0,2)=(r+l)/(r-l);
-						shadowProjection.getMatrix()(1,1)=2.0*n/(t-b);
-						shadowProjection.getMatrix()(1,2)=(t+b)/(t-b);
-						shadowProjection.getMatrix()(2,2)=-(f+n)/(f-n);
-						shadowProjection.getMatrix()(2,3)=-2.0*f*n/(f-n);
-						shadowProjection.getMatrix()(3,2)=-1.0;
-						}
-					else
-						{
-						/***********************************************************
-						Create a perspective projection:
-						***********************************************************/
-						
-						/* Transform the bounding box with the modelview transformation: */
-						Box bboxEc=bbox;
-						bboxEc.transform(shadowModelview);
-						
-						/* Upload the ortho matrix: */
-						double l=bboxEc.min[0];
-						double r=bboxEc.max[0];
-						double b=bboxEc.min[1];
-						double t=bboxEc.max[1];
-						double n=-bboxEc.max[2];
-						double f=-bboxEc.min[2];
-						shadowProjection.getMatrix()(0,0)=2.0/(r-l);
-						shadowProjection.getMatrix()(0,3)=-(r+l)/(r-l);
-						shadowProjection.getMatrix()(1,1)=2.0/(t-b);
-						shadowProjection.getMatrix()(1,3)=-(t+b)/(t-b);
-						shadowProjection.getMatrix()(2,2)=-2.0/(f-n);
-						shadowProjection.getMatrix()(2,3)=-(f+n)/(f-n);
-						shadowProjection.getMatrix()(3,3)=1.0;
-						}
-					
-					/* Multiply the shadow modelview matrix onto the shadow projection matrix: */
-					shadowProjection*=shadowModelview;
-					
-					/* Draw the surface into the shadow buffer: */
-					surfaceRenderer->glRenderDepthOnly(shadowProjection,contextData,textureTracker);
-					
-					/* Reset OpenGL state: */
-					glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,currentFrameBuffer);
-					glViewport(currentViewport[0],currentViewport[1],currentViewport[2],currentViewport[3]);
-					glCullFace(GL_BACK);
-					glDepthMask(GL_FALSE);
-					
-					#if SAVEDEPTH
-					/* Save the depth image: */
-					{
-					glBindTexture(GL_TEXTURE_2D,dataItem->shadowDepthTextureObject);
-					GLfloat* depthTextureImage=new GLfloat[dataItem->shadowBufferSize[1]*dataItem->shadowBufferSize[0]];
-					glGetTexImage(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT,GL_FLOAT,depthTextureImage);
-					glBindTexture(GL_TEXTURE_2D,0);
-					Images::RGBImage dti(dataItem->shadowBufferSize[0],dataItem->shadowBufferSize[1]);
-					GLfloat* dtiPtr=depthTextureImage;
-					Images::RGBImage::Color* ciPtr=dti.modifyPixels();
-					for(int y=0;y<dataItem->shadowBufferSize[1];++y)
-						for(int x=0;x<dataItem->shadowBufferSize[0];++x,++dtiPtr,++ciPtr)
-							{
-							GLColor<GLfloat,3> tc(*dtiPtr,*dtiPtr,*dtiPtr);
-							*ciPtr=tc;
-							}
-					delete[] depthTextureImage;
-					Images::writeImageFile(dti,"DepthImage.png");
-					}
-					#endif
-					
-					/* Draw the surface using the shadow texture: */
-					rs.surfaceRenderer->glRenderShadowedIlluminatedHeightMap(dataItem->heightColorMapObject,dataItem->shadowDepthTextureObject,shadowProjection,contextData,textureTracker);
-					}
-			
-			/* Reset OpenGL state: */
-			glPopAttrib();
-			}
-		else
-		#endif
-			{
-			/* Render the surface in a single pass: */
-			rs.surfaceRenderer->renderSinglePass(ds.viewport,projection,ds.modelviewNavigational,contextData,textureTracker);
-			}
+		/* Render the surface in a single pass: */
+		rs.surfaceRenderer->renderSinglePass(ds.viewport,projection,ds.modelviewNavigational,contextData,textureTracker);
 		
 		if(rs.waterRenderer!=0)
 			{
@@ -3899,39 +3679,6 @@ void Sandbox::initContext(GLContextData& contextData) const
 	/* Create a data item and add it to the context: */
 	DataItem* dataItem=new DataItem;
 	contextData.addDataItem(this,dataItem);
-	
-	{
-	/* Save the currently bound frame buffer: */
-	GLint currentFrameBuffer;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT,&currentFrameBuffer);
-	
-	/* Set the default shadow buffer size: */
-	dataItem->shadowBufferSize[0]=1024;
-	dataItem->shadowBufferSize[1]=1024;
-	
-	/* Generate the shadow rendering frame buffer: */
-	glGenFramebuffersEXT(1,&dataItem->shadowFramebufferObject);
-	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,dataItem->shadowFramebufferObject);
-	
-	/* Generate a depth texture for shadow rendering: */
-	glGenTextures(1,&dataItem->shadowDepthTextureObject);
-	glBindTexture(GL_TEXTURE_2D,dataItem->shadowDepthTextureObject);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE_ARB,GL_COMPARE_R_TO_TEXTURE);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC_ARB,GL_LEQUAL);
-	glTexParameteri(GL_TEXTURE_2D,GL_DEPTH_TEXTURE_MODE_ARB,GL_INTENSITY);
-	glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24_ARB,dataItem->shadowBufferSize[0],dataItem->shadowBufferSize[1],0,GL_DEPTH_COMPONENT,GL_UNSIGNED_BYTE,0);
-	glBindTexture(GL_TEXTURE_2D,0);
-	
-	/* Attach the depth texture to the frame buffer object: */
-	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_DEPTH_ATTACHMENT_EXT,GL_TEXTURE_2D,dataItem->shadowDepthTextureObject,0);
-	glDrawBuffer(GL_NONE);
-	glReadBuffer(GL_NONE);
-	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,currentFrameBuffer);
-	}
 	}
 
 VRUI_APPLICATION_RUN(Sandbox)

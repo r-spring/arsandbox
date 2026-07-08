@@ -100,7 +100,7 @@ Starting the ARSandbox may require typing a lengthy command line into a terminal
 To create a shell script, run in a terminal window:
 
 ```sh
-xed ~/src/SARndbox-2.8/RunSARndbox.sh
+xed ~/src/arsandbox/RunSARndbox.sh
 ```
 
 This will open an editor window with an empty file. Paste exactly the following contents into that file:
@@ -109,7 +109,7 @@ This will open an editor window with an empty file. Paste exactly the following 
 #!/bin/bash
 
 # Enter SARndbox directory:
-cd ~/src/SARndbox-2.8
+cd ~/src/arsandbox
 
 # Run SARndbox with proper command line arguments:
 ./bin/SARndbox -uhm -fpv
@@ -118,7 +118,7 @@ cd ~/src/SARndbox-2.8
 Add any command line arguments you normally use to the last line. Then save the file, exit the text editor, and run in the same terminal:
 
 ```sh
-chmod a+x ~/src/SARndbox-2.8/RunSARndbox.sh
+chmod a+x ~/src/arsandbox/RunSARndbox.sh
 ```
 
 This will tell the operating system that the shell script can be executed.
@@ -140,7 +140,7 @@ Terminal=false
 Icon=mate-panel-launcher
 Icon[en_US]=
 Name[en_US]=
-Exec=/home/<username>/src/SARndbox-2.8/RunSARndbox.sh
+Exec=/home/<username>/src/arsandbox/RunSARndbox.sh
 Comment[en_US]=
 Name=Start the ARSandbox
 Comment=
@@ -156,7 +156,7 @@ Now, double-clicking the icon will start the ARSandbox with all command line arg
 
 ## Step 5: Launch the ARSandbox on Login or Boot
 
-To run the ARSandbox as a computational appliance that starts automatically when the PC is powered on, you need to create an auto-login account during Linux installation in [Step 1 in "Software Installation"](software_installation.md#step-1-install-linux), and create a shell script to run the `SARndbox` application as described in [Step 4](#step-4-create-a-desktop-icon-to-launch-the-arsandbox). Then you add that shell script to your user account's start-up list. Select the "Startup Applications" applet in the MATE Control Center, and click the "Add" button next to the list of "Additional startup programs." Into the dialog box that opens, enter a name (such as "Start ARSandbox"), and into the Command field enter the full name of the shell script, i.e., `/home/<username>/src/SARndbox-2.8/RunSARndbox.sh`, where you replace `<username>` with your actual user name.
+To run the ARSandbox as a computational appliance that starts automatically when the PC is powered on, you need to create an auto-login account during Linux installation in [Step 1 in "Software Installation"](software_installation.md#step-1-install-linux), and create a shell script to run the `SARndbox` application as described in [Step 4](#step-4-create-a-desktop-icon-to-launch-the-arsandbox). Then you add that shell script to your user account's start-up list. Select the "Startup Applications" applet in the MATE Control Center, and click the "Add" button next to the list of "Additional startup programs." Into the dialog box that opens, enter a name (such as "Start ARSandbox"), and into the Command field enter the full name of the shell script, i.e., `/home/<username>/src/arsandbox/RunSARndbox.sh`, where you replace `<username>` with your actual user name.
 
 The next time you log into your account, or the next time the PC powers up (if auto-login is enabled), the ARSandbox will start automatically. To exit from the application, for example to run a new projector calibration or do other maintenance tasks, simply press the ++esc++ key.
 
@@ -254,7 +254,7 @@ where `<port name>` is replaced with the name of the actual video output port to
 After the above changes, `SARndbox` will open a second window on the secondary display, but it will still show the same fixed projector view as the main projector, possibly squished due to a different aspect ratio on the secondary display. To allow an independent view on the secondary display, you have to modify the command line in `SARndbox`. The best way to do this is to edit the `RunSARndbox.sh` shell script you created in [Step 4](#step-4-create-a-desktop-icon-to-launch-the-arsandbox). In a terminal window, run:
 
 ```sh
-xed ~/src/SARndbox-2.8/RunSARndbox.sh
+xed ~/src/arsandbox/RunSARndbox.sh
 ```
 
 The simple command line entered in [Step 4](#step-4-create-a-desktop-icon-to-launch-the-arsandbox) only has two arguments:
@@ -278,7 +278,7 @@ On start-up, `SARndbox` will show a default view of the 3D topography in its sec
 After exiting from `SARndbox`, change the command line in the `RunSARndbox.sh` shell script again, this time appending a command to load the view file you just saved. Run in a terminal:
 
 ```sh
-xed ~/src/SARndbox-2.8/RunSARndbox.sh
+xed ~/src/arsandbox/RunSARndbox.sh
 ```
 
 and change the command line to:

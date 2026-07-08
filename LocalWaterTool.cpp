@@ -110,6 +110,8 @@ void LocalWaterTool::initContext(GLContextData& contextData) const
 
 void LocalWaterTool::glRenderActionTransparent(GLContextData& contextData) const
 	{
+	if(application->waterTable==0)
+		return;
 	glPushAttrib(GL_ENABLE_BIT|GL_POLYGON_BIT);
 	
 	/* Go to navigational space: */

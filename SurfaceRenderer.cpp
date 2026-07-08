@@ -392,27 +392,16 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			{
 			/* Declare the water handling functions: */
 			fragmentDeclarations+="\
-				void addWaterColor(in vec2,inout vec4);\n\
-				void addWaterColorAdvected(inout vec4);\n";
+				void addWaterColor(in vec2,inout vec4);\n";
 			
 			/* Compile the water handling shader: */
 			shader.addShader(compileFragmentShader("SurfaceAddWaterColor"));
 			
 			/* Call water coloring function from fragment shader's main function: */
-			if(advectWaterTexture)
-				{
-				fragmentMain+="\
-					/* Modulate the base color with water color: */\n\
-					addWaterColorAdvected(baseColor);\n\
-					\n";
-				}
-			else
-				{
-				fragmentMain+="\
-					/* Modulate the base color with water color: */\n\
-					addWaterColor(gl_FragCoord.xy,baseColor);\n\
-					\n";
-				}
+			fragmentMain+="\
+				/* Modulate the base color with water color: */\n\
+				addWaterColor(gl_FragCoord.xy,baseColor);\n\
+				\n";
 
 			/* Add the crust bloom ("sparkling crustaceans") overlay on top of the water color: */
 			if(crustField!=0)
@@ -488,7 +477,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
 		   four abyss creature uniforms, reactionSampler, physarumSampler). */
-		shader.setNumUniforms(33);
+		shader.setNumUniforms(36);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -667,7 +656,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 dippingBedPlane(Plane::Vector(0,0,1),0.0f),dippingBedThickness(1),
 	 dem(0),demDistScale(1.0f),
 	 illuminate(false),
-	 waterTable(0),crustField(0),reactionField(0),physarumField(0),advectWaterTexture(false),waterOpacity(2.0f),
+	 waterTable(0),crustField(0),reactionField(0),physarumField(0),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
@@ -747,39 +736,6 @@ void SurfaceRenderer::initContext(GLContextData& contextData) const
 	updateSinglePassSurfaceShader(*contextData.getLightTracker(),dataItem);
 	dataItem->surfaceSettingsVersion=surfaceSettingsVersion;
 	dataItem->lightTrackerVersion=contextData.getLightTracker()->getVersion();
-	
-	/* Create the global ambient height map render shader: */
-	dataItem->globalAmbientHeightMapShader.addShader(compileVertexShader("SurfaceGlobalAmbientHeightMapShader"));
-	dataItem->globalAmbientHeightMapShader.addShader(compileFragmentShader("SurfaceGlobalAmbientHeightMapShader"));
-	dataItem->globalAmbientHeightMapShader.link();
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("depthSampler");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("depthProjection");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("basePlane");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("pixelCornerElevationSampler");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("contourLineFactor");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("heightColorMapSampler");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("heightColorMapTransformation");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("waterLevelSampler");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("waterLevelTextureTransformation");
-	dataItem->globalAmbientHeightMapShader.setUniformLocation("waterOpacity");
-	
-	/* Create the shadowed illuminated height map render shader: */
-	dataItem->shadowedIlluminatedHeightMapShader.addShader(compileVertexShader("SurfaceShadowedIlluminatedHeightMapShader"));
-	dataItem->shadowedIlluminatedHeightMapShader.addShader(compileFragmentShader("SurfaceShadowedIlluminatedHeightMapShader"));
-	dataItem->shadowedIlluminatedHeightMapShader.link();
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("depthSampler");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("depthProjection");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("tangentDepthProjection");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("basePlane");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("pixelCornerElevationSampler");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("contourLineFactor");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("heightColorMapSampler");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("heightColorMapTransformation");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("waterLevelSampler");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("waterLevelTextureTransformation");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("waterOpacity");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("shadowTextureSampler");
-	dataItem->shadowedIlluminatedHeightMapShader.setUniformLocation("shadowProjection");
 	}
 
 void SurfaceRenderer::setDrawContourLines(bool newDrawContourLines)
@@ -925,12 +881,6 @@ void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfl
 			fishPositions[i][j]=positions[i][j];
 			fishParams[i][j]=params[i][j];
 			}
-	}
-
-void SurfaceRenderer::setAdvectWaterTexture(bool newAdvectWaterTexture)
-	{
-	advectWaterTexture=false; // newAdvectWaterTexture;
-	++surfaceSettingsVersion;
 	}
 
 void SurfaceRenderer::setWaterOpacity(GLfloat newWaterOpacity)
@@ -1177,226 +1127,3 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 	/* Draw the surface template: */
 	depthImageRenderer->renderSurfaceTemplate(contextData);
 	}
-
-#if 0
-
-void SurfaceRenderer::renderGlobalAmbientHeightMap(GLuint heightColorMapTexture,GLContextData& contextData) const
-	{
-	/* Get the data item: */
-	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
-	
-	/* Check if contour line rendering is enabled: */
-	if(drawContourLines)
-		{
-		/* Run the first rendering pass to create a half-pixel offset texture of surface elevations: */
-		glPrepareContourLines(contextData);
-		}
-	else if(dataItem->contourLineFramebufferObject!=0)
-		{
-		/* Delete the contour line rendering frame buffer: */
-		glDeleteFramebuffersEXT(1,&dataItem->contourLineFramebufferObject);
-		dataItem->contourLineFramebufferObject=0;
-		glDeleteRenderbuffersEXT(1,&dataItem->contourLineDepthBufferObject);
-		dataItem->contourLineDepthBufferObject=0;
-		glDeleteTextures(1,&dataItem->contourLineColorTextureObject);
-		dataItem->contourLineColorTextureObject=0;
-		}
-	
-	/* Bind the global ambient height map shader: */
-	dataItem->globalAmbientHeightMapShader.use();
-	
-	/* Bind the vertex and index buffers: */
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB,dataItem->vertexBuffer);
-	glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB,dataItem->indexBuffer);
-	
-	/* Set up the depth image texture: */
-	if(usePreboundDepthTexture)
-		dataItem->globalAmbientHeightMapShader.uploadUniform(0,0);
-	else
-		{
-		dataItem->globalAmbientHeightMapShader.bindTexture(0,GL_TEXTURE_RECTANGLE_ARB,dataItem->depthTexture,0);
-		
-		/* Check if the texture is outdated: */
-		if(dataItem->depthTextureVersion!=depthImageVersion)
-			{
-			/* Upload the new depth texture: */
-			glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB,0,0,0,size[0],size[1],GL_LUMINANCE,GL_FLOAT,depthImage.getBuffer());
-			
-			/* Mark the depth texture as current: */
-			dataItem->depthTextureVersion=depthImageVersion;
-			}
-		}
-	
-	/* Upload the depth projection matrix: */
-	glUniformMatrix4fvARB(dataItem->globalAmbientHeightMapShader.getUniformLocation(1),1,GL_FALSE,depthProjectionMatrix);
-	
-	/* Upload the base plane equation: */
-	dataItem->globalAmbientHeightMapShader.uploadUniform4v(2,1,basePlaneEq);
-	
-	/* Bind the pixel corner elevation texture: */
-	dataItem->globalAmbientHeightMapShader.bindTexture(1,GL_TEXTURE_RECTANGLE_ARB,dataItem->contourLineColorTextureObject,3);
-	
-	/* Upload the contour line distance factor: */
-	dataItem->globalAmbientHeightMapShader.uploadUniform(4,contourLineFactor);
-	
-	/* Bind the height color map texture: */
-	dataItem->globalAmbientHeightMapShader.bindTexture(2,GL_TEXTURE_1D,heightColorMapTexture,5);
-	
-	/* Upload the height color map texture coordinate transformation: */
-	dataItem->globalAmbientHeightMapShader.uploadUniform(6,heightMapScale,heightMapOffset);
-	
-	if(waterTable!=0)
-		{
-		/* Bind the water level texture: */
-		glActiveTextureARB(GL_TEXTURE3_ARB);
-		//waterTable->bindWaterLevelTexture(contextData);
-		dataItem->globalAmbientHeightMapShader.uploadUniform(7,3);
-		
-		/* Upload the water table texture coordinate matrix: */
-		glUniformMatrix4fvARB(dataItem->globalAmbientHeightMapShader.getUniformLocation(8),1,GL_FALSE,waterTable->getWaterTextureMatrix());
-		
-		/* Upload the water opacity factor: */
-		dataItem->globalAmbientHeightMapShader.uploadUniform(9,waterOpacity);
-		}
-	
-	/* Draw the surface: */
-	typedef GLGeometry::Vertex<void,0,void,0,void,float,3> Vertex;
-	GLVertexArrayParts::enable(Vertex::getPartsMask());
-	glVertexPointer(static_cast<const Vertex*>(0));
-	for(unsigned int y=1;y<size[1];++y)
-		glDrawElements(GL_QUAD_STRIP,size[0]*2,GL_UNSIGNED_INT,static_cast<const GLuint*>(0)+(y-1)*size[0]*2);
-	GLVertexArrayParts::disable(Vertex::getPartsMask());
-	
-	/* Unbind all textures and buffers: */
-	if(waterTable!=0)
-		{
-		glActiveTextureARB(GL_TEXTURE3_ARB);
-		glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
-		}
-	glActiveTextureARB(GL_TEXTURE2_ARB);
-	glBindTexture(GL_TEXTURE_1D,0);
-	glActiveTextureARB(GL_TEXTURE1_ARB);
-	glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
-	if(!usePreboundDepthTexture)
-		{
-		glActiveTextureARB(GL_TEXTURE0_ARB);
-		glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
-		}
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB,0);
-	glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB,0);
-	
-	/* Unbind the global ambient height map shader: */
-	glUseProgramObjectARB(0);
-	}
-
-void SurfaceRenderer::renderShadowedIlluminatedHeightMap(GLuint heightColorMapTexture,GLuint shadowTexture,const PTransform& shadowProjection,GLContextData& contextData) const
-	{
-	/* Get the data item: */
-	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
-	
-	/* Bind the shadowed illuminated height map shader: */
-	dataItem->shadowedIlluminatedHeightMapShader.use();
-	
-	/* Bind the vertex and index buffers: */
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB,dataItem->vertexBuffer);
-	glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB,dataItem->indexBuffer);
-	
-	/* Set up the depth image texture: */
-	if(usePreboundDepthTexture)
-		dataItem->shadowedIlluminatedHeightMapShader.uploadUniform(0,0);
-	else
-		{
-		dataItem->shadowedIlluminatedHeightMapShader.bindTexture(0,GL_TEXTURE_RECTANGLE_ARB,dataItem->depthTexture,0);
-		
-		/* Check if the texture is outdated: */
-		if(dataItem->depthTextureVersion!=depthImageVersion)
-			{
-			/* Upload the new depth texture: */
-			glTexSubImage2D(GL_TEXTURE_RECTANGLE_ARB,0,0,0,size[0],size[1],GL_LUMINANCE,GL_FLOAT,depthImage.getBuffer());
-			
-			/* Mark the depth texture as current: */
-			dataItem->depthTextureVersion=depthImageVersion;
-			}
-		}
-	
-	/* Upload the depth projection matrix: */
-	glUniformMatrix4fvARB(dataItem->shadowedIlluminatedHeightMapShader.getUniformLocation(1),1,GL_FALSE,depthProjectionMatrix);
-	
-	/* Upload the tangent-plane depth projection matrix: */
-	glUniformMatrix4fvARB(dataItem->shadowedIlluminatedHeightMapShader.getUniformLocation(2),1,GL_FALSE,tangentDepthProjectionMatrix);
-	
-	/* Upload the base plane equation: */
-	dataItem->shadowedIlluminatedHeightMapShader.uploadUniform4v(3,1,basePlaneEq);
-	
-	/* Bind the pixel corner elevation texture: */
-	dataItem->shadowedIlluminatedHeightMapShader.bindTexture(1,GL_TEXTURE_RECTANGLE_ARB,dataItem->contourLineColorTextureObject,4);
-	
-	/* Upload the contour line distance factor: */
-	dataItem->shadowedIlluminatedHeightMapShader.uploadUniform(5,contourLineFactor);
-	
-	/* Bind the height color map texture: */
-	dataItem->shadowedIlluminatedHeightMapShader.bindTexture(2,GL_TEXTURE_1D,heightColorMapTexture,6);
-	
-	/* Upload the height color map texture coordinate transformation: */
-	dataItem->shadowedIlluminatedHeightMapShader.uploadUniform(7,heightMapScale,heightMapOffset);
-	
-	if(waterTable!=0)
-		{
-		/* Bind the water level texture: */
-		glActiveTextureARB(GL_TEXTURE3_ARB);
-		//waterTable->bindWaterLevelTexture(contextData);
-		dataItem->shadowedIlluminatedHeightMapShader.uploadUniform(8,3);
-		
-		/* Upload the water table texture coordinate matrix: */
-		glUniformMatrix4fvARB(dataItem->shadowedIlluminatedHeightMapShader.getUniformLocation(9),1,GL_FALSE,waterTable->getWaterTextureMatrix());
-		
-		/* Upload the water opacity factor: */
-		dataItem->shadowedIlluminatedHeightMapShader.uploadUniform(10,waterOpacity);
-		}
-	
-	/* Bind the shadow texture: */
-	dataItem->shadowedIlluminatedHeightMapShader.bindTexture(4,GL_TEXTURE_2D,shadowTexture,11);
-	
-	/* Upload the combined shadow viewport, shadow projection and modelview, and depth projection matrix: */
-	PTransform spdp(1.0);
-	spdp.getMatrix()(0,0)=0.5;
-	spdp.getMatrix()(0,3)=0.5;
-	spdp.getMatrix()(1,1)=0.5;
-	spdp.getMatrix()(1,3)=0.5;
-	spdp.getMatrix()(2,2)=0.5;
-	spdp.getMatrix()(2,3)=0.5;
-	spdp*=shadowProjection;
-	spdp*=depthProjection;
-	dataItem->shadowedIlluminatedHeightMapShader.uploadUniform(12,spdp);
-	
-	/* Draw the surface: */
-	typedef GLGeometry::Vertex<void,0,void,0,void,float,3> Vertex;
-	GLVertexArrayParts::enable(Vertex::getPartsMask());
-	glVertexPointer(static_cast<const Vertex*>(0));
-	for(unsigned int y=1;y<size[1];++y)
-		glDrawElements(GL_QUAD_STRIP,size[0]*2,GL_UNSIGNED_INT,static_cast<const GLuint*>(0)+(y-1)*size[0]*2);
-	GLVertexArrayParts::disable(Vertex::getPartsMask());
-	
-	/* Unbind all textures and buffers: */
-	if(waterTable!=0)
-		{
-		glActiveTextureARB(GL_TEXTURE3_ARB);
-		glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
-		}
-	glActiveTextureARB(GL_TEXTURE2_ARB);
-	glBindTexture(GL_TEXTURE_1D,0);
-	glActiveTextureARB(GL_TEXTURE1_ARB);
-	glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
-	if(!usePreboundDepthTexture)
-		{
-		glActiveTextureARB(GL_TEXTURE0_ARB);
-		glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
-		}
-	glBindBufferARB(GL_ARRAY_BUFFER_ARB,0);
-	glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB,0);
-	
-	/* Unbind the shadowed illuminated height map shader: */
-	glUseProgramObjectARB(0);
-	}
-
-#endif
