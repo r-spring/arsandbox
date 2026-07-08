@@ -1,0 +1,26 @@
+/* EggTriggers.h — pure-logic terrain predicates + egg state engine.
+   No Vrui/OpenGL includes: unit-testable with plain g++. */
+#ifndef EGGTRIGGERS_INCLUDED
+#define EGGTRIGGERS_INCLUDED
+
+#include <vector>
+
+namespace Eggs {
+
+struct GridView // Non-owning view of a row-major float grid
+	{
+	int width,height;
+	const float* data;
+	float at(int x,int y) const
+		{
+		return data[size_t(y)*size_t(width)+size_t(x)];
+		}
+	bool inBounds(int x,int y) const
+		{
+		return x>=0&&x<width&&y>=0&&y<height;
+		}
+	};
+
+}
+
+#endif
