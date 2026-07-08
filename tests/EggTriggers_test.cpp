@@ -70,10 +70,46 @@ static void testGridView(void)
 	CHECK_NEAR(v.at(0,0),1.0f,1e-6);
 	}
 
+static void testDetectCrater(void)
+	{
+	int W=64,H=48;
+	CraterParams cp; cp.rimRadiusCells=6; cp.minDepth=2.0f; cp.minRelief=2.0f;
+	CraterHit hit;
+	/* Volcano: cone with a dip at the summit. */
+	std::vector<float> g=flat(W,H,0.0f);
+	stampCone(g,W,H,32,24,16.0f,12.0f);
+	for(int y=0;y<H;++y)
+		for(int x=0;x<W;++x)
+			{
+			float d=std::sqrt(float((x-32)*(x-32)+(y-24)*(y-24)));
+			if(d<4.0f) g[size_t(y)*size_t(W)+size_t(x)]-=4.0f*(1.0f-d/4.0f)+3.0f;
+			}
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	CHECK(detectCrater(v,cp,hit));
+	CHECK(std::abs(hit.cx-32)<=2&&std::abs(hit.cy-24)<=2);
+	CHECK(hit.rimElev-hit.floorElev>=cp.minDepth);
+	/* Plain cone (no dip): no crater. */
+	std::vector<float> g2=flat(W,H,0.0f);
+	stampCone(g2,W,H,32,24,16.0f,12.0f);
+	GridView v2; v2.width=W; v2.height=H; v2.data=g2.data();
+	CHECK(!detectCrater(v2,cp,hit));
+	/* Pit in flat ground (no relief): no crater. */
+	std::vector<float> g3=flat(W,H,6.0f);
+	for(int y=0;y<H;++y)
+		for(int x=0;x<W;++x)
+			{
+			float d=std::sqrt(float((x-32)*(x-32)+(y-24)*(y-24)));
+			if(d<4.0f) g3[size_t(y)*size_t(W)+size_t(x)]-=5.0f*(1.0f-d/4.0f);
+			}
+	GridView v3; v3.width=W; v3.height=H; v3.data=g3.data();
+	CHECK(!detectCrater(v3,cp,hit));
+	}
+
 int main(void)
 	{
 	testGridView();
 	testFindPeaks();
+	testDetectCrater();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);

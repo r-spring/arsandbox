@@ -53,4 +53,62 @@ std::vector<Peak> findPeaks(const GridView& g,float minProminence,int minSeparat
 	return result;
 	}
 
+bool detectCrater(const GridView& g,const CraterParams& p,CraterHit& out)
+	{
+	bool found=false;
+	float bestDepth=0.0f;
+	int R=p.rimRadiusCells;
+	for(int y=R;y<g.height-R;++y)
+		for(int x=R;x<g.width-R;++x)
+			{
+			float c=g.at(x,y);
+			/* Window minimum check (cheap reject via 4 direct neighbors first): */
+			if(g.at(x-1,y)<c||g.at(x+1,y)<c||g.at(x,y-1)<c||g.at(x,y+1)<c) continue;
+			bool isMin=true;
+			for(int dy=-R;dy<=R&&isMin;++dy)
+				for(int dx=-R;dx<=R&&isMin;++dx)
+					{
+					if(dx==0&&dy==0) continue;
+					if(g.inBounds(x+dx,y+dy)&&g.at(x+dx,y+dy)<c) isMin=false;
+					}
+			if(!isMin) continue;
+			/* Rim ring at R: fully enclosed and high enough. */
+			float rimMin=3.4e38f,rimSum=0.0f;
+			bool enclosed=true;
+			for(int k=0;k<kRingSamples;++k)
+				{
+				double a=2.0*kPi*double(k)/double(kRingSamples);
+				int sx=x+int(std::lround(std::cos(a)*R));
+				int sy=y+int(std::lround(std::sin(a)*R));
+				if(!g.inBounds(sx,sy)) { enclosed=false; break; }
+				float s=g.at(sx,sy);
+				rimSum+=s;
+				if(s<rimMin) rimMin=s;
+				}
+			if(!enclosed||rimMin-c<p.minDepth) continue;
+			float rimMean=rimSum/float(kRingSamples);
+			/* Relief: rim mean well above the 2R surroundings. */
+			float outSum=0.0f;
+			int outSeen=0;
+			for(int k=0;k<kRingSamples;++k)
+				{
+				double a=2.0*kPi*double(k)/double(kRingSamples);
+				int sx=x+int(std::lround(std::cos(a)*2*R));
+				int sy=y+int(std::lround(std::sin(a)*2*R));
+				if(!g.inBounds(sx,sy)) continue;
+				outSum+=g.at(sx,sy);
+				++outSeen;
+				}
+			if(outSeen<8) continue;
+			if(rimMean-outSum/float(outSeen)<p.minRelief) continue;
+			float depth=rimMin-c;
+			if(!found||depth>bestDepth)
+				{
+				found=true; bestDepth=depth;
+				out.cx=x; out.cy=y; out.rimElev=rimMean; out.floorElev=c;
+				}
+			}
+	return found;
+	}
+
 }

@@ -30,6 +30,21 @@ struct Peak
 
 std::vector<Peak> findPeaks(const GridView& elev,float minProminence,int minSeparationCells);
 
+struct CraterParams
+	{
+	int rimRadiusCells;
+	float minDepth;
+	float minRelief;
+	};
+
+struct CraterHit
+	{
+	int cx,cy;
+	float rimElev,floorElev;
+	};
+
+bool detectCrater(const GridView& elev,const CraterParams& p,CraterHit& out);
+
 }
 
 #endif
