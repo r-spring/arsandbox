@@ -807,6 +807,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),
+	 eggEngine(0),eggScanInterval(0.75),eggBathymetry(0),eggWaterLevel(0),eggWaterDepth(0),eggNextScanTime(0.0),eggGridsFresh(false),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -913,6 +914,16 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double physarumAgeGrowRate=cfg.retrieveValue<double>("./physarumAgeGrowRate",0.5);
 	double physarumAgeDecayRate=cfg.retrieveValue<double>("./physarumAgeDecayRate",0.25);
 	physarumReadbackInterval=cfg.retrieveValue<double>("./physarumWaterReadbackInterval",0.25);
+	/* Easter-egg trigger watcher configuration (off by default; the engine is only
+	   constructed below when eggsEnabled && the water simulation exists): */
+	bool eggsEnabled=cfg.retrieveValue<bool>("./eggsEnabled",false);
+	eggScanInterval=cfg.retrieveValue<double>("./eggScanInterval",0.75);
+	Eggs::EggEngineConfig eggCfg;
+	eggCfg.crater.rimRadiusCells=cfg.retrieveValue<int>("./eggCraterRimRadius",6);
+	eggCfg.crater.minDepth=GLfloat(cfg.retrieveValue<double>("./eggCraterMinDepth",1.5));
+	eggCfg.crater.minRelief=GLfloat(cfg.retrieveValue<double>("./eggCraterMinRelief",2.0));
+	eggCfg.deepDigThreshold=GLfloat(cfg.retrieveValue<double>("./eggDeepDigThreshold",-8.0));
+	eggCfg.flatHold=cfg.retrieveValue<double>("./eggFlatHold",8.0);
 	/* Auto-seeding so an unattended festival loop never sits blank: drop a
 	   handful of seeds at startup, then add one ambient seed every interval so
 	   long loops keep regenerating as the pattern settles/decays. This seeds
@@ -1478,6 +1489,20 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		physarumNodeDepthThreshold=physarumNodeDepthCm*sf;
 		physarumNodeWaterAmplify=physarumNodeWaterAmplifyCfg;
 
+		/* Create the easter-egg trigger watcher (own throttled readback buffers,
+		   sized exactly like the Physarum overlay's grids above; the drain in
+		   display() is a verbatim clone of the Physarum drain, so eggWaterDepth
+		   is the wxh cell-centered grid the same conversion loop writes): */
+		if(eggsEnabled)
+			{
+			eggBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
+			eggWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+			eggWaterDepth=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+			eggEngine=new Eggs::EggEngine(eggCfg);
+			eggNextScanTime=0.0;
+			eggGridsFresh=false;
+			}
+
 		/* Auto-seed so the field never sits blank in an unattended loop. These
 		   seeds queue in the field's ring buffer (size 16) and get stamped on the
 		   first rendered frame, so keep the startup burst within the ring so none
@@ -1708,6 +1733,12 @@ Sandbox::~Sandbox(void)
 	delete[] physarumBathymetry;
 	delete[] physarumWaterLevel;
 	delete[] physarumWaterDepth;
+	/* Deactivate any in-flight egg grid read-back before freeing its buffers: */
+	eggGridRequest.getRequest();
+	delete eggEngine;
+	delete[] eggBathymetry;
+	delete[] eggWaterLevel;
+	delete[] eggWaterDepth;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -1910,6 +1941,21 @@ void Sandbox::physarumReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData
 	{
 	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
 	thisPtr->physarumBathymetryReady=true;
+	}
+
+void Sandbox::eggReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData)
+	{
+	/* Called from display() once the egg grids have been read back; flag a fresh
+	   readback for the next frame() to evaluate (mirrors physarumReadBackCallback): */
+	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
+	thisPtr->eggGridsFresh=true;
+	}
+
+void Sandbox::dispatchEggPayoff(const Eggs::EggEvent& event)
+	{
+	/* Log-only payoff for now (Task 9 adds the visual reactions): */
+	static const char* names[Eggs::NumEggs]={"Volcano","TwinPeaks","Lagoon","Flat","DeepDig"};
+	Misc::formattedLogNote("Sandbox: easter egg %s fired at (%.1f, %.1f), value %.2f",names[event.id],event.x,event.y,event.value);
 	}
 
 void Sandbox::frame(void)
@@ -2584,6 +2630,37 @@ void Sandbox::frame(void)
 			{
 			if(physarumGridRequest.requestGrids(physarumBathymetry,physarumWaterLevel,0,&Sandbox::physarumReadBackCallback,this))
 				physarumNextReadbackTime=now+physarumReadbackInterval;
+			}
+		}
+
+	/* Easter-egg watcher: evaluate a completed readback, then request the next one
+	   on a slow cadence (same throttled GridRequest mechanism as the Physarum
+	   readback above; eggEngine!=0 already implies waterTable!=0, so getSize() is
+	   safe here). The drain in display() fills eggBathymetry/eggWaterDepth and
+	   flags eggGridsFresh via eggReadBackCallback: */
+	if(eggEngine!=0)
+		{
+		double now=Vrui::getApplicationTime();
+		if(eggGridsFresh)
+			{
+			eggGridsFresh=false;
+			const Size& wts=waterTable->getSize();
+			Eggs::GridView elev;
+			elev.width=int(wts[0])-1;
+			elev.height=int(wts[1])-1;
+			elev.data=eggBathymetry;
+			Eggs::GridView depth;
+			depth.width=int(wts[0]);
+			depth.height=int(wts[1]);
+			depth.data=eggWaterDepth;
+			std::vector<Eggs::EggEvent> fired=eggEngine->evaluate(elev,&depth,now);
+			for(std::vector<Eggs::EggEvent>::iterator fIt=fired.begin();fIt!=fired.end();++fIt)
+				dispatchEggPayoff(*fIt);
+			}
+		if(now>=eggNextScanTime)
+			{
+			if(eggGridRequest.requestGrids(eggBathymetry,eggWaterLevel,0,&Sandbox::eggReadBackCallback,this))
+				eggNextScanTime=now+eggScanInterval;
 			}
 		}
 
@@ -3439,6 +3516,38 @@ void Sandbox::frame(void)
 					if(sculptHaveFrame)
 						depthImageRenderer->setDepthImage(sculptBaseFrame);
 					}
+				else if(isToken(tokens[0],"eggs"))
+					{
+					/* eggs on|off — enable/disable every egg predicate at once */
+					if(tokens.size()==2&&eggEngine!=0)
+						for(int i=0;i<Eggs::NumEggs;++i)
+							eggEngine->setEnabled(Eggs::EggId(i),isToken(tokens[1],"on"));
+					}
+				else if(isToken(tokens[0],"eggStatus"))
+					{
+					/* eggStatus — log each egg's lifecycle state */
+					if(eggEngine!=0)
+						{
+						static const char* names[Eggs::NumEggs]={"Volcano","TwinPeaks","Lagoon","Flat","DeepDig"};
+						for(int i=0;i<Eggs::NumEggs;++i)
+							Misc::formattedLogNote("Sandbox: egg %s: %s",names[i],eggEngine->stateName(Eggs::EggId(i)));
+						}
+					}
+				else if(isToken(tokens[0],"eggFire"))
+					{
+					/* eggFire <id> — manually dispatch an egg's payoff for testing */
+					if(tokens.size()==2&&eggEngine!=0)
+						{
+						int id=atoi(tokens[1].c_str());
+						if(id>=0&&id<Eggs::NumEggs)
+							{
+							Eggs::EggEvent e;
+							e.id=Eggs::EggId(id);
+							e.x=320.0f; e.y=240.0f; e.x2=e.y2=0.0f; e.value=0.0f;
+							dispatchEggPayoff(e);
+							}
+						}
+					}
 				else
 					std::cerr<<"Unrecognized control pipe command "<<tokens[0]<<std::endl;
 				}
@@ -3632,6 +3741,41 @@ void Sandbox::display(GLContextData& contextData) const
 					double depth=double(physarumWaterLevel[std::size_t(y)*std::size_t(W)+std::size_t(x)])-b;
 					if(depth<0.0)depth=0.0;
 					physarumWaterDepth[std::size_t(y)*std::size_t(W)+std::size_t(x)]=float(depth);
+					}
+			}
+		}
+
+	/* Drain the easter-egg grid request (own instance; a deliberate verbatim clone
+	   of the Physarum drain above, with eggReadBackCallback flagging eggGridsFresh
+	   in place of the Physarum terrain-changed bookkeeping): */
+	if(waterTable!=0)
+		{
+		GridRequest::Request request=eggGridRequest.getRequest();
+		if(request.isActive()&&request.bathymetryBuffer!=0)
+			waterTable->readBathymetryTexture(contextData,textureTracker,request.bathymetryBuffer);
+		if(request.isActive()&&request.waterLevelBuffer!=0)
+			waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
+		if(request.isActive())
+			{
+			request.complete(); // Fires eggReadBackCallback, which sets eggGridsFresh=true
+
+			/* eggWaterLevel just got refreshed with the raw water SURFACE height
+			   (bathymetry+depth), not depth. Convert it into eggWaterDepth by
+			   subtracting the interpolated bathymetry at each cell (4-vertex average),
+			   clamped so dry cells never read as negative depth: */
+			const Size& wts=waterTable->getSize();
+			int W=int(wts[0]),H=int(wts[1]),eW=W-1,eH=H-1;
+			for(int y=0;y<H;++y)
+				for(int x=0;x<W;++x)
+					{
+					int ix=x; if(ix<0)ix=0; else if(ix>=eW)ix=eW-1;
+					int iy=y; if(iy<0)iy=0; else if(iy>=eH)iy=eH-1;
+					int x0=ix>0?ix-1:0,x1=ix,y0=iy>0?iy-1:0,y1=iy;
+					double b=0.25*(double(eggBathymetry[y0*eW+x0])+double(eggBathymetry[y0*eW+x1])
+					              +double(eggBathymetry[y1*eW+x0])+double(eggBathymetry[y1*eW+x1]));
+					double depth=double(eggWaterLevel[std::size_t(y)*std::size_t(W)+std::size_t(x)])-b;
+					if(depth<0.0)depth=0.0;
+					eggWaterDepth[std::size_t(y)*std::size_t(W)+std::size_t(x)]=float(depth);
 					}
 			}
 		}
