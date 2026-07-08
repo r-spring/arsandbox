@@ -60,32 +60,39 @@ Methods of class ReactionField:
 *******************************/
 
 ReactionField::ReactionField(const Size& sSize,const WaterTable2* sWaterTable)
-	:size(sSize),
-	 waterTable(sWaterTable),
-	 timeScale(1.0f),
-	 numStepsPerFrame(10),
+		:size(sSize),
+		 waterTable(sWaterTable),
+		 timeScale(1.0f),
+		 numStepsPerFrame(14),
 	 enabled(true),
 	 resetVersion(1), // Starts ahead of DataItem's 0 so the state is cleared on the first step
 	 seedCounter(0)
 	{
-	/* Default to a unit elevation range until the caller sets the real one: */
-	elevationRange[0]=0.0f;
-	elevationRange[1]=1.0f;
+		/* Default to a unit elevation range until the caller sets the real one: */
+		elevationRange[0]=0.0f;
+		elevationRange[1]=1.0f;
+		squidTarget[0]=0.0f;
+		squidTarget[1]=0.0f;
+		squidTarget[2]=1.0f;
+		squidTarget[3]=0.0f;
+		squidWorm[0]=0.0f;
+		squidWorm[1]=0.0f;
+		squidWorm[2]=0.0f;
+		squidWorm[3]=0.0f;
+		wormElevations[0]=1.0f;
+		wormElevations[1]=3.0f;
+		wormElevations[2]=-9.0f;
 
-	/* Default height-coupled Gray-Scott regimes. Kill rate is U-SHAPED across
-	   elevation — HIGH near water / low ground AND at the highest peaks, LOW in
-	   the mid band — so the extremes dissolve into sparse spots while the middle
-	   grows a dense connected labyrinth. Feed rises with elevation to separate
-	   the three pattern families further:
-	   low (near water) = tight isolated spots / mitosis,
-	   mid              = coral labyrinth (dense connected maze),
-	   high (peaks)     = open holes / broken coral: */
-	feedRates[0]=0.0380f;
-	feedRates[1]=0.0540f;
+	/* Default height-coupled Gray-Scott regimes. The low anchor is a real
+	   floor kill zone for the -10cm base plane; the mid/high anchors stay in
+	   active but non-filling ranges so seeded patterns keep breaking up instead
+	   of settling into a solid sheet. */
+	feedRates[0]=0.0120f;
+	feedRates[1]=0.0440f;
 	feedRates[2]=0.0620f;
-	killRates[0]=0.0660f;
-	killRates[1]=0.0590f;
-	killRates[2]=0.0655f;
+	killRates[0]=0.0880f;
+	killRates[1]=0.0640f;
+	killRates[2]=0.0670f;
 	}
 
 ReactionField::~ReactionField(void)
@@ -107,14 +114,15 @@ void ReactionField::initContext(GLContextData& contextData) const
 	DataItem* dataItem=new DataItem;
 	contextData.addDataItem(this,dataItem);
 
-	/* Create an initial buffer: pure substrate (U=1), no activator (V=0): */
+		/* Create an initial buffer: pure substrate (U=1), no activator (V=0),
+		   no recent-water recovery marker: */
 	unsigned int numCells=size[0]*size[1];
 	GLfloat* buffer=new GLfloat[numCells*4];
 	for(unsigned int i=0;i<numCells;++i)
 		{
 		buffer[i*4+0]=1.0f; // U
 		buffer[i*4+1]=0.0f; // V
-		buffer[i*4+2]=0.0f;
+			buffer[i*4+2]=0.0f; // Recent-water recovery memory
 		buffer[i*4+3]=0.0f;
 		}
 
@@ -151,9 +159,13 @@ void ReactionField::initContext(GLContextData& contextData) const
 	dataItem->updateShader.addShader(compileVertexShader("ReactionFieldShader"));
 	dataItem->updateShader.addShader(compileFragmentShader("ReactionUpdateShader"));
 	dataItem->updateShader.link();
-	dataItem->updateShader.setNumUniforms(7);
+	dataItem->updateShader.setNumUniforms(11);
 	dataItem->updateShader.setUniformLocation("reactionSampler");
 	dataItem->updateShader.setUniformLocation("bathymetrySampler");
+	dataItem->updateShader.setUniformLocation("quantitySampler");
+	dataItem->updateShader.setUniformLocation("squidTarget");
+	dataItem->updateShader.setUniformLocation("squidWorm");
+	dataItem->updateShader.setUniformLocation("wormElevations");
 	dataItem->updateShader.setUniformLocation("elevMin");
 	dataItem->updateShader.setUniformLocation("elevRangeInv");
 	dataItem->updateShader.setUniformLocation("feedRates");
@@ -174,6 +186,45 @@ void ReactionField::setRegimes(const GLfloat newFeedRates[3],const GLfloat newKi
 		feedRates[i]=newFeedRates[i];
 		killRates[i]=newKillRates[i];
 		}
+	}
+
+void ReactionField::setSquidTarget(GLfloat x,GLfloat y,GLfloat radius,GLfloat strength)
+	{
+	squidTarget[0]=x;
+	squidTarget[1]=y;
+	squidTarget[2]=radius>1.0f?radius:1.0f;
+	squidWorm[0]=x;
+	squidWorm[1]=y;
+	squidWorm[2]=x;
+	squidWorm[3]=y;
+	if(strength<0.0f)
+		strength=0.0f;
+	else if(strength>1.0f)
+		strength=1.0f;
+	squidTarget[3]=strength;
+	}
+
+void ReactionField::setSquidWorm(GLfloat squidX,GLfloat squidY,GLfloat anchorX,GLfloat anchorY,GLfloat tipX,GLfloat tipY,GLfloat width,GLfloat strength)
+	{
+	squidTarget[0]=squidX;
+	squidTarget[1]=squidY;
+	squidTarget[2]=width>1.0f?width:1.0f;
+	if(strength<0.0f)
+		strength=0.0f;
+	else if(strength>1.0f)
+		strength=1.0f;
+	squidTarget[3]=strength;
+	squidWorm[0]=anchorX;
+	squidWorm[1]=anchorY;
+	squidWorm[2]=tipX;
+	squidWorm[3]=tipY;
+	}
+
+void ReactionField::setSquidWormElevations(GLfloat landElevation,GLfloat killStartElevation,GLfloat killFullElevation)
+	{
+	wormElevations[0]=landElevation;
+	wormElevations[1]=killStartElevation;
+	wormElevations[2]=killFullElevation;
 	}
 
 void ReactionField::setTimeScale(GLfloat newTimeScale)
@@ -272,8 +323,9 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 		for(unsigned int si=first;si<seedCounter;++si)
 			{
 			const Seed& s=seedRing[si%seedRingSize];
-			/* Seed drops activator (U=0.5,V=0.25); wipe clears to pure substrate
-			   (U=1,V=0) so the pattern is erased and then regrows. */
+				/* Seed drops activator (U=0.5,V=0.25); explicit wipes clear to
+				   pure substrate without dry-recovery memory. Water-driven wipes
+				   set recovery memory in the update shader. */
 			if(s.isWipe)
 				glClearColor(1.0f,0.0f,0.0f,0.0f);
 			else
@@ -310,7 +362,17 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 		/* Uniform 1: read-only terrain from the water table: */
 		dataItem->updateShader.uploadUniform(waterTable->bindBathymetryTexture(contextData,textureTracker,false));
 
-		/* Uniforms 2..6: elevation mapping and Gray-Scott parameters: */
+		/* Uniform 2: live water surface height; wet cells wipe the activator: */
+		dataItem->updateShader.uploadUniform(waterTable->bindQuantityTexture(contextData,textureTracker,false));
+
+		/* Uniform 3: abyss squid attractor for deep-water worm growth: */
+		dataItem->updateShader.uploadUniform4v(1,squidTarget);
+
+		/* Uniforms 4..5: land-anchored worm path and its elevation thresholds: */
+		dataItem->updateShader.uploadUniform4v(1,squidWorm);
+		dataItem->updateShader.uploadUniform3v(1,wormElevations);
+
+		/* Uniforms 6..10: elevation mapping and Gray-Scott parameters: */
 		GLfloat range=elevationRange[1]-elevationRange[0];
 		if(range<1.0e-6f)
 			range=1.0e-6f;

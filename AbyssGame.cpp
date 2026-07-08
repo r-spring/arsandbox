@@ -38,10 +38,23 @@ static const float WHALE_SPEED_DESCEND   = 6.0f;  // nav-cells / s in DESCEND
 static const float WHALE_SPEED_WANDER    = 2.0f;  // nav-cells / s in WANDER
 static const float WHALE_SPEED_ENGAGE    = 8.0f;  // nav-cells / s closing in ENGAGE
 static const float KRAKEN_SPEED_DRIFT    = 0.5f;  // nav-cells / s drift in LURK/REVEALED
+static const float KRAKEN_WORM_AVOID_SPEED = 1.1f; // extra nav-cells / s when the RD worm gets close
+static const float KRAKEN_CHASE_GLIDE_SPEED = KRAKEN_SPEED_DRIFT; // keep old calm squid drift speed
+static const float KRAKEN_CHASE_PULSE_SPEED = KRAKEN_SPEED_DRIFT*2.0f; // 2x speed during prey-directed kicks
+static const float KRAKEN_CHASE_PULSE_INTERVAL_MIN = 1.8f; // seconds between kicks
+static const float KRAKEN_CHASE_PULSE_INTERVAL_MAX = 3.2f;
+static const float KRAKEN_CHASE_PULSE_MIN_CM = 1.0f; // random kick distance in physical cm
+static const float KRAKEN_CHASE_PULSE_MAX_CM = 2.5f;
+static const double SQUID_REGEN_INTERVAL = 90.0; // seconds per added squid
+static const int   FISH_TARGET_COUNT     = 18;
+static const float FISH_SPEED            = 1.15f; // nav-cells / s
+static const float FISH_NEIGHBOR_RADIUS  = 7.0f;
+static const float FISH_SEPARATION_RADIUS= 1.4f;
+static const float FISH_SQUID_AVOID_RADIUS=7.0f;
 static const float ENGAGE_RADIUS         = 4.0f;  // nav-cells; triggers ENGAGE from DESCEND
 static const float FIGHT_RADIUS          = 2.0f;  // nav-cells; triggers FIGHT from ENGAGE
-static const float FIGHT_DURATION_MIN    = 3.0f;  // seconds minimum fight lock
-static const float FIGHT_DURATION_MAX    = 6.0f;  // seconds maximum fight lock
+static const float FIGHT_DURATION_MIN    = 6.0f;  // seconds minimum fight lock
+static const float FIGHT_DURATION_MAX    = 6.0f;  // fixed: last 3s are three swallow bites
 static const float FIGHT_FLASH_FREQ      = 4.0f;  // Hz; fightFlash pulse frequency
 static const float RESPAWN_DELAY         = 5.0f;  // seconds before loser respawns
 static const float WANDER_TURN_INTERVAL  = 2.5f;  // seconds between wander direction changes
@@ -78,6 +91,17 @@ static const float FIGHT_LUNGE_WIDTH       = 0.14f; // fraction of duration each
 static const float FIGHT_LUNGE_FRACS[3]    = {0.75f,0.45f,0.15f};
 static const float FIGHT_FLASH_LUNGE_GAIN  = 0.6f;  // extra fightFlash added at a lunge peak
 static const float FIGHT_FLASH_SHIMMER     = 0.35f; // low-level 4Hz shimmer amplitude between lunges
+static const float FIGHT_BEAT_CLASH_END    = 0.20f; // phase split: orbiting telegraph -> bite
+static const float FIGHT_BEAT_BITE_END     = 0.32f; // phase split: bite -> grapple
+static const float FIGHT_BEAT_GRAPPLE_END  = 0.50f; // swallow starts halfway: 3 bites over 3s
+static const float FIGHT_BITE_SNAP_FRAC    = 0.28f; // contact frame for hit-stop + shockwave
+static const float FIGHT_HIT_STOP          = 0.15f; // seconds; freezes only the two combatants
+static const float FIGHT_WHALE_MOUTH_DIST  = 1.15f; // nav cells in front of whale centre
+static const float FIGHT_WHALE_MOUTH_SIDE  = -0.18f;// nav cells below jaw line in heading frame
+static const float FIGHT_GRAPPLE_FLANK     = 0.42f; // squid hold distance from whale jaw side
+static const float FIGHT_GRAPPLE_JAW_BACK  = 0.22f; // nav cells behind mouth while struggling
+static const float FIGHT_SWALLOW_PULL_IN   = 0.85f; // nav cells from mouth back into throat
+static const float FIGHT_STRUGGLE_WOBBLE   = 0.25f; // nav cells, grapple thrash amplitude
 
 /* ---- Victory lap (upgrade 2) ---- */
 static const float VICTORY_DURATION        = 2.5f;  // seconds of celebratory circling
@@ -112,9 +136,10 @@ Methods of class AbyssGame:
 
 AbyssGame::AbyssGame(unsigned int randomSeed)
 	:numWhales(1),numKrakens(0),
-	 squidDepthThreshold(-12.0f),cellsPerSquid(24),maxSquids(5),targetSquids(0),
+	 squidDepthThreshold(-12.0f),cellsPerSquid(24),maxSquids(6),targetSquids(0),
+	 terrainCellAreaCm2(0.0f),squidAreaPerSquidCm2(3.0f),squidRegenTimer(SQUID_REGEN_INTERVAL),
 	 huntIntervalMin(120.0f),huntIntervalMax(180.0f),
-	 squidRespawnMin(120.0f),squidRespawnMax(180.0f),
+	 squidRespawnMin(90.0f),squidRespawnMax(90.0f),
 	 huntEscapeChance(0.0f),
 	 manualTimer(0.0),manualDirX(0.0f),manualDirY(0.0f),
 	 rng(randomSeed),
@@ -393,6 +418,10 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	c.glow    =WANDER_GLOW;
 	c.fightFlash=0.0f;
 	c.mouth   =0.0f;
+	c.fightPhase=0.0f;
+	c.ingest  =0.0f;
+	c.grapple =0.0f;
+	c.wormPressure=0.0f;
 	c.animPhase =0.0f;
 
 	CreaturePriv p;
@@ -445,6 +474,19 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	c.state=WHALE_WANDER;
 	p.telegraphTimer=0.0;
 	p.inkTimer     =0.0;
+	p.holdTimer    =0.0;
+	p.bitePingFired=false;
+	p.wormCapture  =false;
+	p.wormAvoidX=0.0f;
+	p.wormAvoidY=0.0f;
+	p.wormAvoidRadius=1.0f;
+	p.wormAvoidStrength=0.0f;
+	p.chasePulseTimer=0.0;
+	p.chasePulseActive=0.0;
+	p.chasePulseDistance=0.0f;
+	p.chasePulseTravel=0.0f;
+	p.chaseDirX=1.0f;
+	p.chaseDirY=0.0f;
 	std::uniform_real_distribution<double> firstHuntDist(20.0,45.0);
 	p.huntTimer=firstHuntDist(rng); // first hunt fires sooner than the steady cadence
 
@@ -462,6 +504,10 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	c.glow    =0.1f;
 	c.fightFlash=0.0f;
 	c.mouth   =0.0f;
+	c.fightPhase=0.0f;
+	c.ingest  =0.0f;
+	c.grapple =0.0f;
+	c.wormPressure=0.0f;
 	c.animPhase =0.0f;
 
 	CreaturePriv p;
@@ -511,11 +557,201 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.telegraphTimer=0.0;
 	p.inkTimer     =0.0;
 	p.huntTimer    =0.0; // unused for squids
+	p.holdTimer    =0.0;
+	p.bitePingFired=false;
+	p.wormCapture  =false;
+	p.wormAvoidX=0.0f;
+	p.wormAvoidY=0.0f;
+	p.wormAvoidRadius=1.0f;
+	p.wormAvoidStrength=0.0f;
+	std::uniform_real_distribution<double> chaseDist(KRAKEN_CHASE_PULSE_INTERVAL_MIN,
+	    KRAKEN_CHASE_PULSE_INTERVAL_MAX);
+	p.chasePulseTimer=chaseDist(rng);
+	p.chasePulseActive=0.0;
+	p.chasePulseDistance=0.0f;
+	p.chasePulseTravel=0.0f;
+	p.chaseDirX=std::cos(c.heading);
+	p.chaseDirY=std::sin(c.heading);
 
 	if(index<static_cast<int>(creatures.size()))
 		{ creatures[index]=c; priv[index]=p; }
 	else
 		{ creatures.push_back(c); priv.push_back(p); }
+	}
+
+void AbyssGame::initFish(int index,NavField& navField)
+	{
+	Fish f;
+	float fx=static_cast<float>(navField.getWidth())*0.5f;
+	float fy=static_cast<float>(navField.getHeight())*0.5f;
+	findDeepSpawn(navField,fx,fy);
+
+	std::uniform_real_distribution<float> jit(-8.0f,8.0f);
+	for(int attempt=0;attempt<12;++attempt)
+		{
+		float tx=fx+jit(rng);
+		float ty=fy+jit(rng);
+		if(navField.isNavigable(tx,ty))
+			{
+			fx=tx;
+			fy=ty;
+			break;
+			}
+		}
+
+	std::uniform_real_distribution<float> angleDist(0.0f,2.0f*3.14159265358979f);
+	std::uniform_real_distribution<float> scaleDist(0.74f,1.08f);
+	std::uniform_real_distribution<float> glowDist(0.55f,0.90f);
+	float a=angleDist(rng);
+	f.x=fx;
+	f.y=fy;
+	f.heading=a;
+	f.animPhase=angleDist(rng);
+	f.scale=scaleDist(rng);
+	f.glow=glowDist(rng);
+
+	FishPriv fp;
+	fp.vx=std::cos(a)*FISH_SPEED;
+	fp.vy=std::sin(a)*FISH_SPEED;
+
+	if(index<static_cast<int>(fish.size()))
+		{ fish[index]=f; fishPriv[index]=fp; }
+	else
+		{ fish.push_back(f); fishPriv.push_back(fp); }
+	}
+
+bool AbyssGame::nearestFish(float x,float y,float& outX,float& outY,float& outDist2) const
+	{
+	bool found=false;
+	float best=std::numeric_limits<float>::max();
+	for(std::vector<Fish>::const_iterator fIt=fish.begin();fIt!=fish.end();++fIt)
+		{
+		float dx=fIt->x-x;
+		float dy=fIt->y-y;
+		float d2=dx*dx+dy*dy;
+		if(d2<best)
+			{
+			best=d2;
+			outX=fIt->x;
+			outY=fIt->y;
+			found=true;
+			}
+		}
+	outDist2=best;
+	return found;
+	}
+
+void AbyssGame::updateFish(double dt,NavField& navField)
+	{
+	if(static_cast<int>(fish.size())<FISH_TARGET_COUNT)
+		while(static_cast<int>(fish.size())<FISH_TARGET_COUNT)
+			initFish(static_cast<int>(fish.size()),navField);
+	else if(static_cast<int>(fish.size())>FISH_TARGET_COUNT)
+		{
+		fish.resize(FISH_TARGET_COUNT);
+		fishPriv.resize(FISH_TARGET_COUNT);
+		}
+
+	for(int i=0;i<static_cast<int>(fish.size());++i)
+		{
+		Fish& f=fish[i];
+		FishPriv& fp=fishPriv[i];
+		float sepX=0.0f,sepY=0.0f,alignX=0.0f,alignY=0.0f,cohX=0.0f,cohY=0.0f;
+		int neighbors=0;
+		for(int j=0;j<static_cast<int>(fish.size());++j)
+			{
+			if(i==j) continue;
+			const Fish& o=fish[j];
+			float dx=o.x-f.x;
+			float dy=o.y-f.y;
+			float d2=dx*dx+dy*dy;
+			if(d2<FISH_NEIGHBOR_RADIUS*FISH_NEIGHBOR_RADIUS)
+				{
+				++neighbors;
+				alignX+=fishPriv[j].vx;
+				alignY+=fishPriv[j].vy;
+				cohX+=o.x;
+				cohY+=o.y;
+				if(d2<FISH_SEPARATION_RADIUS*FISH_SEPARATION_RADIUS&&d2>1.0e-4f)
+					{
+					float inv=1.0f/std::sqrt(d2);
+					sepX-=dx*inv;
+					sepY-=dy*inv;
+					}
+				}
+			}
+
+		float ax=0.0f,ay=0.0f;
+		if(neighbors>0)
+			{
+			float invN=1.0f/static_cast<float>(neighbors);
+			float al=std::sqrt(alignX*alignX+alignY*alignY);
+			if(al>1.0e-4f)
+				{
+				ax+=(alignX/al*FISH_SPEED-fp.vx)*0.75f;
+				ay+=(alignY/al*FISH_SPEED-fp.vy)*0.75f;
+				}
+			ax+=(cohX*invN-f.x)*0.08f;
+			ay+=(cohY*invN-f.y)*0.08f;
+			ax+=sepX*1.25f;
+			ay+=sepY*1.25f;
+			}
+
+		for(int k=numWhales;k<numWhales+numKrakens&&k<static_cast<int>(creatures.size());++k)
+			{
+			if(creatures[k].state==KRAKEN_RESPAWN) continue;
+			float dx=f.x-creatures[k].x;
+			float dy=f.y-creatures[k].y;
+			float d2=dx*dx+dy*dy;
+			if(d2<FISH_SQUID_AVOID_RADIUS*FISH_SQUID_AVOID_RADIUS&&d2>1.0e-4f)
+				{
+				float d=std::sqrt(d2);
+				float s=1.0f-d/FISH_SQUID_AVOID_RADIUS;
+				ax+=dx/d*s*2.8f;
+				ay+=dy/d*s*2.8f;
+				}
+			}
+
+		fp.vx+=ax*static_cast<float>(dt);
+		fp.vy+=ay*static_cast<float>(dt);
+		float v=std::sqrt(fp.vx*fp.vx+fp.vy*fp.vy);
+		if(v<0.15f)
+			{
+			std::uniform_real_distribution<float> angleDist(0.0f,2.0f*3.14159265358979f);
+			float a=angleDist(rng);
+			fp.vx=std::cos(a)*FISH_SPEED;
+			fp.vy=std::sin(a)*FISH_SPEED;
+			v=FISH_SPEED;
+			}
+		fp.vx=fp.vx/v*FISH_SPEED;
+		fp.vy=fp.vy/v*FISH_SPEED;
+
+		float nx=f.x+fp.vx*static_cast<float>(dt);
+		float ny=f.y+fp.vy*static_cast<float>(dt);
+		float maxX=static_cast<float>(navField.getWidth() -1);
+		float maxY=static_cast<float>(navField.getHeight()-1);
+		if(nx<0.0f) nx=0.0f;
+		if(nx>maxX) nx=maxX;
+		if(ny<0.0f) ny=0.0f;
+		if(ny>maxY) ny=maxY;
+		if(!navField.isNavigable(nx,ny))
+			{
+			fp.vx=-fp.vx;
+			fp.vy=-fp.vy;
+			nx=f.x+fp.vx*static_cast<float>(dt)*0.5f;
+			ny=f.y+fp.vy*static_cast<float>(dt)*0.5f;
+			if(nx<0.0f) nx=0.0f;
+			if(nx>maxX) nx=maxX;
+			if(ny<0.0f) ny=0.0f;
+			if(ny>maxY) ny=maxY;
+			if(!navField.isNavigable(nx,ny))
+				findDeepSpawn(navField,nx,ny);
+			}
+		f.x=nx;
+		f.y=ny;
+		f.heading=std::atan2(fp.vy,fp.vx);
+		f.animPhase+=static_cast<float>(dt)*(5.0f+3.0f*v/FISH_SPEED);
+		}
 	}
 
 /* ---------------------------------------------------------------
@@ -638,11 +874,15 @@ float AbyssGame::krakenStrength(int kIdx,NavField& navField) const
 void AbyssGame::resolveFight(int wIdx,int kIdx,NavField& navField)
 	{
 	(void)navField;
-	/* Emit the sonar ping / shockwave at the catch location — this is the hook
-	   the renderer forwards to waveBurst, which wipes the RD pattern. */
-	pendingPing=true;
-	pingX_=(creatures[wIdx].x+creatures[kIdx].x)*0.5f;
-	pingY_=(creatures[wIdx].y+creatures[kIdx].y)*0.5f;
+	/* Emit a fallback sonar ping only if the bite-contact frame did not already
+	   fire one. Normally the impact shockwave/RD wipe happens at jaw contact,
+	   before the swallow visually finishes. */
+	if(!priv[wIdx].bitePingFired)
+		{
+		pendingPing=true;
+		pingX_=(creatures[wIdx].x+creatures[kIdx].x)*0.5f;
+		pingY_=(creatures[wIdx].y+creatures[kIdx].y)*0.5f;
+		}
 
 	/* The blue whale ALWAYS wins (unless a rare escape is enabled): the squid is
 	   caught, inks, and respawns after a couple of minutes; the whale returns to
@@ -653,6 +893,9 @@ void AbyssGame::resolveFight(int wIdx,int kIdx,NavField& navField)
 		{
 		creatures[kIdx].state=KRAKEN_RESPAWN;
 		creatures[kIdx].glow =0.0f;
+		creatures[kIdx].fightPhase=0.0f;
+		creatures[kIdx].ingest=0.0f;
+		creatures[kIdx].grapple=0.0f;
 		std::uniform_real_distribution<float> rsp(squidRespawnMin,squidRespawnMax);
 		priv[kIdx].respawnTimer=rsp(rng);
 		priv[kIdx].inkTimer=SQUID_INK_DURATION; // ink puff on capture (render hook)
@@ -662,14 +905,26 @@ void AbyssGame::resolveFight(int wIdx,int kIdx,NavField& navField)
 		/* Squid slips back into the deep; no capture this cycle. */
 		creatures[kIdx].state=KRAKEN_LURK;
 		creatures[kIdx].glow =0.1f;
+		creatures[kIdx].fightPhase=0.0f;
+		creatures[kIdx].ingest=0.0f;
+		creatures[kIdx].grapple=0.0f;
 		}
 	creatures[kIdx].fightFlash=0.0f;
-	priv[kIdx].fightPartner=-1;
+		priv[kIdx].fightPartner=-1;
+		priv[kIdx].holdTimer=0.0;
+		priv[kIdx].bitePingFired=false;
+		priv[kIdx].wormCapture=false;
 
 	creatures[wIdx].state=WHALE_WANDER;
 	creatures[wIdx].glow =VICTORY_GLOW;
 	creatures[wIdx].fightFlash=0.0f;
+	creatures[wIdx].fightPhase=0.0f;
+	creatures[wIdx].ingest=0.0f;
+	creatures[wIdx].grapple=0.0f;
 	priv[wIdx].fightPartner=-1;
+	priv[wIdx].holdTimer=0.0;
+	priv[wIdx].bitePingFired=false;
+	priv[wIdx].wormCapture=false;
 	priv[wIdx].victoryTimer=VICTORY_DURATION; // celebratory circle on the way up
 	std::uniform_real_distribution<double> huntDist(huntIntervalMin,huntIntervalMax);
 	priv[wIdx].huntTimer=huntDist(rng);
@@ -707,6 +962,58 @@ inline float lungeIntensity(float frac01)
 	return best;
 	}
 
+inline float clamp01(float x)
+	{
+	if(x<0.0f) return 0.0f;
+	if(x>1.0f) return 1.0f;
+	return x;
+	}
+
+inline float smooth01(float x)
+	{
+	x=clamp01(x);
+	return x*x*(3.0f-2.0f*x);
+	}
+
+inline float easeInCubic(float x)
+	{
+	x=clamp01(x);
+	return x*x*x;
+	}
+
+inline float easeOutCubic(float x)
+	{
+	x=1.0f-clamp01(x);
+	return 1.0f-x*x*x;
+	}
+
+inline void clearFightVisuals(AbyssGame::Creature& c)
+	{
+	c.fightPhase=0.0f;
+	c.ingest=0.0f;
+	c.grapple=0.0f;
+	}
+
+inline void clampToNav(float& x,float& y,const NavField& navField)
+	{
+	float maxX=static_cast<float>(navField.getWidth() -1);
+	float maxY=static_cast<float>(navField.getHeight()-1);
+	if(x<0.0f) x=0.0f;
+	if(x>maxX) x=maxX;
+	if(y<0.0f) y=0.0f;
+	if(y>maxY) y=maxY;
+	}
+
+inline void whaleMouthPoint(const AbyssGame::Creature& whale,float& mx,float& my)
+	{
+	float fwdX=std::cos(whale.heading);
+	float fwdY=std::sin(whale.heading);
+	float sideX=-fwdY;
+	float sideY= fwdX;
+	mx=whale.x+fwdX*FIGHT_WHALE_MOUTH_DIST+sideX*FIGHT_WHALE_MOUTH_SIDE;
+	my=whale.y+fwdY*FIGHT_WHALE_MOUTH_DIST+sideY*FIGHT_WHALE_MOUTH_SIDE;
+	}
+
 } // anonymous namespace
 
 /* ---------------------------------------------------------------
@@ -727,11 +1034,16 @@ void AbyssGame::stepFightOrbit(int i,double dt,NavField& navField)
 		if(frac01<0.0f) frac01=0.0f;
 		if(frac01>1.0f) frac01=1.0f;
 		}
+	c.fightPhase=frac01;
+	c.ingest=0.0f;
+	c.grapple=0.0f;
 
-	/* Angular speed ramps up as the fight runs down (frac01 -> 1). */
+	/* Angular speed ramps up as the fight runs down (frac01 -> 1). The
+	   later bite/grapple/swallow beats still use this as a moving base so
+	   the pair does not look numerically pinned in place. */
 	float omega=FIGHT_ORBIT_SPEED_MIN
 	    +(FIGHT_ORBIT_SPEED_MAX-FIGHT_ORBIT_SPEED_MIN)*frac01;
-	p.orbitAngle+=omega*static_cast<float>(dt);
+	p.orbitAngle+=omega*static_cast<float>(dt)*(frac01<FIGHT_BEAT_CLASH_END?1.0f:0.35f);
 	while(p.orbitAngle> ABYSS_PI) p.orbitAngle-=ABYSS_TWO_PI;
 	while(p.orbitAngle<-ABYSS_PI) p.orbitAngle+=ABYSS_TWO_PI;
 
@@ -742,22 +1054,23 @@ void AbyssGame::stepFightOrbit(int i,double dt,NavField& navField)
 
 	float ca=std::cos(p.orbitAngle);
 	float sa=std::sin(p.orbitAngle);
-	float nx=p.orbitCx+radius*ca;
-	float ny=p.orbitCy+radius*sa;
+	float orbitX=p.orbitCx+radius*ca;
+	float orbitY=p.orbitCy+radius*sa;
+	clampToNav(orbitX,orbitY,navField);
 
-	/* Clamp to the grid (orbit may relax navigability like ENGAGE does). */
-	float maxX=static_cast<float>(navField.getWidth() -1);
-	float maxY=static_cast<float>(navField.getHeight()-1);
-	if(nx<0.0f) nx=0.0f;
-	if(nx>maxX) nx=maxX;
-	if(ny<0.0f) ny=0.0f;
-	if(ny>maxY) ny=maxY;
-	c.x=nx;
-	c.y=ny;
+	int partner=p.fightPartner;
+	Creature* other=(partner>=0&&partner<static_cast<int>(creatures.size()))?&creatures[partner]:0;
+	Creature* whale=(c.species==0)?&c:(other!=0&&other->species==0?other:0);
+	Creature* squid=(c.species==1)?&c:(other!=0&&other->species==1?other:0);
 
-	/* Heading tracks the orbital (tangential) motion so the renderer shows the
-	   creature banking around its opponent; +90 deg from the radial bearing. */
-	c.heading=std::atan2(sa,ca)+0.5f*ABYSS_PI;
+	if(other==0||whale==0||squid==0)
+		{
+		c.x=orbitX;
+		c.y=orbitY;
+		c.heading=std::atan2(sa,ca)+0.5f*ABYSS_PI;
+		c.fightFlash=0.0f;
+		return;
+		}
 
 	/* fightFlash: low-level 4 Hz shimmer between lunges, spiking at each lunge. */
 	float phase=static_cast<float>(p.fightTimer*FIGHT_FLASH_FREQ);
@@ -765,10 +1078,185 @@ void AbyssGame::stepFightOrbit(int i,double dt,NavField& navField)
 	float flash=shimmer+FIGHT_FLASH_LUNGE_GAIN*lunge;
 	if(flash<0.0f) flash=0.0f;
 	if(flash>1.0f) flash=1.0f;
-	c.fightFlash=flash;
 
-	c.glow=FIGHT_GLOW;
-	c.animPhase+=static_cast<float>(WHALE_SPEED_ENGAGE*dt)*(0.5f+lunge);
+	/* CLASH: the old circling duel, with a wider whale gape as telegraph. */
+	if(frac01<FIGHT_BEAT_CLASH_END)
+		{
+		c.x=orbitX;
+		c.y=orbitY;
+		c.heading=std::atan2(sa,ca)+0.5f*ABYSS_PI;
+		c.fightFlash=flash;
+		if(c.species==0)
+			c.mouth=0.78f+0.20f*std::sin(frac01*ABYSS_TWO_PI*2.0f);
+		}
+	else if(frac01<FIGHT_BEAT_BITE_END)
+		{
+		/* BITE: whale snaps shut while the squid is pulled to the jaw. */
+		float biteT=(frac01-FIGHT_BEAT_CLASH_END)/(FIGHT_BEAT_BITE_END-FIGHT_BEAT_CLASH_END);
+		biteT=clamp01(biteT);
+		float snapFlash=std::exp(-std::pow((frac01-FIGHT_BITE_SNAP_FRAC)/0.035f,2.0f));
+		c.fightFlash=std::min(1.0f,flash*0.55f+snapFlash);
+
+		if(c.species==0)
+			{
+			float dx=other->x-c.x;
+			float dy=other->y-c.y;
+			float d=std::sqrt(dx*dx+dy*dy);
+			if(d>1.0e-4f)
+				{
+				c.heading=std::atan2(dy,dx);
+				float biteLunge=0.55f*easeInCubic(biteT);
+				c.x=orbitX+dx/d*biteLunge;
+				c.y=orbitY+dy/d*biteLunge;
+				clampToNav(c.x,c.y,navField);
+				}
+			else
+				{
+				c.x=orbitX;
+				c.y=orbitY;
+				}
+			float closeT=smooth01((frac01-(FIGHT_BITE_SNAP_FRAC-0.035f))/0.09f);
+			c.mouth=1.0f-closeT;
+
+			if(!p.bitePingFired&&frac01>=FIGHT_BITE_SNAP_FRAC)
+				{
+				float mx,my;
+				whaleMouthPoint(c,mx,my);
+				clampToNav(mx,my,navField);
+				pendingPing=true;
+				pingX_=mx;
+				pingY_=my;
+				p.holdTimer=FIGHT_HIT_STOP;
+				p.bitePingFired=true;
+				if(partner>=0&&partner<static_cast<int>(priv.size()))
+					{
+					priv[partner].holdTimer=FIGHT_HIT_STOP;
+					priv[partner].bitePingFired=true;
+					creatures[partner].fightFlash=1.0f;
+					}
+				c.fightFlash=1.0f;
+				}
+			}
+		else
+			{
+			float mx,my;
+			whaleMouthPoint(*whale,mx,my);
+			clampToNav(mx,my,navField);
+			float pull=smooth01(biteT);
+			c.x=orbitX+(mx-orbitX)*pull;
+			c.y=orbitY+(my-orbitY)*pull;
+			clampToNav(c.x,c.y,navField);
+			float throatX=mx-std::cos(whale->heading)*FIGHT_SWALLOW_PULL_IN;
+			float throatY=my-std::sin(whale->heading)*FIGHT_SWALLOW_PULL_IN;
+			c.heading=std::atan2(throatY-c.y,throatX-c.x);
+			c.glow=FIGHT_GLOW;
+			}
+		}
+	else if(frac01<FIGHT_BEAT_GRAPPLE_END)
+		{
+		/* GRAPPLE: the squid fights back while held near the whale's jaw. */
+		float gripT=(frac01-FIGHT_BEAT_BITE_END)/(FIGHT_BEAT_GRAPPLE_END-FIGHT_BEAT_BITE_END);
+		gripT=smooth01(gripT);
+		float wob=std::sin(static_cast<float>(p.fightTimer)*ABYSS_TWO_PI*6.0f);
+		float fwdX=std::cos(whale->heading);
+		float fwdY=std::sin(whale->heading);
+		float sideX=-fwdY;
+		float sideY= fwdX;
+		float side=((squid->x-whale->x)*sideX+(squid->y-whale->y)*sideY)>=0.0f?1.0f:-1.0f;
+		float mx,my;
+		whaleMouthPoint(*whale,mx,my);
+		clampToNav(mx,my,navField);
+		float flankX=mx-fwdX*FIGHT_GRAPPLE_JAW_BACK+sideX*side*FIGHT_GRAPPLE_FLANK;
+		float flankY=my-fwdY*FIGHT_GRAPPLE_JAW_BACK+sideY*side*FIGHT_GRAPPLE_FLANK;
+		flankX+=fwdX*wob*FIGHT_STRUGGLE_WOBBLE*0.45f;
+		flankY+=fwdY*std::cos(static_cast<float>(p.fightTimer)*ABYSS_TWO_PI*4.5f)*FIGHT_STRUGGLE_WOBBLE*0.45f;
+		clampToNav(flankX,flankY,navField);
+
+		if(c.species==0)
+			{
+			c.x=whale->x-sideX*side*wob*0.08f+fwdX*wob*0.04f;
+			c.y=whale->y-sideY*side*wob*0.08f+fwdY*wob*0.04f;
+			clampToNav(c.x,c.y,navField);
+			c.mouth=0.18f+0.10f*(0.5f+0.5f*wob);
+			c.fightFlash=std::min(1.0f,0.45f+0.45f*gripT+0.25f*std::fabs(wob));
+			}
+		else
+			{
+			c.x=flankX;
+			c.y=flankY;
+			float throatX=mx-fwdX*FIGHT_SWALLOW_PULL_IN;
+			float throatY=my-fwdY*FIGHT_SWALLOW_PULL_IN;
+			c.heading=std::atan2(throatY-c.y,throatX-c.x);
+			c.grapple=gripT;
+			c.fightFlash=std::min(1.0f,0.45f+0.55f*gripT);
+			}
+		}
+	else
+		{
+		/* SWALLOW: three literal bites, one per second. The squid stays
+		   anchored at the mouth and loses one third of its body per bite, so
+		   the full body no longer overlays the whale while being eaten. */
+		float swallowRaw=(frac01-FIGHT_BEAT_GRAPPLE_END)/(1.0f-FIGHT_BEAT_GRAPPLE_END);
+		swallowRaw=clamp01(swallowRaw);
+		float biteClock=swallowRaw*3.0f;
+		if(biteClock>2.999f) biteClock=2.999f;
+		float biteIndex=std::floor(biteClock);
+		float biteFrac=biteClock-biteIndex;
+		float biteClose=smooth01((biteFrac-0.48f)/0.32f);
+		float bitePulse=std::exp(-std::pow((biteFrac-0.72f)/0.075f,2.0f));
+		float eaten=(biteIndex+biteClose)/3.0f;
+		if(swallowRaw>0.985f)
+			eaten=1.0f;
+		float mx,my;
+		whaleMouthPoint(*whale,mx,my);
+		clampToNav(mx,my,navField);
+		float fwdX=std::cos(whale->heading);
+		float fwdY=std::sin(whale->heading);
+		float sideX=-fwdY;
+		float sideY= fwdX;
+		float side=((squid->x-whale->x)*sideX+(squid->y-whale->y)*sideY)>=0.0f?1.0f:-1.0f;
+		float outside=0.56f*(1.0f-eaten);
+		float jawX=mx-fwdX*(FIGHT_GRAPPLE_JAW_BACK+outside)+sideX*side*FIGHT_GRAPPLE_FLANK*0.45f*(1.0f-eaten);
+		float jawY=my-fwdY*(FIGHT_GRAPPLE_JAW_BACK+outside)+sideY*side*FIGHT_GRAPPLE_FLANK*0.45f*(1.0f-eaten);
+		float throatX=mx-fwdX*FIGHT_SWALLOW_PULL_IN;
+		float throatY=my-fwdY*FIGHT_SWALLOW_PULL_IN;
+		if(c.species==0)
+			{
+			c.mouth=0.08f+0.56f*(1.0f-biteClose);
+			if(eaten>=0.999f)
+				c.mouth=0.0f;
+			c.fightFlash=std::min(1.0f,0.25f+0.75f*bitePulse);
+			float dx=mx-c.x;
+			float dy=my-c.y;
+			if(dx*dx+dy*dy>1.0e-4f)
+				c.heading=std::atan2(dy,dx);
+			}
+		else
+			{
+			float intoThroat=smooth01(eaten);
+			c.x=jawX+(throatX-jawX)*intoThroat;
+			c.y=jawY+(throatY-jawY)*intoThroat;
+			clampToNav(c.x,c.y,navField);
+			c.heading=std::atan2(throatY-c.y,throatX-c.x);
+			c.grapple=1.0f-smooth01(swallowRaw/0.30f);
+			c.ingest=swallowRaw;
+			c.fightFlash=std::min(0.55f,0.10f+0.45f*bitePulse*(1.0f-eaten));
+			c.glow=FIGHT_GLOW*(1.0f-0.85f*eaten);
+			}
+		}
+
+	if(c.heading> ABYSS_PI) c.heading-=ABYSS_TWO_PI;
+	if(c.heading<-ABYSS_PI) c.heading+=ABYSS_TWO_PI;
+	if(!(c.species==1&&frac01>=FIGHT_BEAT_GRAPPLE_END))
+		c.glow=FIGHT_GLOW;
+	float animRate=static_cast<float>(WHALE_SPEED_ENGAGE)*(0.5f+lunge);
+	if(c.species==1&&frac01>=FIGHT_BEAT_GRAPPLE_END)
+		{
+		float swallowRaw=(frac01-FIGHT_BEAT_GRAPPLE_END)/(1.0f-FIGHT_BEAT_GRAPPLE_END);
+		swallowRaw=clamp01(swallowRaw);
+		animRate*=0.08f+0.18f*(1.0f-swallowRaw);
+		}
+	c.animPhase+=animRate*static_cast<float>(dt);
 	}
 
 /* ---------------------------------------------------------------
@@ -811,6 +1299,8 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 			break;
 		}
 	c.mouth+=(mouthTarget-c.mouth)*std::min(1.0f,static_cast<float>(dt)*8.0f);
+	if(c.state!=WHALE_FIGHT)
+		clearFightVisuals(c);
 
 	/* Manual joystick control: while a recent whaleControl command keeps
 	   manualTimer alive, the player steers the whale directly and the
@@ -884,14 +1374,25 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				c.state=WHALE_WANDER;
 				c.glow =WANDER_GLOW;
 				c.fightFlash=0.0f;
+				clearFightVisuals(c);
 				p.fightPartner=-1;
 				return;
 				}
 
-			/* Circling duel: both combatants orbit their cached midpoint on
-			   opposite sides, ramping angular speed and lunging inward at
-			   fixed points; stepFightOrbit writes position/heading/flash. */
+			if(p.holdTimer>0.0)
+				{
+				p.holdTimer-=dt;
+				if(p.holdTimer<0.0)
+					p.holdTimer=0.0;
+				c.fightFlash=1.0f;
+				return;
+				}
+
+			/* Whale owns the fight clock; the squid mirrors this timer in its
+			   own FIGHT handler so the pair stays on the same beat. */
 			p.fightTimer-=dt;
+			priv[p.fightPartner].fightTimer=p.fightTimer;
+			priv[p.fightPartner].fightDuration=p.fightDuration;
 			stepFightOrbit(i,dt,navField);
 
 			if(p.fightTimer<=0.0)
@@ -1209,37 +1710,54 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 			float dy=target.y-c.y;
 			float d2=dx*dx+dy*dy;
 
-			if(d2<FIGHT_RADIUS*FIGHT_RADIUS)
-				{
-				/* Trigger FIGHT on both sides and set up the circling duel:
-				   cache the shared orbit centre (their midpoint) and seed each
-				   combatant's orbital phase from its bearing to that centre so
-				   they start on opposite sides and bank around each other. */
-				std::uniform_real_distribution<float> fightDurDist(
-				    FIGHT_DURATION_MIN,FIGHT_DURATION_MAX);
-				double dur=fightDurDist(rng);
-				int k=p.fightPartner;
+				if(d2<FIGHT_RADIUS*FIGHT_RADIUS)
+					{
+					/* Trigger FIGHT on both sides and set up the circling duel:
+					   cache the shared orbit centre (their midpoint) and seed each
+					   combatant's orbital phase from its bearing to that centre so
+					   they start on opposite sides and bank around each other. When
+					   the RD worm has already caught the squid, skip the duel beats
+					   and enter at the swallow phase. */
+					std::uniform_real_distribution<float> fightDurDist(
+					    FIGHT_DURATION_MIN,FIGHT_DURATION_MAX);
+					double dur=fightDurDist(rng);
+					int k=p.fightPartner;
+					bool wormCapture=p.wormCapture||priv[k].wormCapture;
+					double startFrac=wormCapture?double(FIGHT_BEAT_GRAPPLE_END):0.0;
+					double startTimer=dur*(1.0-startFrac);
 
-				float cx=(c.x+creatures[k].x)*0.5f;
-				float cy=(c.y+creatures[k].y)*0.5f;
+					float cx=(c.x+creatures[k].x)*0.5f;
+					float cy=(c.y+creatures[k].y)*0.5f;
 
-				c.state=WHALE_FIGHT;
-				c.glow =FIGHT_GLOW;
-				p.fightTimer   =dur;
-				p.fightDuration=dur;
-				p.orbitCx=cx;
-				p.orbitCy=cy;
-				p.orbitAngle=std::atan2(c.y-cy,c.x-cx);
+					c.state=WHALE_FIGHT;
+					c.glow =FIGHT_GLOW;
+					p.fightTimer   =startTimer;
+					p.fightDuration=dur;
+					p.holdTimer    =0.0;
+					p.bitePingFired=wormCapture;
+					p.wormCapture  =false;
+					p.orbitCx=cx;
+					p.orbitCy=cy;
+					p.orbitAngle=std::atan2(c.y-cy,c.x-cx);
+					c.fightPhase=static_cast<float>(startFrac);
+					c.ingest=0.0f;
+					c.grapple=0.0f;
 
-				creatures[k].state=KRAKEN_FIGHT;
-				creatures[k].glow =FIGHT_GLOW;
-				priv[k].fightTimer   =dur;
-				priv[k].fightDuration=dur;
-				priv[k].fightPartner =i;
-				priv[k].orbitCx=cx;
-				priv[k].orbitCy=cy;
-				priv[k].orbitAngle=std::atan2(creatures[k].y-cy,creatures[k].x-cx);
-				return;
+					creatures[k].state=KRAKEN_FIGHT;
+					creatures[k].glow =FIGHT_GLOW;
+					priv[k].fightTimer   =startTimer;
+					priv[k].fightDuration=dur;
+					priv[k].fightPartner =i;
+					priv[k].holdTimer    =0.0;
+					priv[k].bitePingFired=wormCapture;
+					priv[k].wormCapture  =false;
+					priv[k].orbitCx=cx;
+					priv[k].orbitCy=cy;
+					priv[k].orbitAngle=std::atan2(creatures[k].y-cy,creatures[k].x-cx);
+					creatures[k].fightPhase=static_cast<float>(startFrac);
+					creatures[k].ingest=0.0f;
+					creatures[k].grapple=0.0f;
+					return;
 				}
 
 			/* Close in. */
@@ -1267,6 +1785,8 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 	CreaturePriv& p=priv[i];
 
 	static const float TWO_PI=6.28318530717959f;
+	if(c.state!=KRAKEN_FIGHT)
+		clearFightVisuals(c);
 
 	switch(c.state)
 		{
@@ -1301,14 +1821,23 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 				c.state=KRAKEN_LURK;
 				c.glow =KRAKEN_FLARE_GLOW_BASE;
 				c.fightFlash=0.0f;
+				clearFightVisuals(c);
 				p.fightPartner=-1;
 				return;
 				}
 
-			/* Mirror the whale's circling duel from the kraken's cached orbit
-			   phase (seeded half a turn apart). Fight resolution is handled by
-			   the whale side to avoid a double-call. */
-			p.fightTimer-=dt;
+			if(p.holdTimer>0.0)
+				{
+				p.holdTimer-=dt;
+				if(p.holdTimer<0.0)
+					p.holdTimer=0.0;
+				c.fightFlash=1.0f;
+				return;
+				}
+
+			/* Mirror the whale's choreographed fight phase from the squid's
+			   cached orbit phase. Fight resolution and clock decrement are
+			   handled by the whale side to avoid double-calling. */
 			stepFightOrbit(i,dt,navField);
 			return;
 			}
@@ -1320,19 +1849,28 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 			   (a bad startup placement, or a visitor piled sand on top of it),
 			   slip away to fresh deep water instead of lurking invisibly on
 			   land forever. */
-			if(!navField.isNavigable(c.x,c.y))
-				{
-				float rx,ry;
-				if(findDeepSpawn(navField,rx,ry))
+				if(!navField.isNavigable(c.x,c.y))
+					{
+					float rx,ry;
+					if(findDeepSpawn(navField,rx,ry))
 					{
 					c.x=rx;
 					c.y=ry;
 					navDirty=true;
+						}
 					}
-				}
 
-			/* Victory lap (upgrade 2): a just-won kraken circles tightly and
-			   brightly for VICTORY_DURATION before sinking back to lurking.
+				if(p.wormCapture)
+					{
+					c.state=KRAKEN_REVEALED;
+					c.glow=REVEALED_GLOW;
+					c.fightFlash=0.75f;
+					c.animPhase+=KRAKEN_SPEED_DRIFT*0.15f*static_cast<float>(dt);
+					return;
+					}
+
+				/* Victory lap (upgrade 2): a just-won kraken circles tightly and
+				   brightly for VICTORY_DURATION before sinking back to lurking.
 			   Runs before the reveal/drift logic so it isn't interrupted. */
 			if(p.victoryTimer>0.0)
 				{
@@ -1418,23 +1956,85 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 					}
 				}
 
-			/* Slow drift within basin. */
-			p.wanderTimer-=dt;
-			if(p.wanderTimer<=0.0)
+			/* Prey pulse: pick the nearest fish only at the start of a kick,
+			   then travel a random 1-2.5cm at 2x speed before gliding again. */
+			if(p.chasePulseActive<=0.0)
 				{
-				std::uniform_real_distribution<float> angleDist(0.0f,TWO_PI);
-				p.wanderAngle=angleDist(rng);
-				std::uniform_real_distribution<double> timerDist(1.5,4.0);
-				p.wanderTimer=timerDist(rng);
+				p.chasePulseTimer-=dt;
+				if(p.chasePulseTimer<=0.0)
+					{
+					float fx,fy,fd2;
+					if(nearestFish(c.x,c.y,fx,fy,fd2))
+						{
+						float dx=fx-c.x;
+						float dy=fy-c.y;
+						float d=std::sqrt(dx*dx+dy*dy);
+						if(d>1.0e-4f)
+							{
+							p.chaseDirX=dx/d;
+							p.chaseDirY=dy/d;
+							}
+						}
+					else
+						{
+						std::uniform_real_distribution<float> angleDist(0.0f,TWO_PI);
+						float a=angleDist(rng);
+						p.chaseDirX=std::cos(a);
+						p.chaseDirY=std::sin(a);
+						}
+					float navCellAreaCm2=0.0f;
+					if(terrainCellAreaCm2>0.0f&&hintW>0&&hintH>0&&navField.getWidth()>0&&navField.getHeight()>0)
+						navCellAreaCm2=terrainCellAreaCm2*float(hintW*hintH)/float(navField.getWidth()*navField.getHeight());
+					float navCellCm=navCellAreaCm2>1.0e-6f?std::sqrt(navCellAreaCm2):1.0f;
+					std::uniform_real_distribution<float> pulseDist(KRAKEN_CHASE_PULSE_MIN_CM,KRAKEN_CHASE_PULSE_MAX_CM);
+					p.chasePulseDistance=pulseDist(rng)/navCellCm;
+					p.chasePulseTravel=0.0f;
+					p.chasePulseActive=1.0;
+					std::uniform_real_distribution<double> timerDist(KRAKEN_CHASE_PULSE_INTERVAL_MIN,
+					    KRAKEN_CHASE_PULSE_INTERVAL_MAX);
+					p.chasePulseTimer=timerDist(rng);
+					}
 				}
 
-			float diff=p.wanderAngle-c.heading;
+			float kick=p.chasePulseActive>0.0?1.0f:0.0f;
+			float chaseAngle=std::atan2(p.chaseDirY,p.chaseDirX);
+			float diff=chaseAngle-c.heading;
 			while(diff> 3.14159265f) diff-=TWO_PI;
 			while(diff<-3.14159265f) diff+=TWO_PI;
-			c.heading+=2.0f*static_cast<float>(dt)*diff;
+			c.heading+=(1.2f+4.2f*kick)*static_cast<float>(dt)*diff;
 
-			/* Drift, but keep within navigable cells when possible. */
-			float speed=KRAKEN_SPEED_DRIFT;
+			/* Slight RD-worm avoidance: if the reaction runner gets close, the
+			   squid turns away and kicks a little harder without becoming a
+			   full-speed flee behavior. */
+			float wormPressure=0.0f;
+			if(p.wormAvoidStrength>0.001f)
+				{
+				float ax=c.x-p.wormAvoidX;
+				float ay=c.y-p.wormAvoidY;
+				float ad=std::sqrt(ax*ax+ay*ay);
+				float radius=p.wormAvoidRadius>0.25f?p.wormAvoidRadius:0.25f;
+				if(ad<radius)
+					{
+					float s=1.0f-ad/radius;
+					s=s*s*(3.0f-2.0f*s);
+					wormPressure=p.wormAvoidStrength*s;
+					if(ad>1.0e-4f)
+						{
+						float avoidAngle=std::atan2(ay,ax);
+						float avoidDiff=avoidAngle-c.heading;
+						while(avoidDiff> 3.14159265f) avoidDiff-=TWO_PI;
+						while(avoidDiff<-3.14159265f) avoidDiff+=TWO_PI;
+						c.heading+=(1.8f+2.4f*wormPressure)*static_cast<float>(dt)*avoidDiff;
+						}
+					if(c.glow<KRAKEN_FLARE_GLOW_BASE+0.22f*wormPressure)
+						c.glow=KRAKEN_FLARE_GLOW_BASE+0.22f*wormPressure;
+					}
+				}
+			c.wormPressure=wormPressure>c.wormPressure?wormPressure:c.wormPressure;
+
+			/* Glide between fish-directed kicks, with a modest worm-avoid boost. */
+			float baseSpeed=kick>0.0f?KRAKEN_CHASE_PULSE_SPEED:KRAKEN_CHASE_GLIDE_SPEED;
+			float speed=baseSpeed+KRAKEN_WORM_AVOID_SPEED*wormPressure;
 			float nx=c.x+std::cos(c.heading)*speed*static_cast<float>(dt);
 			float ny=c.y+std::sin(c.heading)*speed*static_cast<float>(dt);
 			float maxX=static_cast<float>(navField.getWidth() -1);
@@ -1452,7 +2052,13 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 				c.y=ny;
 				if(moved) navDirty=true;
 				}
-			c.animPhase+=speed*static_cast<float>(dt);
+			if(kick>0.0f)
+				{
+				p.chasePulseTravel+=baseSpeed*static_cast<float>(dt);
+				if(p.chasePulseTravel>=p.chasePulseDistance)
+					p.chasePulseActive=0.0;
+				}
+			c.animPhase+=speed*(1.0f+1.8f*wormPressure+1.4f*kick)*static_cast<float>(dt);
 			return;
 			}
 
@@ -1469,6 +2075,8 @@ void AbyssGame::reset(void)
 	{
 	creatures.clear();
 	priv.clear();
+	fish.clear();
+	fishPriv.clear();
 	pendingPing=false;
 	navDirty=true;
 	}
@@ -1490,19 +2098,36 @@ void AbyssGame::update(double timeStep,NavField& navField)
 			spawnsValid=true;
 			creatures.clear();
 			priv.clear();
+			fish.clear();
+			fishPriv.clear();
 			}
 		}
 
-	/* Deep-Hunt: the squid school size is driven by how much deep water exists
-	   (computed in setTerrainHint). Reconcile the squid count toward it once
-	   terrain is valid; manual spawnKraken still adds between updates. */
+	/* Deep-Hunt: the squid school capacity is driven by how much deep water
+	   exists. If the band shrinks, squids disappear immediately; if capacity
+	   grows, one squid regenerates every 90 seconds until the cap is reached. */
 	if(spawnsValid)
 		{
-		int t=targetSquids;
+		int desired=targetSquids;
 		int cap=maxCreatures-numWhales;
-		if(t>cap) t=cap;
-		if(t<0) t=0;
-		numKrakens=t;
+		if(desired>cap) desired=cap;
+		if(desired<0) desired=0;
+		if(desired<numKrakens)
+			{
+			numKrakens=desired;
+			squidRegenTimer=SQUID_REGEN_INTERVAL;
+			}
+		else if(desired>numKrakens)
+			{
+			squidRegenTimer-=timeStep;
+			if(squidRegenTimer<=0.0)
+				{
+				++numKrakens;
+				squidRegenTimer=SQUID_REGEN_INTERVAL;
+				}
+			}
+		else
+			squidRegenTimer=SQUID_REGEN_INTERVAL;
 		}
 
 	/* Populate/trim to the desired per-species counts. spawnWhale() can
@@ -1520,9 +2145,15 @@ void AbyssGame::update(double timeStep,NavField& navField)
 			c.state=(c.species==0)?int(WHALE_WANDER):int(KRAKEN_LURK);
 			c.glow=(c.species==0)?WANDER_GLOW:0.1f;
 			c.fightFlash=0.0f;
+			clearFightVisuals(c);
 			c.animPhase+=static_cast<float>(timeStep);
 			priv[i].fightPartner=-1;
+			priv[i].holdTimer=0.0;
+			priv[i].bitePingFired=false;
+			priv[i].wormCapture=false;
 			}
+		fish.clear();
+		fishPriv.clear();
 		pendingPing=false;
 		return;
 		}
@@ -1599,15 +2230,20 @@ void AbyssGame::update(double timeStep,NavField& navField)
 				c.state=WHALE_WANDER;
 				c.glow =WANDER_GLOW;
 				c.fightFlash=0.0f;
+				clearFightVisuals(c);
 				}
 			else if(c.state==KRAKEN_FIGHT)
 				{
 				c.state=KRAKEN_LURK;
 				c.glow =0.1f;
 				c.fightFlash=0.0f;
+				clearFightVisuals(c);
+				}
+				priv[i].holdTimer=0.0;
+				priv[i].bitePingFired=false;
+				priv[i].wormCapture=false;
 				}
 			}
-		}
 
 	/* Update NavField sources only when a kraken's cell actually changed
 	   (setSources always dirties the field, and the drift is sub-cell most
@@ -1642,12 +2278,20 @@ void AbyssGame::update(double timeStep,NavField& navField)
 	if(manualTimer>0.0)
 		manualTimer-=timeStep;
 
+	/* Update prey fish first so squid pulse decisions chase the current school. */
+	updateFish(timeStep,navField);
+
 	/* Update creatures. */
 	pendingPing=false;
 	for(int i=0;i<numWhales;++i)
 		updateWhale(i,timeStep,navField);
 	for(int i=numWhales;i<numWhales+numKrakens;++i)
 		updateKraken(i,timeStep,navField);
+	for(int i=numWhales;i<numWhales+numKrakens&&i<static_cast<int>(priv.size());++i)
+		{
+		priv[i].wormAvoidStrength*=0.84f;
+		creatures[i].wormPressure*=0.88f;
+		}
 	}
 
 int AbyssGame::getNumCreatures(void) const
@@ -1658,6 +2302,16 @@ int AbyssGame::getNumCreatures(void) const
 const AbyssGame::Creature& AbyssGame::getCreature(int index) const
 	{
 	return creatures[index];
+	}
+
+int AbyssGame::getNumFish(void) const
+	{
+	return static_cast<int>(fish.size());
+	}
+
+const AbyssGame::Fish& AbyssGame::getFish(int index) const
+	{
+	return fish[index];
 	}
 
 bool AbyssGame::pollSonarPing(float& pingX,float& pingY)
@@ -1707,11 +2361,90 @@ void AbyssGame::spawnKraken(void)
 		}
 	}
 
+bool AbyssGame::triggerWormCapture(int squidIndex)
+	{
+	if(squidIndex<0||squidIndex>=static_cast<int>(creatures.size()))
+		return false;
+	if(creatures[squidIndex].species!=1||creatures[squidIndex].state==KRAKEN_RESPAWN||
+	   creatures[squidIndex].state==KRAKEN_FIGHT)
+		return false;
+	if(priv[squidIndex].wormCapture)
+		return false;
+
+	int whaleIndex=-1;
+	for(int i=0;i<numWhales&&i<static_cast<int>(creatures.size());++i)
+		if(creatures[i].species==0&&creatures[i].state!=WHALE_FIGHT)
+			{
+			whaleIndex=i;
+			break;
+			}
+	if(whaleIndex<0)
+		return false;
+
+	Creature& whale=creatures[whaleIndex];
+	Creature& squid=creatures[squidIndex];
+	CreaturePriv& wp=priv[whaleIndex];
+	CreaturePriv& sp=priv[squidIndex];
+
+	if(whale.state==WHALE_RESPAWN)
+		{
+		whale.x=wp.spawnX;
+		whale.y=wp.spawnY;
+		}
+
+	float dx=squid.x-whale.x;
+	float dy=squid.y-whale.y;
+	if(dx*dx+dy*dy>1.0e-6f)
+		whale.heading=std::atan2(dy,dx);
+
+	whale.state=WHALE_ENGAGE;
+	whale.glow =DESCEND_GLOW;
+	whale.fightFlash=0.0f;
+	clearFightVisuals(whale);
+	wp.fightPartner=squidIndex;
+	wp.wormCapture=true;
+	wp.huntTimer=0.0;
+	wp.telegraphTimer=0.0;
+	wp.victoryTimer=0.0;
+	wp.holdTimer=0.0;
+	wp.bitePingFired=false;
+
+	squid.state=KRAKEN_REVEALED;
+	squid.glow =REVEALED_GLOW;
+	squid.fightFlash=0.75f;
+	clearFightVisuals(squid);
+	sp.fightPartner=whaleIndex;
+	sp.wormCapture=true;
+	sp.holdTimer=0.0;
+	sp.bitePingFired=false;
+	return true;
+	}
+
+void AbyssGame::setKrakenWormPressure(int squidIndex,float x,float y,float radius,float strength)
+	{
+	if(squidIndex<0||squidIndex>=static_cast<int>(creatures.size()))
+		return;
+	if(creatures[squidIndex].species!=1)
+		return;
+	if(radius<0.25f)
+		radius=0.25f;
+	if(strength<0.0f)
+		strength=0.0f;
+	else if(strength>1.0f)
+		strength=1.0f;
+	CreaturePriv& p=priv[squidIndex];
+	p.wormAvoidX=x;
+	p.wormAvoidY=y;
+	p.wormAvoidRadius=radius;
+	p.wormAvoidStrength=strength;
+	}
+
 void AbyssGame::computeSquidTarget(void)
 	{
-	/* Count terrain-hint cells deeper than the threshold (deep water); the squid
-	   school scales with that area and vanishes when nothing is deep enough. Uses
-	   the elevation hint directly (cm), independent of the nav field. */
+	/* Count terrain-hint cells deeper than the threshold (deep water). The
+	   school capacity is area-limited: at most one squid per configured cm^2
+	   of the valid band, capped by maxSquids. If the band disappears, so do
+	   the squid. */
 	if(terrainHint.empty()||hintW<=0||hintH<=0)
 		{ targetSquids=0; return; }
 	int deepCells=0;
@@ -1720,15 +2453,22 @@ void AbyssGame::computeSquidTarget(void)
 			++deepCells;
 	if(deepCells<=0)
 		{ targetSquids=0; return; }
-	int cps=(cellsPerSquid>0)?cellsPerSquid:1;
-	int t=(deepCells+cps-1)/cps; // ceiling: any deep water -> >=1 squid, scaling up
+	int t=0;
+	if(terrainCellAreaCm2>0.0f&&squidAreaPerSquidCm2>0.0f)
+		t=static_cast<int>((float(deepCells)*terrainCellAreaCm2)/squidAreaPerSquidCm2);
+	else
+		{
+		int cps=(cellsPerSquid>0)?cellsPerSquid:1;
+		t=deepCells/cps;
+		}
 	if(t>maxSquids) t=maxSquids;
 	int cap=maxCreatures-1; // reserve one slot for the whale
 	if(t>cap) t=cap;
+	if(t<0) t=0;
 	targetSquids=t;
 	}
 
-void AbyssGame::setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCells,int maxSquidsCount,
+void AbyssGame::setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCells,int maxSquidsCount,float squidAreaPerSquidCm2Cfg,
                                  float huntIntervalMinS,float huntIntervalMaxS,
                                  float squidRespawnMinS,float squidRespawnMaxS,
                                  float huntEscapeChanceProb)
@@ -1736,6 +2476,8 @@ void AbyssGame::setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCe
 	squidDepthThreshold=squidDepthThresholdCm;
 	if(cellsPerSquidCells>0) cellsPerSquid=cellsPerSquidCells;
 	if(maxSquidsCount>0)     maxSquids=maxSquidsCount;
+	if(maxSquids>maxCreatures-1) maxSquids=maxCreatures-1;
+	if(squidAreaPerSquidCm2Cfg>0.0f) squidAreaPerSquidCm2=squidAreaPerSquidCm2Cfg;
 	huntIntervalMin=huntIntervalMinS;
 	huntIntervalMax=(huntIntervalMaxS>huntIntervalMinS)?huntIntervalMaxS:huntIntervalMinS;
 	squidRespawnMin=squidRespawnMinS;
@@ -1753,12 +2495,13 @@ void AbyssGame::setWhaleControl(float dirX,float dirY)
 	manualTimer=WHALE_MANUAL_HOLD;
 	}
 
-void AbyssGame::setTerrainHint(const float* elevations,int w,int h)
+void AbyssGame::setTerrainHint(const float* elevations,int w,int h,float cellAreaCm2)
 	{
 	if(!elevations||w<=0||h<=0)
 		return;
 	hintW=w;
 	hintH=h;
+	terrainCellAreaCm2=cellAreaCm2>0.0f?cellAreaCm2:0.0f;
 	terrainHint.assign(elevations,elevations+w*h);
 	computeSquidTarget();
 	}

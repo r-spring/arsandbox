@@ -38,7 +38,7 @@ class AbyssGame
 	{
 	/* Embedded classes: */
 	public:
-	static const int maxCreatures=6;
+	static const int maxCreatures=7; // One whale plus up to six squids
 
 	struct Creature
 		{
@@ -52,7 +52,20 @@ class AbyssGame
 		float mouth;      // 0..1 jaw opening (whale only): yawns on the tail-slap
 		                  // display, gapes on dive-hunts and fight bites; drives
 		                  // the shader's jaw carve + teeth accents
+		float fightPhase; // 0..1 progress through the current bite/grapple/swallow fight
+		float ingest;     // 0..1 squid swallow progress (squid only)
+		float grapple;    // 0..1 squid tentacle-grapple reach (squid only)
+		float wormPressure; // 0..1 RD worm pressure; makes squids avoid and swim harder
 		int   state;      // internal state enum, exposed for debugging/telemetry
+		};
+
+	struct Fish
+		{
+		float x,y;       // nav-grid coordinates
+		float heading;   // radians, 0 = +X direction
+		float animPhase; // tail beat / shimmer phase
+		float scale;     // render scale multiplier
+		float glow;      // 0..1 luminance
 		};
 
 	/* Creature state enum values (stored in Creature::state): */
@@ -93,18 +106,22 @@ class AbyssGame
 	/* Creature read-back: */
 	int             getNumCreatures(void) const;
 	const Creature& getCreature(int index) const;
+	int             getNumFish(void) const;
+	const Fish&     getFish(int index) const;
 
 	/* Sonar-ping hook: returns true exactly once per frame when a fight
 	   strike occurs this frame, writing the nav-grid position of the strike
 	   into pingX/pingY (caller should forward to waveBurst). */
 	bool pollSonarPing(float& pingX,float& pingY);
 
-	/* Manual spawn helpers (called from control-pipe handlers): */
-	void spawnWhale(void);
-	void spawnKraken(void);
+		/* Manual spawn helpers (called from control-pipe handlers): */
+		void spawnWhale(void);
+		void spawnKraken(void);
+		bool triggerWormCapture(int squidIndex); // RD worm caught a squid; send a whale to swallow it without the fight beats
+		void setKrakenWormPressure(int squidIndex,float x,float y,float radius,float strength); // Slight avoidance/render pressure from the RD worm tip
 
 	/* Deep-Hunt ecosystem tuning (cm / seconds / counts / probability). */
-	void setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCells,int maxSquidsCount,
+	void setEcologyParams(float squidDepthThresholdCm,int cellsPerSquidCells,int maxSquidsCount,float squidAreaPerSquidCm2,
 	                      float huntIntervalMinS,float huntIntervalMaxS,
 	                      float squidRespawnMinS,float squidRespawnMaxS,
 	                      float huntEscapeChanceProb);
@@ -115,7 +132,7 @@ class AbyssGame
 	   Used to bias whale spawns toward shallow edges and kraken spawns
 	   toward the deepest basins.  If never called, placement falls back
 	   to navigability-mask heuristics. */
-	void setTerrainHint(const float* elevations,int w,int h);
+	void setTerrainHint(const float* elevations,int w,int h,float cellAreaCm2);
 
 	/* Elements: */
 	private:
@@ -158,6 +175,22 @@ class AbyssGame
 		double huntTimer;      // whale: seconds until the next dive-hunt
 		double telegraphTimer; // whale: pre-dive surface-spout countdown
 		double inkTimer;       // squid: ink-puff timer after capture (render hook)
+			double holdTimer;      // bite hit-stop; freezes only the fighting pair
+			bool   bitePingFired;  // one-shot shockwave/RD wipe at jaw contact
+			bool   wormCapture;    // squid was caught by RD worm; whale skips straight to swallow on contact
+			float  wormAvoidX,wormAvoidY; // nav-grid RD worm tip to avoid
+			float  wormAvoidRadius; // nav-grid radius over which avoidance fades out
+			float  wormAvoidStrength; // 0..1 pressure used by movement and tentacle animation
+			double chasePulseTimer; // seconds until next squid prey-directed kick
+			double chasePulseActive; // >0 while a prey-directed kick is active
+			float  chasePulseDistance; // nav-grid distance to travel during this kick
+			float  chasePulseTravel; // nav-grid distance already travelled this kick
+			float  chaseDirX,chaseDirY; // normalized direction picked at pulse start
+			};
+
+	struct FishPriv
+		{
+		float vx,vy; // nav-grid velocity
 		};
 
 	/* ---- members ---- */
@@ -169,6 +202,9 @@ class AbyssGame
 	int   cellsPerSquid;       // deep cells needed per squid (population scaling)
 	int   maxSquids;           // hard cap on squid count
 	int   targetSquids;        // derived from terrain each hint update: desired squid count
+	float terrainCellAreaCm2;  // physical area of one terrain-hint cell, used for squid density cap
+	float squidAreaPerSquidCm2; // minimum deep-band area per squid
+	double squidRegenTimer;    // seconds until the next missing squid is added
 	float huntIntervalMin,huntIntervalMax; // whale seconds between dive-hunts
 	float squidRespawnMin,squidRespawnMax; // squid respawn seconds after capture
 	float huntEscapeChance;    // 0 = whale always catches its target
@@ -178,6 +214,8 @@ class AbyssGame
 
 	std::vector<Creature>     creatures;   // flat array, whales first
 	std::vector<CreaturePriv> priv;        // same indexing as creatures[]
+	std::vector<Fish>         fish;        // small prey boids chased by squid
+	std::vector<FishPriv>     fishPriv;    // same indexing as fish[]
 
 	std::mt19937 rng;
 
@@ -210,6 +248,9 @@ class AbyssGame
 	/* Place a new creature in the array, choosing an appropriate spawn point. */
 	void initWhale(int index,NavField& navField);
 	void initKraken(int index,NavField& navField);
+	void initFish(int index,NavField& navField);
+	void updateFish(double dt,NavField& navField);
+	bool nearestFish(float x,float y,float& outX,float& outY,float& outDist2) const;
 
 	/* Find a spawn position in the navigable shallows (high elevation
 	   navigable cell near a non-navigable region boundary).

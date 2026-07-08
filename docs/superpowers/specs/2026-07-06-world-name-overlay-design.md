@@ -80,7 +80,8 @@ Date: 2026-07-06. Target: the running build at `~/src/arsandbox-5.1`
 
 ## Testing
 
-Hardware-free: `tools/run-synth.sh` (SYNTH_SCENE=ramp), send
+Hardware-free: `tools/run-synth.sh` (default `SYNTH_SCENE=islands`; use
+`SYNTH_SCENE=ramp` only when the old slope scene is specifically needed), send
 `worldLabel Coral Lagoon` down `bin/pipe.fifo`, screenshot the window over ~7 s to
 verify placement (top-right), palette cycling, and expiry. Then run
 `bin/next-world.sh` to verify the scripts fire the label end-to-end, and

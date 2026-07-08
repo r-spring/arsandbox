@@ -27,14 +27,21 @@ varying vec2 waterTexCoord;           /* Cell-centred water-grid texel coord */
 uniform float waterAnimationTime;     /* Seconds; shared with water/crust shaders */
 
 /* Creature uniforms (integration code is written against these exact names): */
-uniform int  creatureCount;           /* 0..6 live creatures this frame */
-uniform vec4 creaturePos[6];          /* .xy = position in water-grid texel space,
+uniform int  creatureCount;           /* 0..8 live creatures this frame */
+uniform vec4 creaturePos[8];          /* .xy = position in water-grid texel space,
                                          .z  = heading (radians, 0 = +X axis),
                                          .w  = animPhase (radians, advanced each frame) */
-uniform vec4 creatureParam[6];        /* .x = species: 0.0 = sperm whale, 1.0 = kraken,
+uniform vec4 creatureParam[8];        /* .x = species: 0.0 = sperm whale, 1.0 = kraken,
                                          .y = scale (water-grid cells per body unit),
                                          .z = glow 0..1 (rim-intensity multiplier),
                                          .w = fightFlash 0..1 (pulsing white on fight) */
+uniform vec4 creatureExtra[8];        /* .x = fightPhase 0..1,
+                                         .y = ingest 0..1 (squid swallow),
+                                         .z = grapple 0..1 (squid tentacle reach),
+                                         .w = RD worm pressure 0..1 */
+uniform int  fishCount;               /* 0..24 prey boids */
+uniform vec4 fishPos[24];             /* .xy = water-grid position, .z = heading, .w = animPhase */
+uniform vec4 fishParam[24];           /* .x = scale, .y = glow, zw = spare */
 
 /*--------------------------------------------------------------------
   2-D rotation helper — rotate vector p by -angle (body-to-local).
@@ -92,7 +99,7 @@ float sdEllipse(in vec2 p, in float rx, in float ry)
 
 /*--------------------------------------------------------------------
   sdSegment — unsigned distance from p to the segment [a,b] (2-D).
-  Used for the thin white fight-slash glints.
+  Used for squid grapple tendrils.
 --------------------------------------------------------------------*/
 float sdSegment(in vec2 p, in vec2 a, in vec2 b)
 	{
@@ -100,6 +107,11 @@ float sdSegment(in vec2 p, in vec2 a, in vec2 b)
 	vec2  ba = b - a;
 	float h  = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
 	return length(pa - ba * h);
+	}
+
+float hash21(in vec2 p)
+	{
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 	}
 
 /*====================================================================
@@ -236,17 +248,22 @@ float sdWhale(in vec2 lp, in float animPhase, in float swayGain, in float rollW,
   which creates 8 petal-shaped protrusions that taper to zero at r=armLen.
   We fold this into the overall SDF as min(mantle, armSDF).
 ====================================================================*/
-float sdKraken(in vec2 lp, in float animPhase)
+float sdKraken(in vec2 lp, in float animPhase, in float swimDrive)
 	{
+	float swimTime = waterAnimationTime * (4.5 + 3.5 * swimDrive) + animPhase * 3.0;
+	float rear = 1.0 - smoothstep(-0.06, 0.45, lp.x);
+	float bodyWave = (0.010 + 0.030 * swimDrive) * sin(5.5 * lp.x - swimTime) * rear;
+	vec2 p = vec2(lp.x, lp.y - bodyWave);
+
     // ---- MANTLE: torpedo, rounded back cap, pointed nose at +X ----
     // taper-radius segment from x=-0.12 to x=+0.46, r = 0.118*(1-t^3)
-    float pax = lp.x + 0.12;
+    float pax = p.x + 0.12;
     float t = clamp(pax / 0.58, 0.0, 1.0);
     float mr = 0.118 * (1.0 - t * t * t);
-    float dman = length(vec2(pax - t * 0.58, lp.y)) - mr;
+    float dman = length(vec2(pax - t * 0.58, p.y)) - mr;
 
     // ---- FIN PAIR: shallow rhombus centred (0.26, 0), half-diagonals (0.22, 0.16) ----
-    vec2 fp = vec2(abs(lp.x - 0.26), abs(lp.y));
+    vec2 fp = vec2(abs(p.x - 0.26), abs(p.y));
     vec2 fb = vec2(0.22, 0.16);
     float fh = clamp(((fb.x - 2.0 * fp.x) * fb.x - (fb.y - 2.0 * fp.y) * fb.y) / dot(fb, fb), -1.0, 1.0);
     float dfin = length(fp - 0.5 * fb * vec2(1.0 - fh, 1.0 + fh))
@@ -257,8 +274,8 @@ float sdKraken(in vec2 lp, in float animPhase)
     float d = mix(dfin, dman, hh) - 0.06 * hh * (1.0 - hh);
 
     // ---- HEAD: capsule behind the mantle collar (slight collar step is intentional) ----
-    float hx = clamp(lp.x, -0.36, -0.24);
-    float dhead = length(vec2(lp.x - hx, lp.y)) - 0.09;
+    float hx = clamp(p.x, -0.36, -0.24);
+    float dhead = length(vec2(p.x - hx, p.y)) - 0.09;
     float hh2 = clamp(0.5 + 0.5 * (dhead - d) / 0.03, 0.0, 1.0);
     d = mix(dhead, d, hh2) - 0.03 * hh2 * (1.0 - hh2);
 
@@ -267,31 +284,46 @@ float sdKraken(in vec2 lp, in float animPhase)
         float fi = float(i);
         float lane = (fi - 2.5) * 0.055;
         float alen = 0.34 + 0.10 * cos(fi * 1.7);
-        float xc = clamp(lp.x, -0.42 - alen, -0.42);
+        float xc = clamp(p.x, -0.42 - alen, -0.42);
         float u = (-0.42 - xc) / alen;
-        float ex = max(lp.x + 0.42, 0.0) + max(-0.42 - alen - lp.x, 0.0);
+        float ex = max(p.x + 0.42, 0.0) + max(-0.42 - alen - p.x, 0.0);
         float yc = lane * (0.3 + 1.25 * u)
-                 + 0.03 * sin(7.5 * u - 2.0 * animPhase + fi * 1.9) * u * (1.4 - u);
+                 + (0.030 + 0.045 * swimDrive) * sin(9.0 * u - swimTime + fi * 1.9) * u * (1.4 - u)
+                 + 0.018 * swimDrive * sin(17.0 * u - swimTime * 1.35 + fi * 2.6) * u;
         float w = mix(0.036, 0.012, u);
-        d = min(d, length(vec2(ex, lp.y - yc)) - w);
+        d = min(d, length(vec2(ex, p.y - yc)) - w);
     }
 
     // ---- 2 LONG FEEDING TENTACLES with elongated clubs at the tips ----
     for (int j = 0; j < 2; j++) {
         float s = float(j) * 2.0 - 1.0;
-        float xc = clamp(lp.x, -1.52, -0.42);
+        float xc = clamp(p.x, -1.52, -0.42);
         float u = (-0.42 - xc) / 1.10;
-        float ex = max(lp.x + 0.42, 0.0) + max(-1.52 - lp.x, 0.0);
+        float ex = max(p.x + 0.42, 0.0) + max(-1.52 - p.x, 0.0);
         float yc = s * 0.055 * (1.0 + 1.4 * u)
-                 + 0.05 * sin(5.0 * u - 2.0 * animPhase + s * 0.8) * u;
+                 + (0.050 + 0.070 * swimDrive) * sin(6.0 * u - swimTime + s * 0.8) * u
+                 + 0.025 * swimDrive * sin(13.0 * u - swimTime * 1.55 + s * 2.1) * u * (1.0 - 0.35 * u);
         float w = mix(0.020, 0.011, u);
-        float dten = length(vec2(ex, lp.y - yc)) - w;
-        float tipy = s * 0.055 * 2.4 + 0.05 * sin(5.0 - 2.0 * animPhase + s * 0.8);
-        float dclub = length(vec2((lp.x + 1.49) * 0.42, lp.y - tipy)) - 0.038;
+        float dten = length(vec2(ex, p.y - yc)) - w;
+        float tipy = s * 0.055 * 2.4
+                   + (0.050 + 0.070 * swimDrive) * sin(6.0 - swimTime + s * 0.8)
+                   + 0.018 * swimDrive * sin(13.0 - swimTime * 1.55 + s * 2.1);
+        float dclub = length(vec2((p.x + 1.49) * 0.42, p.y - tipy)) - (0.038 + 0.006 * swimDrive);
         d = min(d, min(dten, dclub));
     }
 
     return d;
+	}
+
+float sdFish(in vec2 lp, in float animPhase)
+	{
+	float tailWave=0.035*sin(animPhase+lp.x*9.0);
+	vec2 p=vec2(lp.x,lp.y-tailWave*smoothstep(0.08,-0.18,lp.x));
+	float body=sdEllipse(p-vec2(0.05,0.0),0.18,0.055);
+	vec2 t=p-vec2(-0.13,0.0);
+	float tail=max(abs(t.y)-0.075*(1.0-clamp(abs(t.x)/0.13,0.0,1.0)),abs(t.x)-0.13);
+	float eye=length(p-vec2(0.17,0.018))-0.012;
+	return min(min(body,tail),eye);
 	}
 
 /*====================================================================
@@ -323,9 +355,34 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 	float totalDark = 0.0;
 	vec3  totalRim  = vec3(0.0);
 
-	/* --- Main creature loop (fixed upper bound 6 = array size) --- */
+	/* --- Prey fish boids: tiny glowing silhouettes separate from creature slots. */
+	int fcount = fishCount;
+	for(int fi = 0; fi < 24; fi++)
+		{
+		if(fi >= fcount)
+			break;
+		vec4 fp = fishPos[fi];
+		vec4 fq = fishParam[fi];
+		vec2 delta = fragWaterTexCoord - fp.xy;
+		float scale = fq.x;
+		float threshold = scale * 1.35;
+		if(dot(delta,delta) > threshold * threshold)
+			continue;
+		vec2 lp = rotateInv(delta,fp.z) / scale;
+		float sdf = sdFish(lp,fp.w) * scale;
+		float body = 1.0 - smoothstep(-0.15,0.25,sdf);
+		float rim = smoothstep(0.85,0.0,abs(sdf));
+		vec3 fishGlow = mix(vec3(0.15,0.95,0.80),vec3(0.75,1.0,0.95),0.45+0.35*sin(fp.w*0.7));
+		totalDark = max(totalDark,body*0.28);
+		totalRim += fishGlow * rim * fq.y * 0.75;
+		vec2 wakeP=lp+vec2(0.23,0.0);
+		float wake=exp(-dot(wakeP*vec2(2.2,7.0),wakeP*vec2(2.2,7.0))) * smoothstep(0.2,-0.12,lp.x);
+		totalRim += fishGlow * wake * fq.y * 0.28;
+		}
+
+	/* --- Main creature loop (fixed upper bound 8 = array size) --- */
 	int count = creatureCount; /* copy uniform to local before use */
-	for(int i = 0; i < 6; i++)
+	for(int i = 0; i < 8; i++)
 		{
 		if(i >= count)
 			break;
@@ -333,6 +390,7 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		/* Read creature state into locals (never assign to a uniform). */
 		vec4  cPos   = creaturePos[i];
 		vec4  cParam = creatureParam[i];
+		vec4  cExtra = creatureExtra[i];
 
 		float posX      = cPos.x;
 		float posY      = cPos.y;
@@ -346,13 +404,17 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float scale      = cParam.y;  /* water-grid cells per body unit */
 		float glowParam  = cParam.z;  /* rim intensity multiplier 0..1 */
 		float fightFlash = cParam.w;  /* fight-pulse intensity 0..1 */
+		float fightPhase = cExtra.x;  /* fight beat clock: clash/bite/grapple/swallow */
+		float ingest     = cExtra.y;  /* squid swallowed into whale mouth */
+		float grapple    = cExtra.z;  /* squid tentacles grabbing whale */
+		float wormPressure = cExtra.w;/* RD worm pressure; squid swims harder when close */
 
 		/* Cheap squared-distance early-out (skip SDF if too far away).
 		   Widened from 1.6 to 3.0 body-lengths so the bioluminescent wake
 		   trail (which streams out behind the creature) is not clipped. */
 		vec2  delta     = fragWaterTexCoord - vec2(posX, posY);
 		float distSq    = dot(delta, delta);
-		float threshold = 3.0 * scale;
+		float threshold = (3.0 + 1.4 * grapple + 0.7 * wormPressure) * scale;
 		if(distSq > threshold * threshold)
 			continue;
 
@@ -398,8 +460,37 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float swayGain = 0.09 + 0.10 * glowParam;    /* 0.09..0.19 */
 		float rollW    = 1.0 + 0.14 * sin(waterAnimationTime * 0.8 + animPhase);
 
-		/* Evaluate the appropriate SDF in body-unit space. */
+		/* Evaluate the appropriate SDF in body-unit space. Squid ingest uses
+		   a true SDF coordinate shrink, then a front-biased dissolve below so
+		   the prey disappears head-first into the whale's mouth. */
 		float sdf;
+		vec2  sdfLp = lp;
+		float sdfScale = 1.0;
+		float swallowVisible = 1.0;
+		float swallowEdge = 0.0;
+		float weakness = smoothstep(0.0, 1.0, ingest);
+		float weakMotion = 1.0 - 0.82 * weakness;
+		if(species > 0.5 && ingest > 0.001)
+			{
+			/* Three-chew swallow. +X points into the whale mouth, so each
+			   one-second bite clips away another head-first third of the squid
+			   instead of drawing the whole body over the whale. */
+			float biteClock = min(2.999, ingest * 3.0);
+			float biteIndex = floor(biteClock);
+			float biteFrac = fract(biteClock);
+			float biteChew = smoothstep(0.48, 0.80, biteFrac);
+			float eaten = (biteIndex + biteChew) / 3.0;
+			eaten = mix(eaten, 1.0, smoothstep(0.985, 1.0, ingest));
+
+			float axis = clamp((lp.x + 1.52) / 1.98, 0.0, 1.0); /* 0=tail, 1=head */
+			float cut = 1.0 - eaten;
+			float n = hash21(floor(lp * 20.0 + vec2(waterAnimationTime * 0.35, waterAnimationTime * 0.18)));
+			float raggedCut = cut + (n - 0.5) * 0.045;
+			swallowVisible = 1.0 - smoothstep(raggedCut - 0.035, raggedCut + 0.035, axis);
+			swallowVisible *= 1.0 - smoothstep(0.985, 1.0, eaten);
+			swallowEdge = (1.0 - smoothstep(0.0, 0.045, abs(axis - raggedCut))) *
+			              (1.0 - eaten) * (0.45 + 0.55 * biteChew);
+			}
 		if(species < 0.5)
 			{
 			/* ---- SPERM WHALE ---- */
@@ -408,7 +499,8 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		else
 			{
 			/* ---- KRAKEN ---- */
-			sdf = sdKraken(lp, animPhase);
+			float swimDrive=clamp(0.30+0.55*glowParam+0.55*grapple+0.80*wormPressure+0.35*fightFlash,0.0,1.0);
+			sdf = sdKraken(sdfLp, animPhase, swimDrive) * sdfScale;
 			}
 
 		/* Convert SDF back to texel space for smooth pixel-width transitions.
@@ -417,6 +509,7 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 
 		/* Darkness contribution: interior fills toward deep blue-black. */
 		float interior = 1.0 - smoothstep(-0.35, 0.35, sdfTexels); /* sub-pixel edge = hard silhouette */
+		interior *= swallowVisible;
 		totalDark = max(totalDark, interior);
 
 		/* Rim glow: a narrow band around sdf == 0 (±rimWidth texels wide).
@@ -425,6 +518,7 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float rimWidth  = 0.9;
 		float rimBand   = smoothstep(rimWidth, 0.0, abs(sdfTexels));
 		rimBand = rimBand * rimBand * 1.4;
+		rimBand *= swallowVisible;
 
 		/* Working copy of the rim colour for this fragment (glint accents
 		   are added on top of the phase/species base). */
@@ -474,8 +568,24 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 				           * step(0.02, jrl.x) * step(jrl.x, 0.24);
 				/* Bright white teeth, gated by the gape (added straight to the
 				   output accumulator so glow scaling can't dim them): */
+				float biteTelegraph = smoothstep(0.14, 0.22, fightPhase) *
+				                      (1.0 - smoothstep(0.32, 0.48, fightPhase));
+				float biteSnap = exp(-pow((fightPhase - 0.28) / 0.030, 2.0));
 				float teeth = (rowU + rowL) * smoothstep(0.12, 0.5, mouthOpen);
-				totalRim += vec3(1.0, 1.0, 1.0) * teeth * 1.5;
+				totalRim += vec3(1.0, 1.0, 1.0) * teeth * (1.5 + 1.2 * biteTelegraph + 1.8 * biteSnap);
+				}
+
+			/* SWALLOW THROAT GLOW: once the squid is being eaten, mark the
+			   mouth/gullet with a small luminous dark oval so the disappearance
+			   has a clear destination on the whale. */
+			float swallowBeat = smoothstep(0.50, 0.58, fightPhase) *
+			                    (1.0 - smoothstep(0.98, 1.0, fightPhase));
+			if(swallowBeat > 0.001)
+				{
+				vec2 tq = (lp - vec2(0.23, -0.04)) * vec2(1.8, 4.0);
+				float throat = exp(-dot(tq, tq) * 7.0);
+				totalDark = max(totalDark, throat * swallowBeat * 0.22);
+				totalRim += vec3(0.70, 1.0, 0.90) * throat * swallowBeat * 0.75;
 				}
 			}
 		else
@@ -486,6 +596,7 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 			vec2  eR   = lp - vec2(-0.30, -0.055);
 			float eye  = exp(-dot(eL, eL) * 700.0) + exp(-dot(eR, eR) * 700.0);
 			accent += eye * (0.5 + 0.8 * fightFlash);
+			accent *= swallowVisible;
 			}
 
 		/* Scale rim by glow param. */
@@ -501,6 +612,33 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 
 		totalRim += rim * rimBand + rimColor * accent * 0.6;
 
+		/* Dedicated forward grapple tendrils for the squid. The stock squid
+		   arms fan from its rear; these extra capsules lash toward +X, where
+		   the CPU points the squid during the grapple beat. */
+		if(species > 0.5 && grapple > 0.001)
+			{
+			for(int g = 0; g < 3; g++)
+				{
+				float fg = float(g);
+				float lane = (fg - 1.0) * 0.10;
+				float reach = 0.22 + 1.15 * grapple;
+				float u = clamp((lp.x + 0.22) / reach, 0.0, 1.0);
+				vec2 gp = lp;
+				gp.y -= lane * (1.0 - 0.45 * u)
+				      + 0.055 * weakMotion * sin(8.0 * u - waterAnimationTime * 10.0 * weakMotion + fg * 2.1) * u * grapple;
+				float td = sdSegment(gp, vec2(-0.22, lane), vec2(-0.22 + reach, lane * 0.22)) * scale;
+				float tendril = smoothstep(1.25, 0.0, td) * grapple * (0.45 + 0.55 * fightFlash);
+				totalRim += mix(rimColor, vec3(1.0), 0.35) * tendril * 1.35;
+				}
+			}
+
+		if(species > 0.5 && ingest > 0.001)
+			{
+			vec3 edgeColor = mix(rimColor, vec3(0.75, 1.0, 0.85), 0.65);
+			totalRim += edgeColor * swallowEdge * glowParam * 2.2;
+			totalDark = max(totalDark, (1.0 - swallowVisible) * ingest * 0.18);
+			}
+
 		/* ---- KRAKEN INK AURA (fightFlash > 0.3) ----
 		   Darken the surrounding water in a soft radius during heavy fight
 		   pulses — a defensive ink cloud.  Whale is exempt. */
@@ -513,27 +651,6 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 			totalDark = max(totalDark, ink);
 			}
 
-		/* ---- FIGHT SLASH ARCS (fightFlash > 0) ----
-		   2–3 thin rotated line-SDF glints flickering around the creature,
-		   keyed to fightFlash pulses — reads as clashing bites/strikes. */
-		if(fightFlash > 0.05)
-			{
-			for(int s = 0; s < 3; s++)
-				{
-				float fs    = float(s);
-				/* Each slash on its own rotated axis, spun over time. */
-				float ang   = waterAnimationTime * 6.0 + fs * 2.09439;  /* +120° */
-				vec2  slp   = rotateInv(lp, ang);
-				/* Short slash segment offset out to the body edge. */
-				vec2  a     = vec2(-0.35, 0.55);
-				vec2  b     = vec2( 0.35, 0.55);
-				float sd    = sdSegment(slp, a, b) * scale;   /* texel space */
-				float sBand = smoothstep(1.2, 0.0, sd);
-				/* Per-slash flicker: distinct pulse phases so they wink. */
-				float flick = max(0.0, sin(waterAnimationTime * 22.0 + fs * 2.0));
-				totalRim += vec3(1.0) * sBand * flick * fightFlash * 0.9;
-				}
-			}
 		}
 
 	/* --- Composite accumulated result onto baseColor --- */

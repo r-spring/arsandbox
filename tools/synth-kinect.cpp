@@ -44,17 +44,24 @@ typedef IP::PTransform PTransform;
 /* Scene geometry (all in centimeters, straight-down camera). */
 static const int W=512;          // depth frame width
 static const int H=424;          // depth frame height
+static const int ACTIVE_W=512;   // fake sandbox width inside the depth frame
+static const int ACTIVE_H=384;   // fake sandbox height: 512x384 is exactly 4:3
+static const int ACTIVE_Y0=(H-ACTIVE_H)/2; // top padding rows outside fake sandbox
 static const double CAM_H=100.0; // camera height above the flat sandbox (cm)
-/* Physical sandbox footprint: 40 in long x 30 in wide = 101.6 x 76.2 cm (true 4:3),
-   matching the real box and the 4:3 window/screen. Pixels are slightly non-square
-   (the Kinect frame is 512x424 ~ 1.207); the depthProjection carries SX,SY
-   independently so the terrain maps correctly. */
+/* Physical sandbox footprint: 40 in long x 30 in wide = 101.6 x 76.2 cm
+   (true 4:3), matching the real box and the 4:3 window/screen. The Kinect
+   depth stream is 512x424, so the synthetic sandbox occupies a centered
+   512x384 active crop and the 20 extra rows above/below are invalid depth. */
 static const double BOX_W=101.6; // sandbox long axis covered by the frame (cm) = 40 in
 static const double BOX_D=76.2;  // sandbox wide axis covered by the frame (cm) = 30 in
-static const double SX=BOX_W/double(W); // cm per pixel, x
-static const double SY=BOX_D/double(H); // cm per pixel, y
+/* DepthImageRenderer places mesh vertices at texel centers (x+0.5,y+0.5).
+   Use sample-center spacing so the first and last valid synthetic samples land
+   exactly on the fake BoxLayout corners. */
+static const double SX=BOX_W/double(ACTIVE_W-1); // cm between active sample centers, x
+static const double SY=BOX_D/double(ACTIVE_H-1); // cm between active sample centers, y
 static const double CX=double(W)/2.0;   // frame center px
 static const double CY=double(H)/2.0;   // frame center py
+static const int INVALID_RAW_DEPTH=2047;
 /* Real-sandbox profile: the physical box is 10 inches (25.4 cm) deep, so the
    full terrain span is ~25 cm — +15 cm of piled sand above the base plane and
    -10 cm of digging below it (base level raised vs the old +25/-30 fantasy). */
@@ -85,6 +92,21 @@ static double hillElevation(int x,int /*y*/)
 	if(t<xB)
 		return MID_HI+(MID_LO-MID_HI)*((t-xA)/(xB-xA));
 	return MID_LO+(LOW-MID_LO)*((t-xB)/(1.0-xB));
+	}
+
+static bool insideSyntheticBox(int x,int y)
+	{
+	return x>=0&&x<W&&y>=ACTIVE_Y0&&y<ACTIVE_Y0+ACTIVE_H;
+	}
+
+static double depthPixelXToCm(int x)
+	{
+	return (double(x)+0.5-CX)*SX;
+	}
+
+static double depthPixelYToCm(int y)
+	{
+	return (double(y)+0.5-CY)*SY;
 	}
 
 /* ---- "abyss" scene: whale-vs-kraken game test (Into the Deep Phase 3) ----
@@ -138,17 +160,23 @@ static double abyssElevation(int x,int y,double t)
 	return BASIN_E; // kraken basin
 	}
 
-/* ---- "islands" scene: a walled basin with three shallow islands ----
-   A 10-inch-high (25 cm) wall runs around the whole perimeter (the box rim,
-   colormap white), containing a shallow sea (dark blue) dotted with three low
-   islands (green/gold land just poking above sea level). Static, no timed
-   changes. Elevations in cm; the physical box is 40x30 in = 101.6x76.2 cm.
-   The wall crest sits at the top of the -10..+15 range (= the box's ~10-inch
-   depth), so it reads as a full-height rim that contains water and creatures. */
-static const double ISL_WALL_TOP   = 15.0;  // wall crest (cm): box rim / colormap top (white)
-static const double ISL_WALL_CREST = 2.5;   // flat-top width at the crest (cm)
-static const double ISL_WALL_W     = 8.0;   // total wall band: crest + inner ramp (cm)
-static const double ISL_FLOOR      = -10.0; // basin water floor (cm): the deep base plane (colormap bottom)
+/* ---- "islands" scene: raised border ridge, three slope-built islands ----
+   The perimeter has a 1cm-wide +14cm crest and then drops steeply to the
+   -10cm floor over the next 5cm inward. The three islands peak at +13cm.
+   Their shoulders pass through +9cm, then descend to the -10cm floor over
+   20cm and round gently into it. Static, no timed changes. Elevations in
+   cm; the physical box is 40x30 in = 101.6x76.2 cm. */
+static const double ISL_FLOOR          = -10.0; // floor / base level for the islands scene
+static const double ISL_WALL_TOP       = 14.0;  // border ridge top (cm)
+static const double ISL_WALL_CREST     = 1.0;   // flat ridge width at the edge (cm)
+static const double ISL_WALL_RAMP      = 5.0;   // inward drop from ridge top to floor (cm)
+static const double ISL_PEAK           = 13.0;  // island summit (cm)
+static const double ISL_SHOULDER       = 9.0;   // elevation where the side begins (cm)
+static const double ISL_PEAK_RADIUS    = 2.0;   // small rounded summit cap (cm)
+static const double ISL_SHOULDER_RADIUS= 7.0;   // shoulder radius at +9cm (cm)
+static const double ISL_SIDE_RUN       = 20.0;  // horizontal run from +9cm to -10cm floor
+static const double ISL_SIDE_SLOPE     = (ISL_SHOULDER-ISL_FLOOR)/ISL_SIDE_RUN;
+static const double ISL_ROUNDOUT_WIDTH = 6.0;   // final easing width into the floor (cm)
 
 static double islandBump(double xc,double yc,double icx,double icy,double peak,double rad)
 	{
@@ -156,35 +184,74 @@ static double islandBump(double xc,double yc,double icx,double icy,double peak,d
 	return (peak-ISL_FLOOR)*std::exp(-(dx*dx+dy*dy)/(2.0*rad*rad));
 	}
 
+static double smootherStep(double x)
+	{
+	if(x<=0.0)
+		return 0.0;
+	if(x>=1.0)
+		return 1.0;
+	return x*x*x*(x*(x*6.0-15.0)+10.0);
+	}
+
+static double hermite(double t,double y0,double m0,double y1,double m1)
+	{
+	double t2=t*t,t3=t2*t;
+	return (2.0*t3-3.0*t2+1.0)*y0+(t3-2.0*t2+t)*m0+(-2.0*t3+3.0*t2)*y1+(t3-t2)*m1;
+	}
+
+static double islandElevation(double xc,double yc,double icx,double icy)
+	{
+	double dx=xc-icx, dy=yc-icy;
+	double r=std::sqrt(dx*dx+dy*dy);
+
+	if(r<ISL_PEAK_RADIUS)
+		return ISL_PEAK;
+
+	if(r<ISL_SHOULDER_RADIUS)
+		{
+		double s=smootherStep((r-ISL_PEAK_RADIUS)/(ISL_SHOULDER_RADIUS-ISL_PEAK_RADIUS));
+		return ISL_PEAK+(ISL_SHOULDER-ISL_PEAK)*s;
+		}
+
+	const double floorRadius=ISL_SHOULDER_RADIUS+ISL_SIDE_RUN;
+	const double roundStart=floorRadius-ISL_ROUNDOUT_WIDTH;
+	if(r<roundStart)
+		return ISL_SHOULDER-ISL_SIDE_SLOPE*(r-ISL_SHOULDER_RADIUS);
+
+	if(r<floorRadius)
+		{
+		double t=(r-roundStart)/ISL_ROUNDOUT_WIDTH;
+		double y0=ISL_FLOOR+ISL_SIDE_SLOPE*ISL_ROUNDOUT_WIDTH;
+		double m0=-ISL_SIDE_SLOPE*ISL_ROUNDOUT_WIDTH;
+		return hermite(t,y0,m0,ISL_FLOOR,0.0);
+		}
+
+	return ISL_FLOOR;
+	}
+
 static double islandsElevation(int x,int y)
 	{
-	double xc=(double(x)-CX)*SX;   // cm from center (~ -50.8 .. +50.8)
-	double yc=(double(y)-CY)*SY;   // cm from center (~ -38.1 .. +38.1)
+	double xc=depthPixelXToCm(x);  // cm from center, matched to rendered texel center
+	double yc=depthPixelYToCm(y);  // cm from center, matched to rendered texel center
 	double halfW=BOX_W/2.0, halfD=BOX_D/2.0;
 
-	/* Deep basin + three SMALL low islands set off-centre (max() so overlaps
-	   don't stack). Small islands leave a large connected DEEP basin filling the
-	   middle of the box, so the squid school has plenty of deep water to spawn
-	   in well inside the edges rather than only in wall-adjacent corners. */
-	double bump=0.0;
-	bump=std::max(bump,islandBump(xc,yc,-22.0, 13.0, 6.0,8.0)); // island A (upper-left)
-	bump=std::max(bump,islandBump(xc,yc, 22.0, 13.0, 6.0,8.0)); // island B (upper-right)
-	bump=std::max(bump,islandBump(xc,yc,  0.0,-20.0, 5.0,8.0)); // island C (lower-centre)
-	double e=ISL_FLOOR+bump;
+	double e=ISL_FLOOR;
 
-	/* Perimeter wall: flat crest at the very edge, ramping down to the basin
-	   over the inner part of the band. max() so the wall overrides interior. */
+	e=std::max(e,islandElevation(xc,yc,-27.0, 12.0)); // northwest
+	e=std::max(e,islandElevation(xc,yc, 27.0, 12.0)); // northeast
+	e=std::max(e,islandElevation(xc,yc,  0.0,-19.0)); // south
+
+	/* Perimeter ridge: +14cm flat crest, then a 5cm inward drop to the floor. */
 	double edge=std::min(halfW-std::fabs(xc),halfD-std::fabs(yc)); // 0 at edge, grows inward
-	if(edge<ISL_WALL_W)
+	if(edge<ISL_WALL_CREST+ISL_WALL_RAMP)
 		{
 		double wall;
 		if(edge<ISL_WALL_CREST)
 			wall=ISL_WALL_TOP;
 		else
 			{
-			double t=1.0-(edge-ISL_WALL_CREST)/(ISL_WALL_W-ISL_WALL_CREST); // 1 at crest, 0 at foot
-			double s=t*t*(3.0-2.0*t);                                       // smoothstep
-			wall=ISL_FLOOR+(ISL_WALL_TOP-ISL_FLOOR)*s;
+			double s=(edge-ISL_WALL_CREST)/ISL_WALL_RAMP;
+			wall=ISL_WALL_TOP+(ISL_FLOOR-ISL_WALL_TOP)*s;
 			}
 		e=std::max(e,wall);
 		}
@@ -205,8 +272,8 @@ static inline double lerp(double a,double b,double s){ return a+(b-a)*s; }
 
 static double islandMorphElevation(int x,int y,double p)
 	{
-	double xc=(double(x)-CX)*SX;   // cm from centre
-	double yc=(double(y)-CY)*SY;
+	double xc=depthPixelXToCm(x);  // cm from centre, matched to rendered texel center
+	double yc=depthPixelYToCm(y);
 	/* Island A (upper-left) grows and drifts down to the western merge point: */
 	double axA=lerp(-24.0,-21.0,p), ayA=lerp( 12.0,-2.0,p), pkA=lerp(7.0,12.0,p), rA=lerp(9.0,11.0,p);
 	/* Island C (lower-centre) migrates up-left into A -> one big western island: */
@@ -284,10 +351,15 @@ int main(int argc,char** argv)
 	for(int y=0;y<H;++y)
 		for(int x=0;x<W;++x)
 			{
-			double e=islandMorphScene?islandMorphElevation(x,y,0.0)
-			        :islandsScene?islandsElevation(x,y)
-			        :abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
-			baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
+			if(!insideSyntheticBox(x,y))
+				baseRaw[size_t(y)*W+x]=INVALID_RAW_DEPTH;
+			else
+				{
+				double e=islandMorphScene?islandMorphElevation(x,y,0.0)
+				        :islandsScene?islandsElevation(x,y)
+				        :abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
+				baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
+				}
 			}
 
 	/* Emit the frames. */
@@ -303,7 +375,8 @@ int main(int argc,char** argv)
 			int y0=int(CY)-CHANNEL_HALF,y1=int(CY)+CHANNEL_HALF;
 			for(int y=y0;y<=y1;++y)
 				for(int x=RIDGE_X0;x<RIDGE_X1;++x)
-					baseRaw[size_t(y)*W+x]=int((CAM_H-abyssElevation(x,y,ts))*10.0+0.5);
+					if(insideSyntheticBox(x,y))
+						baseRaw[size_t(y)*W+x]=int((CAM_H-abyssElevation(x,y,ts))*10.0+0.5);
 			}
 
 		/* Island-morph scene: the whole terrain slowly morphs 3 -> 2 islands
@@ -315,7 +388,9 @@ int main(int argc,char** argv)
 			double p=praw*praw*(3.0-2.0*praw); // smoothstep easing
 			for(int y=0;y<H;++y)
 				for(int x=0;x<W;++x)
-					baseRaw[size_t(y)*W+x]=int((CAM_H-islandMorphElevation(x,y,p))*10.0+0.5);
+					baseRaw[size_t(y)*W+x]=insideSyntheticBox(x,y)
+						?int((CAM_H-islandMorphElevation(x,y,p))*10.0+0.5)
+						:INVALID_RAW_DEPTH;
 			}
 
 		/* Depth frame: hill + small per-pixel sensor noise (~+-2mm). */
@@ -325,6 +400,11 @@ int main(int argc,char** argv)
 		for(size_t i=0;i<size_t(W)*H;++i)
 			{
 			int rv=baseRaw[i];
+			if(rv>=INVALID_RAW_DEPTH)
+				{
+				dp[i]=FrameSource::DepthPixel(INVALID_RAW_DEPTH);
+				continue;
+				}
 			/* Sparse spot noise (~1.5% of pixels flicker) emulates a live sensor
 			   while keeping frames compressible: */
 			seed^=seed<<13; seed^=seed>>17; seed^=seed<<5; // xorshift32
@@ -352,20 +432,12 @@ int main(int argc,char** argv)
 	FILE* bl=fopen(boxName.c_str(),"w");
 	if(bl!=0)
 		{
-		double inset=8.0;
-		/* CAUTION: the box layout defines the water/nav DOMAIN, not just the
-		   view. Corners widened beyond the depth image leave a ring of
-		   never-rendered bathymetry at the clear value domain.min[2] (-20 cm) —
-		   phantom "deep water" OUTSIDE the visible terrain that squids/whales
-		   happily spawn into (the "creatures off-screen" bug at the old 1.96).
-		   SARndbox's resetNavigation maps the box half-diagonal to the screen,
-		   so 1.0 puts the terrain exactly edge-to-edge (perimeter walls cropped);
-		   1.15 leaves a ~13% margin so the walls are visible while the phantom
-		   ring stays a thin rim that abyssBorderCells (>= 8) masks off from the
-		   creatures. Real hardware uses its own calibrated BoxLayout. */
-		const double VIEW_SCALE=1.5;
-		double xL=(inset-CX)*SX*VIEW_SCALE, xR=(double(W)-1.0-inset-CX)*SX*VIEW_SCALE;
-		double yLo=(inset-CY)*SY*VIEW_SCALE, yHi=(double(H)-1.0-inset-CY)*SY*VIEW_SCALE;
+		/* Fake layout for the synthetic stream: derive the corners from the
+		   same depth-sample centers that SARndbox renders. The centered
+		   512x384 active crop is the real 40x30 inch / 4:3 sandbox footprint;
+		   unused Kinect rows outside the crop are invalid depth. */
+		double xL=depthPixelXToCm(0), xR=depthPixelXToCm(W-1);
+		double yLo=depthPixelYToCm(ACTIVE_Y0), yHi=depthPixelYToCm(ACTIVE_Y0+ACTIVE_H-1);
 		double z=-CAM_H;
 		fprintf(bl,"(0.0, 0.0, 1.0), %.4f\n",-CAM_H); // base plane: z = -CAM_H
 		fprintf(bl,"(%.4f, %.4f, %.4f)\n",xL,yLo,z);   // lower-left

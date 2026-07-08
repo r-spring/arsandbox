@@ -71,8 +71,8 @@ Methods of class PropertyGridCreator:
 ************************************/
 
 PropertyGridCreator::PropertyGridCreator(const WaterTable2& sWaterTable,Kinect::FrameSource& frameSource)
-	:waterTable(sWaterTable),gridSize(waterTable.getSize()),
-	 roughness(0.01),absorption(0.0),
+		:waterTable(sWaterTable),gridSize(waterTable.getSize()),
+		 roughness(0.0),absorption(0.0),
 	 colorIsYuv(frameSource.getColorSpace()==Kinect::FrameSource::YPCBCR),
 	 colorImageSize(frameSource.getActualFrameSize(Kinect::FrameSource::COLOR)),
 	 colorImageVersion(0),

@@ -282,6 +282,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	float kbCycleSpeed; // Shadow state: current keyboard-controlled color cycle speed
 	GLfloat* abyssBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered) for the nav field
 	volatile bool abyssBathymetryReady; // Set by the grid read-back callback when abyssBathymetry holds fresh data
+	bool abyssBathymetryValid; // True once at least one abyss bathymetry read-back has completed
 	bool abyssBathymetryPending; // True while a grid read-back request is in flight
 	double abyssNextTerrainTime; // Next application time to request a terrain read-back
 	/* RD terrain-change response: previous bathymetry snapshot; where a cell's
@@ -291,6 +292,12 @@ class Sandbox:public Vrui::Application,public GLObject
 	double rdDisturbThreshold;
 	bool rdTerrainAdapt; // false = never reseed the RD on terrain changes
 	float rdWipeRadius; // RD grid cells cleared by a shockwave/catch wipe
+	int rdSquidTargetIndex; // Current squid receiving the RD worm-growth attractor; -1 = none
+	double rdSquidTargetTime; // Seconds that the RD worm has continuously targeted that squid
+	GLfloat rdSquidFocusX,rdSquidFocusY; // Lagging RD worm focus in water-grid cells
+	GLfloat rdSquidAnchorX,rdSquidAnchorY; // Land elevation source for the current RD worm
+	bool rdSquidAnchorValid; // True if the current RD worm has a usable land source
+	GLfloat rdSquidGrowthStrength; // 0..1 strength of the squid-local growth pocket
 	void rdWipeAtWorld(double wx,double wy); // Wipe the RD pattern at a world-space (elevation-map xy) position
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);

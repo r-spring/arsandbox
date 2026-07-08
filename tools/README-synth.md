@@ -4,12 +4,14 @@
 `.color` + `.depth` pair in the exact `Kinect::FrameSaver` format) so
 SARndbox can run **without a physical Kinect and without calibration**.
 
-The scene is a straight-down depth camera over a sandbox: **a planar slope
-tilted from a 26 cm high left edge down to 0 cm at the right edge**, streamed
-at 30 fps with mild per-pixel sensor noise (a real stream, not a static
-frame). The
-generator also emits a matching `BoxLayout.txt` so the geometry is
-self-consistent.
+The generator uses a straight-down depth camera over a sandbox and can emit
+several scenes. The run-script default is `islands`: a +14 cm perimeter ridge,
+three +13 cm islands with 20 cm side runs, and a -10 cm floor. Set
+`SYNTH_SCENE=ramp`, `abyss`, or `islandmorph` to use another scene. Streams run
+at 30 fps with mild per-pixel sensor noise, so they behave like real replay
+data rather than a static frame. The generator also emits a matching
+fake `BoxLayout.txt`: a centered 512x384 active crop inside the Kinect 512x424
+depth frame, matching the 40x30 inch / 4:3 sandbox footprint.
 
 ## Build
 ```
@@ -21,17 +23,20 @@ g++ -O2 -o tools/synth-kinect tools/synth-kinect.cpp \
 
 ## Run (easiest)
 ```
-tools/run-synth.sh            # generate a 60s stream (if missing) + launch, windowed
-tools/run-synth.sh regen 120  # force a fresh 120s stream, then launch
+tools/run-synth.sh                 # generate a 60s islands stream (if missing) + launch, windowed
+tools/run-synth.sh regen 120       # force a fresh 120s islands stream, then launch
+SYNTH_SCENE=abyss tools/run-synth.sh regen 120
 ```
-It launches `SARndbox -f tools/synth -uhm -cp bin/pipe.fifo` (windowed — no
-projector calibration needed; Esc quits, F11 toggles fullscreen).
+It launches `SARndbox -f tools/synth-islands -uhm -cp bin/pipe.fifo` by
+default (windowed — no projector calibration needed; Esc quits, F11 toggles
+fullscreen). If `VGA-1` is present, `run-synth.sh` pins the window there;
+override with `SANDBOX_OUTPUT=<xrandr-name>`.
 
 ## Run (manual)
 ```
-tools/synth-kinect 120 tools/synth          # 120s -> tools/synth.color/.depth (+ -boxlayout.txt)
-cp tools/synth-boxlayout.txt etc/BoxLayout.txt
-./bin/SARndbox -f tools/synth -uhm -cp bin/pipe.fifo
+tools/synth-kinect 120 tools/synth-islands islands
+cp tools/synth-islands-boxlayout.txt etc/BoxLayout.txt
+./bin/SARndbox -f tools/synth-islands -uhm -cp bin/pipe.fifo
 ```
 
 ## Test features through the control pipe
@@ -55,9 +60,7 @@ moving blobs later.
 - Color uses the raw (non-Theora) path: `streamHeaderSize=0`, so the reader
   synthesizes gray from a per-frame timestamp only — no color pixels are
   written. SARndbox ignores color for the sandbox.
-- Geometry: camera 100 cm above the sandbox; terrain ramps linearly from
-  +26 cm at the left edge down to 0 cm at the right edge (a tilted plane).
-  Depth encoded as tenths of a mm; the affine depth projection + BoxLayout
-  base plane (`z=-100`) are kept in sync by the generator. Edit the
-  `HIGH`/`LOW` (and other `static const`) constants at the top of
-  `synth-kinect.cpp` to change the slope or box size.
+- Geometry: camera 100 cm above the sandbox. Depth is encoded as tenths of a mm;
+  the affine depth projection + BoxLayout base plane (`z=-100`) are kept in sync
+  by the generator. Edit the scene constants in `synth-kinect.cpp` to change the
+  slope, islands, ridge, floor, or box size.

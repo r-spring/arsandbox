@@ -12,7 +12,7 @@ ping-ponged RGBA32F cell-centered grid advanced by a fragment-shader
 update pass each frame, reading the water table's bathymetry read-only.
 
 State packing (one texel per cell): R = U (substrate, rests at 1),
-G = V (activator, rests at 0), B,A = unused.
+G = V (activator, rests at 0), B = recent-water recovery memory, A = unused.
 
 Copyright (c) 2026 Oliver Kreylos / AR-Sandbox contributors
 
@@ -61,7 +61,7 @@ class ReactionField:public GLObject
 		{
 		/* Elements: */
 		public:
-		GLuint stateTextures[2]; // Ping-pong RGBA32F cell-centered state textures (R=U,G=V)
+		GLuint stateTextures[2]; // Ping-pong RGBA32F cell-centered state textures (R=U,G=V,B=wet recovery)
 		int current; // Index of the current (most recent) state texture
 		GLuint framebufferObject; // Frame buffer with both state textures attached as color attachments 0 and 1
 		Shader updateShader; // Gray-Scott update shader
@@ -79,6 +79,9 @@ class ReactionField:public GLObject
 	GLfloat elevationRange[2]; // Minimum and maximum terrain elevation (world units)
 	GLfloat feedRates[3]; // Gray-Scott feed rate F at low/mid/high elevation
 	GLfloat killRates[3]; // Gray-Scott kill rate k at low/mid/high elevation
+	GLfloat squidTarget[4]; // xy = squid target in grid cells, z = worm width, w = growth strength
+	GLfloat squidWorm[4]; // xy = land anchor in grid cells, zw = moving worm tip
+	GLfloat wormElevations[3]; // land source / kill-ramp start / kill-ramp full elevations
 	GLfloat timeScale; // Time step multiplier per substep (1 = standard)
 	unsigned int numStepsPerFrame; // Number of reaction substeps to run per rendered frame
 	bool enabled; // Flag whether the reaction simulation runs and is displayed
@@ -102,6 +105,9 @@ class ReactionField:public GLObject
 		}
 	void setElevationRange(GLfloat newMin,GLfloat newMax); // Sets the terrain elevation range the F/k regimes are mapped across
 	void setRegimes(const GLfloat newFeedRates[3],const GLfloat newKillRates[3]); // Sets the F/k anchor values at low/mid/high elevation
+	void setSquidTarget(GLfloat x,GLfloat y,GLfloat radius,GLfloat strength); // Sets a degenerate abyss target; strength 0 disables worm growth
+	void setSquidWorm(GLfloat squidX,GLfloat squidY,GLfloat anchorX,GLfloat anchorY,GLfloat tipX,GLfloat tipY,GLfloat width,GLfloat strength); // Sets the land-anchored abyss worm target
+	void setSquidWormElevations(GLfloat landElevation,GLfloat killStartElevation,GLfloat killFullElevation); // Sets the land threshold and progressive deep-kill ramp
 	void setTimeScale(GLfloat newTimeScale); // Sets the per-substep time step multiplier
 	void setNumStepsPerFrame(unsigned int newNumStepsPerFrame); // Sets the number of substeps run per frame
 	void setEnabled(bool newEnabled); // Enables or disables the reaction simulation/overlay

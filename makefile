@@ -26,6 +26,14 @@
 # must be adapted.
 VRUI_MAKEDIR = /usr/local/share/Vrui-14.0/make
 
+# Vrui's make fragments treat any non-empty DEBUG value as a debug build
+# selector. Some shells export DEBUG=release; keep that from selecting
+# missing debug Vrui libraries while preserving DEBUG=1 for real debug builds.
+ifneq ($(filter release Release RELEASE 0 false False FALSE no No NO,$(strip $(DEBUG))),)
+override DEBUG :=
+unexport DEBUG
+endif
+
 # Base installation directory for the Augmented Reality Sandbox. If this
 # is set to the default of $(PROJECT_ROOT), the Augmented Reality
 # Sandbox does not have to be installed to be run. Created executables

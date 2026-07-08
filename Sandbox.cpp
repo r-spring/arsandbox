@@ -161,7 +161,7 @@ Sandbox::RenderSettings::RenderSettings(void)
 	 hillshade(false),surfaceMaterial(GLMaterial::Color(1.0f,1.0f,1.0f)),
 	 useShadows(false),
 	 elevationColorMap(0),
-	 useContourLines(true),contourLineSpacing(0.75f),
+	 useContourLines(true),contourLineSpacing(2.0f),
 	 renderWaterSurface(false),waterOpacity(2.0f),
 	 surfaceRenderer(0),waterRenderer(0)
 	{
@@ -644,7 +644,7 @@ GLMotif::PopupWindow* Sandbox::createWaterControlDialog(void)
 	waterRoughnessSlider->getTextField()->setPrecision(3);
 	waterRoughnessSlider->getTextField()->setFloatFormat(GLMotif::TextField::FIXED);
 	waterRoughnessSlider->setSliderMapping(GLMotif::TextFieldSlider::LINEAR);
-	waterRoughnessSlider->setValueRange(0.001,0.1,0.001);
+	waterRoughnessSlider->setValueRange(0.0,0.1,0.001);
 	waterRoughnessSlider->setValue(double(propertyGridCreator->getRoughness()));
 	
 	waterRoughnessBox->setColumnWeight(0,1.0f);
@@ -788,7 +788,7 @@ void printUsage(void)
 	std::cout<<"  -ucl [contour line spacing]"<<std::endl;
 	std::cout<<"     Enables topographic contour lines and sets the elevation distance between"<<std::endl;
 	std::cout<<"     adjacent contour lines to the given value in cm"<<std::endl;
-	std::cout<<"     Default contour line spacing: 0.75"<<std::endl;
+	std::cout<<"     Default contour line spacing: 2.0"<<std::endl;
 	std::cout<<"  -rws"<<std::endl;
 	std::cout<<"     Renders water surface as geometric surface"<<std::endl;
 	std::cout<<"  -rwt"<<std::endl;
@@ -822,8 +822,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 reactionField(0),physarumField(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
-	 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
-	 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),
+		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
+		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),
@@ -869,6 +869,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double snowLine=cfg.retrieveValue<double>("./snowLine",1000.0);
 	double snowMelt=cfg.retrieveValue<double>("./snowMelt",0.0625);
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
+	double waterRoughness=cfg.retrieveValue<double>("./waterRoughness",0.0);
+	double waterAbsorption=cfg.retrieveValue<double>("./waterAbsorption",0.0);
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
 	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
@@ -951,6 +953,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double squidDepthThresholdCm=cfg.retrieveValue<double>("./squidDepthThreshold",-12.0);
 	int cellsPerSquidCfg=cfg.retrieveValue<int>("./cellsPerSquid",24);
 	int maxSquidsCfg=cfg.retrieveValue<int>("./maxSquids",5);
+	double squidAreaPerSquidCm2=cfg.retrieveValue<double>("./squidAreaPerSquidCm2",3.0);
 	double huntIntervalMinS=cfg.retrieveValue<double>("./huntIntervalMin",120.0);
 	double huntIntervalMaxS=cfg.retrieveValue<double>("./huntIntervalMax",180.0);
 	double squidRespawnMinS=cfg.retrieveValue<double>("./squidRespawnMin",120.0);
@@ -1465,9 +1468,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		waterTable->setSnowMelt(snowMelt);
 		waterTable->setWaterDeposit(evaporationRate);
 		
-		/* Create the property grid creator object: */
-		propertyGridCreator=new PropertyGridCreator(*waterTable,*camera);
-		waterTable->setPropertyGridCreator(propertyGridCreator);
+			/* Create the property grid creator object: */
+			propertyGridCreator=new PropertyGridCreator(*waterTable,*camera);
+			propertyGridCreator->setRoughness(GLfloat(waterRoughness));
+			propertyGridCreator->setAbsorption(GLfloat(waterAbsorption));
+			waterTable->setPropertyGridCreator(propertyGridCreator);
 
 		/* Create the crust bloom ("sparkling crustaceans") overlay, matching the water grid size: */
 		crustCmScale=sf; // Remember the cm->world scale factor for later control-pipe commands
@@ -1485,6 +1490,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		reactionField=new ReactionField(wtSize,waterTable);
 		rdCmScale=sf; // Remember the cm->world scale factor for control-pipe commands
 		reactionField->setElevationRange(GLfloat(rdElevMinCm*sf),GLfloat(rdElevMaxCm*sf));
+		reactionField->setSquidWormElevations(GLfloat(1.0*sf),GLfloat(3.0*sf),GLfloat(-9.0*sf));
 		reactionField->setEnabled(rdEnabled);
 		reactionField->setNumStepsPerFrame(rdStepsPerFrame);
 
@@ -1537,7 +1543,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		navField->setBorderCells(abyssBorderCells);
 		abyssGame=new AbyssGame(20260702u);
 		abyssGame->setCounts(abyssNumWhales,abyssNumKrakens);
-		abyssGame->setEcologyParams(float(squidDepthThresholdCm*sf),cellsPerSquidCfg,maxSquidsCfg,
+		abyssGame->setEcologyParams(float(squidDepthThresholdCm*sf),cellsPerSquidCfg,maxSquidsCfg,float(squidAreaPerSquidCm2),
 		    float(huntIntervalMinS),float(huntIntervalMaxS),
 		    float(squidRespawnMinS),float(squidRespawnMaxS),float(huntEscapeChanceCfg));
 		rdDisturbThreshold=rdDisturbThresholdCm*sf;
@@ -1698,8 +1704,9 @@ Sandbox::Sandbox(int& argc,char**& argv)
 
 	if(!controlPipeName.empty())
 		{
-		/* Open the control pipe in non-blocking mode: */
-		controlPipeFd=open(controlPipeName.c_str(),O_RDONLY|O_NONBLOCK);
+		/* Open the control FIFO read/write in non-blocking mode so the app
+		   keeps its own endpoint alive even when no external writer is attached. */
+		controlPipeFd=open(controlPipeName.c_str(),O_RDWR|O_NONBLOCK);
 		if(controlPipeFd<0)
 			std::cerr<<"Unable to open control pipe "<<controlPipeName<<"; ignoring"<<std::endl;
 		else
@@ -1912,6 +1919,7 @@ void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,
 	   abyssBathymetry; flag it for consumption by the next frame() call: */
 	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
 	thisPtr->abyssBathymetryReady=true;
+	thisPtr->abyssBathymetryValid=true;
 	}
 
 void Sandbox::physarumReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData)
@@ -2097,9 +2105,13 @@ void Sandbox::frame(void)
 		}
 
 	/* Update the whale-vs-kraken abyss game and gather creature uniforms: */
-	GLfloat crPos[6][4];
-	GLfloat crParam[6][4];
-	int crCount=0;
+		GLfloat crPos[8][4];
+		GLfloat crParam[8][4];
+		GLfloat crExtra[8][4];
+		GLfloat fishPos[24][4];
+		GLfloat fishParam[24][4];
+		int crCount=0;
+		int fishCount=0;
 	if(abyssEnabled&&abyssGame!=0&&navField!=0&&waterTable!=0)
 		{
 		double now=Vrui::getApplicationTime();
@@ -2109,7 +2121,13 @@ void Sandbox::frame(void)
 			{
 			const Size& wts=waterTable->getSize();
 			navField->updateTerrain(abyssBathymetry,int(wts[0])-1,int(wts[1])-1);
-			abyssGame->setTerrainHint(abyssBathymetry,int(wts[0])-1,int(wts[1])-1);
+			const WaterTable2::Box& dom=waterTable->getDomain();
+			double cmScale=rdCmScale>1.0e-9?rdCmScale:1.0;
+			double widthCm=(dom.max[0]-dom.min[0])/cmScale;
+			double heightCm=(dom.max[1]-dom.min[1])/cmScale;
+			double cells=double((wts[0]-1)*(wts[1]-1));
+			float terrainCellAreaCm2=cells>0.0?float(widthCm*heightCm/cells):0.0f;
+			abyssGame->setTerrainHint(abyssBathymetry,int(wts[0])-1,int(wts[1])-1,terrainCellAreaCm2);
 
 			/* RD terrain-change response: reseed the reaction wherever the
 			   terrain height changed since the last read-back, so a fresh
@@ -2171,11 +2189,264 @@ void Sandbox::frame(void)
 				}
 			}
 
-		/* Advance the creature simulation: */
-		abyssGame->update(Vrui::getFrameTime(),*navField);
+			/* Feed the previous frame's RD worm tip back into the squid sim so
+			   the targeted squid can show slight avoidance while the worm closes. */
+			if(rdSquidTargetIndex>=0&&rdSquidTargetIndex<abyssGame->getNumCreatures()&&rdSquidAnchorValid)
+				{
+				const AbyssGame::Creature& c=abyssGame->getCreature(rdSquidTargetIndex);
+				if(c.species==1&&c.state!=AbyssGame::KRAKEN_RESPAWN&&c.state!=AbyssGame::KRAKEN_FIGHT)
+					{
+					const Size& wtsPressure=waterTable->getSize();
+					float navToWaterXPressure=float(wtsPressure[0])/float(navField->getWidth());
+					float navToWaterYPressure=float(wtsPressure[1])/float(navField->getHeight());
+					float waterToNavX=1.0f/navToWaterXPressure;
+					float waterToNavY=1.0f/navToWaterYPressure;
+					GLfloat squidWaterX=c.x*navToWaterXPressure;
+					GLfloat squidWaterY=c.y*navToWaterYPressure;
+					GLfloat dx=squidWaterX-rdSquidFocusX;
+					GLfloat dy=squidWaterY-rdSquidFocusY;
+					GLfloat dist=Math::sqrt(dx*dx+dy*dy);
+					GLfloat wormWidth=abyssCreatureSize*0.45f;
+					if(wormWidth<5.0f)
+						wormWidth=5.0f;
+					GLfloat s=(dist-wormWidth*1.5f)/(wormWidth*6.0f);
+					if(s<0.0f)
+						s=0.0f;
+					else if(s>1.0f)
+						s=1.0f;
+					s=s*s*(3.0f-2.0f*s);
+					GLfloat pressure=rdSquidGrowthStrength*(1.0f-s);
+					GLfloat radiusNav=wormWidth*7.5f*(waterToNavX+waterToNavY)*0.5f;
+					if(radiusNav<2.0f)
+						radiusNav=2.0f;
+					abyssGame->setKrakenWormPressure(rdSquidTargetIndex,rdSquidFocusX*waterToNavX,rdSquidFocusY*waterToNavY,radiusNav,pressure);
+					}
+				}
 
-		/* Optional state dump for headless debugging (SARNDBOX_ABYSS_DEBUG=1): */
-		static const bool abyssDebug=getenv("SARNDBOX_ABYSS_DEBUG")!=0;
+			/* Advance the creature simulation: */
+			abyssGame->update(Vrui::getFrameTime(),*navField);
+
+			/* Reaction-diffusion worm capture: while a squid stays close enough
+			   to reaction-friendly land, drive a narrow RD runner from the nearest
+			   +1cm source toward it. The shader can temporarily override the deep
+			   kill ramp only inside that source-to-tip corridor. */
+			int squidTarget=-1;
+			const Size& wtsForRd=waterTable->getSize();
+			float navToWaterXForRd=float(wtsForRd[0])/float(navField->getWidth());
+			float navToWaterYForRd=float(wtsForRd[1])/float(navField->getHeight());
+			GLfloat squidWaterX=0.0f,squidWaterY=0.0f;
+			int numForRd=abyssGame->getNumCreatures();
+			for(int i=0;i<numForRd;++i)
+				{
+				const AbyssGame::Creature& c=abyssGame->getCreature(i);
+				if(c.species!=1||c.state==AbyssGame::KRAKEN_RESPAWN||c.state==AbyssGame::KRAKEN_FIGHT)
+					continue;
+				if(i==rdSquidTargetIndex)
+					{
+					squidTarget=i;
+					squidWaterX=c.x*navToWaterXForRd;
+					squidWaterY=c.y*navToWaterYForRd;
+					break;
+					}
+				if(squidTarget<0)
+					{
+					squidTarget=i;
+					squidWaterX=c.x*navToWaterXForRd;
+					squidWaterY=c.y*navToWaterYForRd;
+					}
+				}
+				if(reactionField!=0&&reactionField->isEnabled()&&squidTarget>=0&&abyssBathymetryValid&&abyssBathymetry!=0)
+					{
+					double dt=Vrui::getFrameTime();
+					GLfloat interactionWidth=abyssCreatureSize*0.45f;
+					if(interactionWidth<5.0f)
+						interactionWidth=5.0f;
+					GLfloat tendrilWidth=abyssCreatureSize*0.22f;
+					if(tendrilWidth<2.4f)
+						tendrilWidth=2.4f;
+					GLfloat wormReach=abyssCreatureSize*8.0f;
+					if(wormReach<48.0f)
+						wormReach=48.0f;
+					GLfloat wormReach2=wormReach*wormReach;
+					GLfloat landElevation=GLfloat(1.0*rdCmScale);
+					int bathyW=int(wtsForRd[0])-1;
+					int bathyH=int(wtsForRd[1])-1;
+
+					bool targetChanged=squidTarget!=rdSquidTargetIndex;
+					bool haveAnchor=false;
+					bool currentAnchorUsable=false;
+					GLfloat anchorX=0.0f,anchorY=0.0f,currentAnchorDist2=0.0f;
+					if(!targetChanged&&rdSquidAnchorValid&&bathyW>0&&bathyH>0)
+						{
+						int ax=int(rdSquidAnchorX+0.5f);
+						int ay=int(rdSquidAnchorY+0.5f);
+						if(ax>=0&&ax<bathyW&&ay>=0&&ay<bathyH&&abyssBathymetry[ay*bathyW+ax]>=landElevation)
+							{
+							GLfloat dx=squidWaterX-rdSquidAnchorX;
+							GLfloat dy=squidWaterY-rdSquidAnchorY;
+							currentAnchorDist2=dx*dx+dy*dy;
+							if(currentAnchorDist2<=wormReach2*1.75f)
+								{
+								currentAnchorUsable=true;
+								anchorX=rdSquidAnchorX;
+								anchorY=rdSquidAnchorY;
+								haveAnchor=true;
+								}
+							}
+						}
+
+					bool foundLand=false;
+					GLfloat bestX=0.0f,bestY=0.0f,bestD2=wormReach2;
+					if(bathyW>0&&bathyH>0)
+						{
+						int sx=int(squidWaterX+0.5f);
+						int sy=int(squidWaterY+0.5f);
+						int search=int(wormReach+1.0f);
+						int y0=sy-search;
+						if(y0<0) y0=0;
+						int y1=sy+search;
+						if(y1>=bathyH) y1=bathyH-1;
+						int x0=sx-search;
+						if(x0<0) x0=0;
+						int x1=sx+search;
+						if(x1>=bathyW) x1=bathyW-1;
+						for(int y=y0;y<=y1;++y)
+							for(int x=x0;x<=x1;++x)
+								{
+								if(abyssBathymetry[y*bathyW+x]<landElevation)
+									continue;
+								GLfloat dx=squidWaterX-GLfloat(x);
+								GLfloat dy=squidWaterY-GLfloat(y);
+								GLfloat d2=dx*dx+dy*dy;
+								if(d2<bestD2)
+									{
+									bestD2=d2;
+									bestX=GLfloat(x);
+									bestY=GLfloat(y);
+									foundLand=true;
+									}
+								}
+						}
+
+					bool anchorChanged=false;
+					if(foundLand&&(!currentAnchorUsable||targetChanged||bestD2<currentAnchorDist2*0.55f))
+						{
+						anchorX=bestX;
+						anchorY=bestY;
+						haveAnchor=true;
+						GLfloat adx=anchorX-rdSquidAnchorX;
+						GLfloat ady=anchorY-rdSquidAnchorY;
+						anchorChanged=targetChanged||!rdSquidAnchorValid||(adx*adx+ady*ady>interactionWidth*interactionWidth*4.0f);
+						}
+
+					if(haveAnchor)
+						{
+						if(targetChanged||anchorChanged)
+							{
+							rdSquidTargetIndex=squidTarget;
+							rdSquidTargetTime=0.0;
+							rdSquidFocusX=anchorX;
+							rdSquidFocusY=anchorY;
+							rdSquidGrowthStrength=0.0f;
+							}
+						rdSquidAnchorX=anchorX;
+						rdSquidAnchorY=anchorY;
+						rdSquidAnchorValid=true;
+
+						GLfloat dx=squidWaterX-rdSquidAnchorX;
+						GLfloat dy=squidWaterY-rdSquidAnchorY;
+						GLfloat anchorDist=Math::sqrt(dx*dx+dy*dy);
+						GLfloat nearReach=wormReach*0.82f;
+						GLfloat targetStrength;
+						if(anchorDist<=nearReach)
+							targetStrength=1.0f;
+						else if(anchorDist>=wormReach)
+							targetStrength=0.0f;
+						else
+							{
+							GLfloat s=(anchorDist-nearReach)/(wormReach-nearReach);
+							s=s*s*(3.0f-2.0f*s);
+							targetStrength=1.0f-s;
+							}
+
+						GLfloat rate=targetStrength>=rdSquidGrowthStrength?GLfloat(4.0*dt):GLfloat(10.0*dt);
+						if(rate>1.0f)
+							rate=1.0f;
+						rdSquidGrowthStrength+=GLfloat(targetStrength-rdSquidGrowthStrength)*rate;
+
+						GLfloat tipTargetX=targetStrength>0.05f?squidWaterX:rdSquidAnchorX;
+						GLfloat tipTargetY=targetStrength>0.05f?squidWaterY:rdSquidAnchorY;
+						GLfloat tdx=tipTargetX-rdSquidFocusX;
+						GLfloat tdy=tipTargetY-rdSquidFocusY;
+						GLfloat tipDist=Math::sqrt(tdx*tdx+tdy*tdy);
+						GLfloat wormTipSpeed=GLfloat(0.90f*0.5f*0.5f*(navToWaterXForRd+navToWaterYForRd));
+						if(wormTipSpeed<2.0f)
+							wormTipSpeed=2.0f;
+						GLfloat closeness=0.0f;
+						if(anchorDist>1.0e-4f)
+							{
+							closeness=1.0f-tipDist/anchorDist;
+							if(closeness<0.0f)
+								closeness=0.0f;
+							else if(closeness>1.0f)
+								closeness=1.0f;
+							}
+						wormTipSpeed*=1.0f+1.35f*closeness;
+						GLfloat move=wormTipSpeed*GLfloat(dt);
+						if(targetStrength<=0.05f)
+							move*=2.5f;
+						if(tipDist<=move||tipDist<1.0e-4f)
+							{
+							rdSquidFocusX=tipTargetX;
+							rdSquidFocusY=tipTargetY;
+							}
+						else
+							{
+							rdSquidFocusX+=tdx/tipDist*move;
+							rdSquidFocusY+=tdy/tipDist*move;
+							}
+
+						reactionField->setSquidWorm(squidWaterX,squidWaterY,rdSquidAnchorX,rdSquidAnchorY,rdSquidFocusX,rdSquidFocusY,tendrilWidth,rdSquidGrowthStrength);
+
+						GLfloat grabDx=squidWaterX-rdSquidFocusX;
+						GLfloat grabDy=squidWaterY-rdSquidFocusY;
+						GLfloat grabDist=Math::sqrt(grabDx*grabDx+grabDy*grabDy);
+						if(rdSquidGrowthStrength>=0.70f&&targetStrength>=0.70f&&grabDist<=interactionWidth*1.8f)
+							rdSquidTargetTime+=dt*rdSquidGrowthStrength;
+						else
+							{
+							rdSquidTargetTime-=dt*2.5;
+							if(rdSquidTargetTime<0.0)
+								rdSquidTargetTime=0.0;
+							}
+
+						if(rdSquidTargetTime>=1.0)
+							{
+							if(abyssGame->triggerWormCapture(squidTarget))
+								rdSquidTargetTime=0.0;
+							}
+						}
+					else
+						{
+						reactionField->setSquidTarget(0.0f,0.0f,1.0f,0.0f);
+						rdSquidTargetIndex=-1;
+						rdSquidTargetTime=0.0;
+						rdSquidAnchorValid=false;
+						rdSquidGrowthStrength=0.0f;
+						}
+				}
+			else
+					{
+					if(reactionField!=0)
+						reactionField->setSquidTarget(0.0f,0.0f,1.0f,0.0f);
+					rdSquidTargetIndex=-1;
+					rdSquidTargetTime=0.0;
+					rdSquidAnchorValid=false;
+					rdSquidGrowthStrength=0.0f;
+					}
+
+			/* Optional state dump for headless debugging (SARNDBOX_ABYSS_DEBUG=1): */
+			static const bool abyssDebug=getenv("SARNDBOX_ABYSS_DEBUG")!=0;
 		if(abyssDebug)
 			{
 			static double nextDump=0.0;
@@ -2217,18 +2488,18 @@ void Sandbox::frame(void)
 			}
 
 		/* Convert live creatures from nav-grid to water-grid texel coordinates: */
-		const Size& wts=waterTable->getSize();
-		float navToWaterX=float(wts[0])/float(navField->getWidth());
-		float navToWaterY=float(wts[1])/float(navField->getHeight());
-		int numLive=abyssGame->getNumCreatures();
-		for(int i=0;i<numLive&&crCount<6;++i)
-			{
-			const AbyssGame::Creature& c=abyssGame->getCreature(i);
-			if(c.state==AbyssGame::WHALE_RESPAWN||c.state==AbyssGame::KRAKEN_RESPAWN)
-				continue;
-			crPos[crCount][0]=c.x*navToWaterX;
-			crPos[crCount][1]=c.y*navToWaterY;
-			crPos[crCount][2]=c.heading;
+			const Size& wts=waterTable->getSize();
+			float navToWaterX=float(wts[0])/float(navField->getWidth());
+			float navToWaterY=float(wts[1])/float(navField->getHeight());
+			int numLive=abyssGame->getNumCreatures();
+			for(int i=0;i<numLive&&crCount<8;++i)
+				{
+				const AbyssGame::Creature& c=abyssGame->getCreature(i);
+				if(c.state==AbyssGame::WHALE_RESPAWN||c.state==AbyssGame::KRAKEN_RESPAWN)
+					continue;
+				crPos[crCount][0]=c.x*navToWaterX;
+				crPos[crCount][1]=c.y*navToWaterY;
+				crPos[crCount][2]=c.heading;
 			crPos[crCount][3]=c.animPhase;
 			/* The species channel doubles as the whale jaw: 0..0.45 = whale with
 			   mouthOpen = value/0.45; 1.0 = kraken. All shader species tests use
@@ -2237,9 +2508,27 @@ void Sandbox::frame(void)
 			crParam[crCount][1]=abyssCreatureSize*c.scale;
 			crParam[crCount][2]=c.glow;
 			crParam[crCount][3]=c.fightFlash;
-			++crCount;
+			crExtra[crCount][0]=c.fightPhase;
+			crExtra[crCount][1]=c.ingest;
+				crExtra[crCount][2]=c.grapple;
+				crExtra[crCount][3]=c.wormPressure;
+				++crCount;
+				}
+			int numFish=abyssGame->getNumFish();
+			for(int i=0;i<numFish&&fishCount<24;++i)
+				{
+				const AbyssGame::Fish& f=abyssGame->getFish(i);
+				fishPos[fishCount][0]=f.x*navToWaterX;
+				fishPos[fishCount][1]=f.y*navToWaterY;
+				fishPos[fishCount][2]=f.heading;
+				fishPos[fishCount][3]=f.animPhase;
+				fishParam[fishCount][0]=abyssCreatureSize*0.18f*f.scale;
+				fishParam[fishCount][1]=f.glow;
+				fishParam[fishCount][2]=0.0f;
+				fishParam[fishCount][3]=0.0f;
+				++fishCount;
+				}
 			}
-		}
 
 	/* Advance the Physarum simulation (CPU-only; the GPU texture is refreshed
 	   in display() via updateTexture()). Waits for the first readback to land
@@ -2328,7 +2617,8 @@ void Sandbox::frame(void)
 		rsIt->surfaceRenderer->setAnimationTime(Vrui::getApplicationTime());
 		rsIt->surfaceRenderer->setShockwaves(swCount,swWaves,swColors,waveRingWidth);
 		rsIt->surfaceRenderer->setShockwaveBasePlane(shockwaveBasePlaneVec4);
-		rsIt->surfaceRenderer->setCreatures(crCount,crPos,crParam);
+		rsIt->surfaceRenderer->setCreatures(crCount,crPos,crParam,crExtra);
+		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam);
 		}
 	
 	/* Check if there is a control command on the control pipe: */
@@ -3144,7 +3434,7 @@ void Sandbox::display(GLContextData& contextData) const
 		if(crustField!=0)
 			crustField->runSteps(contextData,textureTracker,GLfloat(Vrui::getFrameTime()));
 
-		/* Advance the reaction-diffusion overlay (reads the fresh bathymetry): */
+		/* Advance the reaction-diffusion overlay (reads fresh bathymetry and water): */
 		if(reactionField!=0)
 			reactionField->runSteps(contextData,textureTracker);
 
