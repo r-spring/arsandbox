@@ -165,6 +165,36 @@ static void testDetectTwinPeaks(void)
 	CHECK(!detectTwinPeaks(v3,tp,hit));
 	}
 
+static void testDetectLagoon(void)
+	{
+	int W=64,H=48;
+	LagoonParams lp; lp.minDepth=0.2f; lp.minAreaCells=20; lp.maxAreaCells=2000;
+	LagoonHit hit;
+	/* Enclosed pool at center. */
+	std::vector<float> d=flat(W,H,0.0f);
+	for(int y=20;y<28;++y)
+		for(int x=28;x<38;++x)
+			d[size_t(y)*size_t(W)+size_t(x)]=1.0f;
+	GridView v; v.width=W; v.height=H; v.data=d.data();
+	CHECK(detectLagoon(v,lp,hit));
+	CHECK(hit.areaCells==80);
+	CHECK_NEAR(hit.cx,32.5,0.6);
+	CHECK_NEAR(hit.cy,23.5,0.6);
+	CHECK(!hit.shore.empty()&&hit.shore.size()<=16);
+	/* Pool touching the border: not enclosed. */
+	std::vector<float> d2=flat(W,H,0.0f);
+	for(int y=0;y<8;++y)
+		for(int x=10;x<20;++x)
+			d2[size_t(y)*size_t(W)+size_t(x)]=1.0f;
+	GridView v2; v2.width=W; v2.height=H; v2.data=d2.data();
+	CHECK(!detectLagoon(v2,lp,hit));
+	/* Too small. */
+	std::vector<float> d3=flat(W,H,0.0f);
+	d3[24*W+32]=1.0f; d3[24*W+33]=1.0f;
+	GridView v3; v3.width=W; v3.height=H; v3.data=d3.data();
+	CHECK(!detectLagoon(v3,lp,hit));
+	}
+
 int main(void)
 	{
 	testGridView();
@@ -172,6 +202,7 @@ int main(void)
 	testDetectCrater();
 	testDetectCraterPicksDeepest();
 	testDetectTwinPeaks();
+	testDetectLagoon();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);

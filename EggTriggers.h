@@ -4,6 +4,7 @@
 #define EGGTRIGGERS_INCLUDED
 
 #include <vector>
+#include <utility>
 
 namespace Eggs {
 
@@ -58,6 +59,21 @@ struct TwinPeaksHit
 	};
 
 bool detectTwinPeaks(const GridView& elev,const TwinPeaksParams& p,TwinPeaksHit& out);
+
+struct LagoonParams
+	{
+	float minDepth;
+	int minAreaCells,maxAreaCells;
+	};
+
+struct LagoonHit
+	{
+	float cx,cy;
+	int areaCells;
+	std::vector<std::pair<int,int> > shore;
+	};
+
+bool detectLagoon(const GridView& waterDepth,const LagoonParams& p,LagoonHit& out);
 
 }
 

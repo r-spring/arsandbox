@@ -129,4 +129,68 @@ bool detectTwinPeaks(const GridView& g,const TwinPeaksParams& p,TwinPeaksHit& ou
 	return false;
 	}
 
+bool detectLagoon(const GridView& g,const LagoonParams& p,LagoonHit& out)
+	{
+	const int W=g.width,H=g.height;
+	std::vector<signed char> label(size_t(W)*size_t(H),0); /* 0 unvisited, 1 wet-visited */
+	std::vector<int> stack;
+	bool found=false;
+	int bestArea=0;
+	for(int y0=0;y0<H;++y0)
+		for(int x0=0;x0<W;++x0)
+			{
+			size_t i0=size_t(y0)*size_t(W)+size_t(x0);
+			if(label[i0]!=0||g.data[i0]<=p.minDepth) continue;
+			/* Flood-fill this wet component. */
+			std::vector<int> cells;
+			bool touchesBorder=false;
+			label[i0]=1;
+			stack.push_back(int(i0));
+			while(!stack.empty())
+				{
+				int i=stack.back(); stack.pop_back();
+				cells.push_back(i);
+				int x=i%W,y=i/W;
+				if(x==0||x==W-1||y==0||y==H-1) touchesBorder=true;
+				const int nx[4]={x-1,x+1,x,x},ny[4]={y,y,y-1,y+1};
+				for(int k=0;k<4;++k)
+					{
+					if(!g.inBounds(nx[k],ny[k])) continue;
+					size_t ni=size_t(ny[k])*size_t(W)+size_t(nx[k]);
+					if(label[ni]==0&&g.data[ni]>p.minDepth)
+						{
+						label[ni]=1;
+						stack.push_back(int(ni));
+						}
+					}
+				}
+			int area=int(cells.size());
+			if(touchesBorder||area<p.minAreaCells||area>p.maxAreaCells) continue;
+			if(found&&area<=bestArea) continue;
+			/* Qualifying lagoon: centroid + sampled shore. */
+			found=true; bestArea=area;
+			double sx=0.0,sy=0.0;
+			std::vector<std::pair<int,int> > shoreAll;
+			for(size_t c=0;c<cells.size();++c)
+				{
+				int x=cells[c]%W,y=cells[c]/W;
+				sx+=x; sy+=y;
+				bool isShore=false;
+				const int nx[4]={x-1,x+1,x,x},ny[4]={y,y,y-1,y+1};
+				for(int k=0;k<4&&!isShore;++k)
+					if(g.inBounds(nx[k],ny[k])&&g.at(nx[k],ny[k])<=p.minDepth)
+						isShore=true;
+				if(isShore) shoreAll.push_back(std::make_pair(x,y));
+				}
+			out.areaCells=area;
+			out.cx=float(sx/double(area));
+			out.cy=float(sy/double(area));
+			out.shore.clear();
+			size_t step=shoreAll.size()<=16?1:shoreAll.size()/16;
+			for(size_t s=0;s<shoreAll.size()&&out.shore.size()<16;s+=step)
+				out.shore.push_back(shoreAll[s]);
+			}
+	return found;
+	}
+
 }
