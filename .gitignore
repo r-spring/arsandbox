@@ -5,3 +5,7 @@ o/
 Make.sh
 
 .vscode/.ultra/
+
+# Agent scratch + caches
+.ultra/
+__pycache__/
