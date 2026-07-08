@@ -251,32 +251,6 @@ void DepthImageRenderer::setDepthImage(const Kinect::FrameBuffer& newDepthImage)
 	++depthImageVersion;
 	}
 
-Scalar DepthImageRenderer::intersectLine(const Point& p0,const Point& p1,Scalar elevationMin,Scalar elevationMax) const
-	{
-	/* Initialize the line segment: */
-	Scalar lambda0=Scalar(0);
-	Scalar lambda1=Scalar(1);
-	
-	/* Intersect the line segment with the upper elevation plane: */
-	Scalar d0=basePlane.calcDistance(p0);
-	Scalar d1=basePlane.calcDistance(p1);
-	if(d0*d1<Scalar(0))
-		{
-		/* Calculate the intersection parameter: */
-		
-		// IMPLEMENT ME!
-		
-		return Scalar(2);
-		}
-	else if(d1>Scalar(0))
-		{
-		/* Trivially reject with maximum intercept: */
-		return Scalar(2);
-		}
-	
-	return Scalar(2);
-	}
-
 void DepthImageRenderer::uploadDepthProjection(Shader& shader) const
 	{
 	/* Upload the matrix to OpenGL: */

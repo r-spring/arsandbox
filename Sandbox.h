@@ -103,9 +103,6 @@ class Sandbox:public Vrui::Application,public GLObject
 		/* Elements: */
 		public:
 		double waterTableTime; // Simulation time stamp of the water table in this OpenGL context
-		Size shadowBufferSize; // Size of the shadow rendering frame buffer
-		GLuint shadowFramebufferObject; // Frame buffer object to render shadow maps
-		GLuint shadowDepthTextureObject; // Depth texture for the shadow rendering frame buffer
 		
 		/* Constructors and destructors: */
 		DataItem(void);
@@ -189,7 +186,6 @@ class Sandbox:public Vrui::Application,public GLObject
 		bool projectorTransformValid; // Flag whether the projector transformation is valid
 		bool hillshade; // Flag whether to use augmented reality hill shading
 		GLMaterial surfaceMaterial; // Material properties to render the surface in hill shading mode
-		bool useShadows; // Flag whether to use shadows in augmented reality hill shading
 		ElevationColorMap* elevationColorMap; // Pointer to an elevation color map
 		bool useContourLines; // Flag whether to draw elevation contour lines
 		GLfloat contourLineSpacing; // Spacing between adjacent contour lines in cm
@@ -211,7 +207,6 @@ class Sandbox:public Vrui::Application,public GLObject
 	friend class GlobalWaterTool;
 	friend class LocalWaterTool;
 	friend class DEMTool;
-	friend class BathymetrySaverTool;
 	friend class RemoteServer;
 	friend class SandSculptTool;
 	

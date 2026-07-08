@@ -328,35 +328,3 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		baseColor=mix(baseColor,finalWaterColor,min((waterLevel-snowLevel)*waterOpacity,1.0));
 		}
 	}
-
-/***********************************************************************
-Water shading function using a three-component water level texture
-containing the water level, and 2D noise coordinates from texture
-advection:
-***********************************************************************/
-
-void addWaterColorAdvected(inout vec4 baseColor)
-	{
-	#if 0
-	/* Check if the surface is under water: */
-	vec3 waterLevelTex=texture2DRect(waterLevelSampler,waterTexCoord).rgb;
-	if(waterLevelTex.b>=1.0/2048.0)
-		{
-		/* Calculate the water color: */
-		// float colorW=max(snoise(vec3(waterLevelTex.rg*0.05/waterLevelTex.b,waterAnimationTime*0.25)),0.0); // Simple noise function
-		float colorW=max(turb(vec3(waterLevelTex.rg*0.05/waterLevelTex.b,waterAnimationTime*0.25)),0.0); // Turbulence noise
-		
-		//vec3 noisePos=vec3(waterLevelTex.rg*0.045/waterLevelTex.b,waterAnimationTime*0.25);
-		//vec3 noiseNormal=normalize(vec3(snoise(noisePos-vec3(0.001,0.0,0.0))-snoise(noisePos+vec3(0.001,0.0,0.0)),
-		//                                snoise(noisePos-vec3(0.0,0.001,0.0))-snoise(noisePos+vec3(0.0,0.001,0.0)),
-		//                                0.0025));
-		//float colorW=1.0-pow(noiseNormal.z,2.0);
-		
-		// vec4 waterColor=vec4(1.0-colorW,1.0-colorW,1.0,1.0); // Water
-		vec4 waterColor=vec4(1.0-colorW,1.0-colorW*2.0,0.0,1.0); // Lava
-		
-		/* Mix the water color with the base surface color based on the water level: */
-		baseColor=mix(baseColor,waterColor,min(waterLevelTex.b*waterOpacity,1.0));
-		}
-	#endif
-	}

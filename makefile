@@ -210,7 +210,6 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    SandSculptTool.cpp \
                    DEM.cpp \
                    DEMTool.cpp \
-                   BathymetrySaverTool.cpp \
                    Sandbox.cpp
 
 $(SARNDBOX_SOURCES:%.cpp=$(OBJDIR)/%.o): | $(DEPDIR)/config
