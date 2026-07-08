@@ -17,6 +17,44 @@ static std::vector<float> flat(int w,int h,float base)
 	return std::vector<float>(size_t(w)*size_t(h),base);
 	}
 
+/* Stamp a cone of height `h` and base radius `r` centered at (cx,cy). */
+static void stampCone(std::vector<float>& g,int w,int h_,int cx,int cy,float r,float peak)
+	{
+	for(int y=0;y<h_;++y)
+		for(int x=0;x<w;++x)
+			{
+			float d=std::sqrt(float((x-cx)*(x-cx)+(y-cy)*(y-cy)));
+			float v=peak*(1.0f-d/r);
+			if(v>0.0f)
+				{
+				float& c=g[size_t(y)*size_t(w)+size_t(x)];
+				if(v>c) c=v;
+				}
+			}
+	}
+
+static void testFindPeaks(void)
+	{
+	int W=64,H=48;
+	std::vector<float> g=flat(W,H,0.0f);
+	stampCone(g,W,H,16,24,12.0f,10.0f);
+	stampCone(g,W,H,48,24,12.0f,8.0f);
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	std::vector<Peak> ps=findPeaks(v,4.0f,8);
+	CHECK(ps.size()==2);
+	if(ps.size()==2)
+		{
+		CHECK(ps[0].x==16&&ps[0].y==24);      /* tallest first */
+		CHECK(ps[1].x==48&&ps[1].y==24);
+		CHECK_NEAR(ps[0].elev,10.0f,1e-4);
+		CHECK(ps[0].prominence>4.0f);
+		}
+	/* Flat grid: no peaks. */
+	std::vector<float> f=flat(W,H,2.0f);
+	GridView vf; vf.width=W; vf.height=H; vf.data=f.data();
+	CHECK(findPeaks(vf,0.5f,8).empty());
+	}
+
 static void testGridView(void)
 	{
 	std::vector<float> g=flat(8,6,1.0f);
@@ -35,6 +73,7 @@ static void testGridView(void)
 int main(void)
 	{
 	testGridView();
+	testFindPeaks();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);

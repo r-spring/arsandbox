@@ -21,6 +21,15 @@ struct GridView // Non-owning view of a row-major float grid
 		}
 	};
 
+struct Peak
+	{
+	int x,y;
+	float elev;
+	float prominence;
+	};
+
+std::vector<Peak> findPeaks(const GridView& elev,float minProminence,int minSeparationCells);
+
 }
 
 #endif
