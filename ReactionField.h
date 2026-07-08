@@ -105,6 +105,8 @@ class ReactionField:public GLObject
 		}
 	void setElevationRange(GLfloat newMin,GLfloat newMax); // Sets the terrain elevation range the F/k regimes are mapped across
 	void setRegimes(const GLfloat newFeedRates[3],const GLfloat newKillRates[3]); // Sets the F/k anchor values at low/mid/high elevation
+	void setBandParams(int band,GLfloat feed,GLfloat kill); // Sets one terrain band's F/k values
+	void invertRegimes(void); // Swaps and clamps feed/kill values for all terrain bands
 	void setSquidTarget(GLfloat x,GLfloat y,GLfloat radius,GLfloat strength); // Sets a degenerate abyss target; strength 0 disables worm growth
 	void setSquidWorm(GLfloat squidX,GLfloat squidY,GLfloat anchorX,GLfloat anchorY,GLfloat tipX,GLfloat tipY,GLfloat width,GLfloat strength); // Sets the land-anchored abyss worm target
 	void setSquidWormElevations(GLfloat landElevation,GLfloat killStartElevation,GLfloat killFullElevation); // Sets the land threshold and progressive deep-kill ramp
@@ -118,6 +120,7 @@ class ReactionField:public GLObject
 	void seed(GLfloat x,GLfloat y,GLfloat radius); // Requests a seed stamp at the given grid position
 	void wipe(GLfloat x,GLfloat y,GLfloat radius); // Requests a wipe (clear to pure substrate) at the given grid position; the pattern reforms via growth/auto-seed
 	void seedRandom(GLfloat radius=4.0f); // Requests a seed stamp at a random grid spot (with a border margin); shared by the rdSeed pipe verb, the random-seed key, and the auto-seeder
+	void seedRandom(int count,GLfloat radius); // Requests multiple random seed stamps, clamped to the pending-seed ring
 	void reset(void); // Requests that the reaction state be cleared on the next step
 	void runSteps(GLContextData& contextData,TextureTracker& textureTracker) const; // Advances the reaction simulation; no-op if disabled
 	GLint bindStateTexture(GLContextData& contextData,TextureTracker& textureTracker,bool linearSampling) const; // Binds the current state texture to the next available texture unit; returns the used unit's index

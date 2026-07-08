@@ -1,30 +1,17 @@
-#!/bin/bash
-# Hydrothermal Vents world for the AR Sandbox.
-# Black smokers: near-black basalt depths flare to searing orange and gold at the surface,
-# slow dark water. Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Hydrothermal Vents world..."
+world_reset
 send "colorMap HydrothermalVents.cpt"
-send "waterColor 0.22 0.09 0.04"
-send "waterReflectionColor 0.80 0.46 0.00"
+send "worldLabel Hydrothermal Vents"
+water_profile 0.08 0.30 0.32 0.92 0.44 0.10 0.80 0.972 0.58 0.42 0.14 0.18
+send "crust on"
+send "physarum off"
+send "abyss off"
+send "rd on"
+reaction_profile 0.08 0.82 0.92 1.00 0.45 0.08 0.94 0.96 0.88 "rdRegime custom 0.017 0.085 0.044 0.063 0.061 0.067" 8 0.035
+send "colorCycle 11 30"
 send "useContourLines on"
 send "contourLineSpacing 5.0"
-send "colorCycle 1 6"
-send "waterSpeed 0.7"
-send "rainStrength 0.15"
-send "worldLabel Hydrothermal Vents"
-echo "Hydrothermal Vents world applied."
-exit 0

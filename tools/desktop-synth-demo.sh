@@ -12,7 +12,7 @@
 #   8/9 = spawn whale/kraken   0 = reset the abyss game
 ###############################################################################
 set -e
-DIR="$HOME/src/arsandbox-5.1"
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
 # Session fallbacks (usually inherited from the desktop session already):

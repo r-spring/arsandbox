@@ -1,29 +1,17 @@
-#!/bin/bash
-# Inverted Neon world for the AR Sandbox.
-# The photo-negative of neon.sh: every neon hue flipped, dark inverted water,
-# and a fast color cycle for a vivid strobing look.
-# Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Inverted Neon world..."
+world_reset
 send "colorMap InvertedNeon.cpt"
-send "waterColor 0.0 0.1 0.2"
-send "waterReflectionColor 0.2 0.0 0.3"
+send "worldLabel Inverted Neon"
+water_profile 0.02 0.00 0.08 0.95 0.05 0.55 1.40 0.988 0.34 0.24 0.12 0.24
+send "crust off"
+send "physarum off"
+send "abyss off"
+send "rd on"
+reaction_profile 1.00 0.94 0.08 0.08 0.28 1.00 0.12 0.95 0.22 "rdRegime invert" 8 0.035
+send "colorCycle 16 30"
 send "useContourLines on"
 send "contourLineSpacing 5.0"
-send "colorCycle 1 45"
-send "worldLabel Inverted Neon"
-echo "Inverted Neon world applied."
-exit 0
