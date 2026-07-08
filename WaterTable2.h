@@ -88,6 +88,7 @@ class WaterTable2:public GLObject
 		unsigned int bathymetryVersion; // Version number of the most recent bathymetry grid
 		BufferedTexture<2> snow; // Double-buffered one-component float texture object holding the cell-centered snow height grid
 		BufferedTexture<3> quantity; // Double-buffered three-component color texture object (with one extra "scratch" slot) holding the cell-centered conserved quantity grid (w, hu, hv)
+		unsigned int appliedClearVersion; // Version number of the most recent water clear request applied to this context
 		GLuint derivativeTextureObject; // Three-component color texture object holding the cell-centered temporal derivative grid
 		BufferedTexture<2> maxStepSize; // Double-buffered one-component color texture objects to gather the maximum step size for Runge-Kutta integration steps
 		GLuint waterTextureObject; // One-component color texture object to add or remove water to/from the conserved quantity grid
@@ -136,6 +137,7 @@ class WaterTable2:public GLObject
 	GLfloat snowMelt; // The rate of snow melt in elevation units per second
 	GLfloat waterDeposit; // A fixed amount of water added at every iteration of the flow simulation, for evaporation etc.
 	bool dryBoundary; // Flag whether to enforce dry boundary conditions at the end of each simulation step
+	unsigned int clearVersion; // Version number of the most recent water clear request
 	
 	/* Private methods: */
 	void calcTransformations(void); // Calculates derived transformations
@@ -212,6 +214,8 @@ class WaterTable2:public GLObject
 		}
 	void setWaterDeposit(GLfloat newWaterDeposit); // Sets the amount of deposited water
 	void setDryBoundary(bool newDryBoundary); // Enables or disables enforcement of dry boundaries
+	void requestClearWater(void); // Requests clearing the water state in all OpenGL contexts
+	void applyPendingClear(GLContextData& contextData) const; // Applies a pending water clear request to the current OpenGL context
 	void updateBathymetry(GLContextData& contextData,TextureTracker& textureTracker) const; // Prepares the water table for subsequent calls to the runSimulationStep() method
 	void updateBathymetry(const GLfloat* bathymetryGrid,GLContextData& contextData,TextureTracker& textureTracker) const; // Updates the bathymetry directly with a vertex-centered elevation grid of grid size minus 1
 	void setWaterLevel(const GLfloat* waterGrid,GLContextData& contextData,TextureTracker& textureTracker) const; // Sets the current water level to the given grid, and resets flux components to zero

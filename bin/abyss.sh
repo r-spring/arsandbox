@@ -1,30 +1,17 @@
-#!/bin/bash
-# Abyss world for the AR Sandbox.
-# Hadal trench: near-absolute black at depth, rising through indigo and violet to
-# pale lavender peaks — ultra-sparse contour lines, near-still water. Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Abyss world..."
+world_reset
 send "colorMap Abyss.cpt"
-send "waterColor 0.09 0.06 0.21"
-send "waterReflectionColor 0.56 0.51 0.67"
+send "worldLabel The Abyss"
+water_profile 0.00 0.02 0.08 0.10 0.12 0.24 0.35 0.968 0.24 0.62 0.03 0.08
+send "crust off"
+send "physarum off"
+send "abyss on"
+send "rd on"
+reaction_profile 0.95 0.55 0.12 0.10 0.28 0.88 0.50 0.24 0.78 "rdRegime custom 0.008 0.092 0.030 0.067 0.045 0.071" 8 0.035
+send "colorCycle 5 30"
 send "useContourLines on"
 send "contourLineSpacing 10.0"
-send "colorCycle 1 2"
-send "waterSpeed 0.5"
-send "rainStrength 0.1"
-send "worldLabel The Abyss"
-echo "Abyss world applied."
-exit 0

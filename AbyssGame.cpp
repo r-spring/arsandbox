@@ -37,8 +37,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 static const float WHALE_SPEED_DESCEND   = 6.0f;  // nav-cells / s in DESCEND
 static const float WHALE_SPEED_WANDER    = 2.0f;  // nav-cells / s in WANDER
 static const float WHALE_SPEED_ENGAGE    = 8.0f;  // nav-cells / s closing in ENGAGE
-static const float KRAKEN_SPEED_DRIFT    = 0.5f;  // nav-cells / s drift in LURK/REVEALED
-static const float KRAKEN_WORM_AVOID_SPEED = 1.1f; // extra nav-cells / s when the RD worm gets close
+static const float KRAKEN_SPEED_DRIFT    = 0.75f; // nav-cells / s drift in LURK/REVEALED
+static const float KRAKEN_WORM_AVOID_SPEED = 1.65f; // extra nav-cells / s when the RD worm gets close
 static const float KRAKEN_CHASE_GLIDE_SPEED = KRAKEN_SPEED_DRIFT; // keep old calm squid drift speed
 static const float KRAKEN_CHASE_PULSE_SPEED = KRAKEN_SPEED_DRIFT*2.0f; // 2x speed during prey-directed kicks
 static const float KRAKEN_CHASE_PULSE_INTERVAL_MIN = 1.8f; // seconds between kicks

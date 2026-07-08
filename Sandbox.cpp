@@ -800,6 +800,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 crustField(0),crustCmScale(1.0),
 	 reactionField(0),physarumField(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
+	 worldAutoCycle(true),worldCycleIntervalSec(300.0),lastWorldCycleTime(0.0),worldCycleClockInitialized(false),worldColorCycleMaxSpeed(30.0f),worldColorCycleDecaySec(30.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
@@ -941,6 +942,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	/* Shell commands run by the world-switching key events (relative to the CWD the app was launched from): */
 	worldNextCommand=cfg.retrieveString("./worldNextCommand","bin/next-world.sh");
 	worldPrevCommand=cfg.retrieveString("./worldPrevCommand","bin/previous-world.sh");
+	/* World auto-cycle: rotate through the curated worlds on a timer; a manual switch resets the clock so it never fires right after: */
+	worldAutoCycle=cfg.retrieveValue<bool>("./worldAutoCycle",true);
+	worldCycleIntervalSec=cfg.retrieveValue<double>("./worldCycleIntervalSec",300.0);
+	worldColorCycleMaxSpeed=cfg.retrieveValue<float>("./worldColorCycleMaxSpeed",30.0f);
+	worldColorCycleDecaySec=cfg.retrieveValue<float>("./worldColorCycleDecaySec",30.0f);
 	/* Mouse sand-sculpting brush (cm values scaled by the sandbox scale factor below): */
 	sandBrushRadius=cfg.retrieveValue<double>("./sandBrushRadius",6.0);
 	sandBrushRate=cfg.retrieveValue<double>("./sandBrushRate",10.0);
@@ -1861,6 +1867,36 @@ void Sandbox::rdWipeAtWorld(double wx,double wy)
 	reactionField->wipe(GLfloat(fx*double(wts[0])),GLfloat(fy*double(wts[1])),rdWipeRadius);
 	}
 
+void Sandbox::resetWorldCycleClock(double now)
+	{
+	/* Restart the auto-cycle timer so the next automatic switch is a full interval away: */
+	lastWorldCycleTime=now;
+	worldCycleClockInitialized=true;
+	}
+
+void Sandbox::runWorldCommand(const std::string& command)
+	{
+	/* Launch the world-switch script in the background (same idiom as the key events)
+	   and reset the auto-cycle clock so a manual switch is not immediately followed by
+	   an automatic one: */
+	if(command.empty())
+		return;
+	std::string cmd=command+" >/dev/null 2>&1 &";
+	if(system(cmd.c_str())!=0)
+		{ /* Script missing or failed to launch; not fatal */ }
+	resetWorldCycleClock(Vrui::getApplicationTime());
+	}
+
+void Sandbox::runNextWorldCommand(void)
+	{
+	runWorldCommand(worldNextCommand);
+	}
+
+void Sandbox::runPreviousWorldCommand(void)
+	{
+	runWorldCommand(worldPrevCommand);
+	}
+
 void Sandbox::abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat*,GLfloat*,void* userData)
 	{
 	/* Called from display() after the bathymetry grid has been written into
@@ -1881,7 +1917,16 @@ void Sandbox::frame(void)
 	/* Call the remote server's frame method: */
 	if(remoteServer!=0)
 		remoteServer->frame(Vrui::getApplicationTime());
-	
+
+	/* Auto-cycle to the next world on a timer; runNextWorldCommand() resets the clock on
+	   dispatch (as do manual next/previous switches), so it never re-fires while a world
+	   command could still be in flight: */
+	double worldCycleNow=Vrui::getApplicationTime();
+	if(!worldCycleClockInitialized)
+		resetWorldCycleClock(worldCycleNow);
+	else if(worldAutoCycle&&worldCycleIntervalSec>0.0&&worldCycleNow-lastWorldCycleTime>=worldCycleIntervalSec)
+		runNextWorldCommand();
+
 	/* Check if the filtered frame has been updated: */
 	bool newDepthFrame=filteredFrames.lockNewValue();
 	if(newDepthFrame)
@@ -2784,20 +2829,46 @@ void Sandbox::frame(void)
 					}
 				else if(isToken(tokens[0],"colorCycle"))
 					{
-					if(tokens.size()>=2)
+					if(tokens.size()==2||tokens.size()==3)
 						{
-						/* Parse the enable/disable parameter: */
-						int enable=atoi(tokens[1].c_str());
-						float speed=1.0f;
-
-						/* Check if there's an optional speed parameter: */
-						if(tokens.size()>=3)
-							speed=float(atof(tokens[2].c_str()));
-
-						/* Apply color cycling to all elevation color maps: */
-						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
-							if(rsIt->elevationColorMap!=0)
-								rsIt->elevationColorMap->setColorCycling(enable!=0,speed);
+						/* The first argument is the legacy enable flag (0/1) when it is exactly
+						   0 or 1; any other value is a cycling speed for the newer speed[/decay]
+						   forms. This keeps the live "colorCycle 0" / "colorCycle 1 <speed>"
+						   commands (arcade buttons, docs) working unchanged: */
+						if(isToken(tokens[1],"0")||isToken(tokens[1],"1"))
+							{
+							/* Legacy on/off form: colorCycle 0 disables (restoring the original
+							   colors), colorCycle 1 [<speed>] cycles at a constant speed (1 if omitted): */
+							int enable=atoi(tokens[1].c_str());
+							float speed=tokens.size()==3?float(atof(tokens[2].c_str())):1.0f;
+							for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+								if(rsIt->elevationColorMap!=0)
+									rsIt->elevationColorMap->setColorCycling(enable!=0,speed);
+							}
+						else if(tokens.size()==2)
+							{
+							/* colorCycle <speed>: constant cycling at that speed (no decay): */
+							float speed=float(atof(tokens[1].c_str()));
+							for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+								if(rsIt->elevationColorMap!=0)
+									rsIt->elevationColorMap->setColorCycling(true,speed);
+							}
+						else
+							{
+							/* colorCycle <speed> <decaySeconds>: start at a clamped speed, decay
+							   linearly to a full stop, then leave the palette frozen: */
+							float speed=float(atof(tokens[1].c_str()));
+							if(speed<0.0f)
+								speed=0.0f;
+							if(speed>worldColorCycleMaxSpeed)
+								speed=worldColorCycleMaxSpeed;
+							float decaySeconds=float(atof(tokens[2].c_str()));
+							if(decaySeconds<=0.0f)
+								decaySeconds=worldColorCycleDecaySec;
+							for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+								if(rsIt->elevationColorMap!=0)
+									rsIt->elevationColorMap->setColorCyclingDecay(speed,float(Vrui::getApplicationTime()),decaySeconds);
+							}
 						}
 					else
 						std::cerr<<"Wrong number of arguments for colorCycle control pipe command"<<std::endl;
@@ -2888,6 +2959,65 @@ void Sandbox::frame(void)
 						/* worldLabel without text hides the overlay: */
 						worldLabelEndTime=0.0;
 						}
+					}
+				else if(isToken(tokens[0],"worldReset"))
+					{
+					/* Controlled restart of all transient overlays for a fresh world; each
+					   sub-step reuses the same lower-level op as its individual reset command
+					   and is idempotent, so a world script can safely call this every time.
+					   This never adds water (product rule: the app never adds water by itself): */
+					/* Clear active shockwaves: */
+					if(shockwaveManager!=0)
+						shockwaveManager->reset();
+
+					/* Disable and clear the reaction-diffusion overlay (rd off + rdClear): */
+					if(reactionField!=0)
+						{
+						reactionField->setEnabled(false);
+						reactionField->reset();
+						}
+
+					/* Disable and reset the crust bloom overlay (crust off + crustReset): */
+					if(crustField!=0)
+						{
+						crustField->setEnabled(false);
+						crustField->reset();
+						}
+
+					/* Disable and clear the physarum overlay (physarum off + physarumClear): */
+					if(physarumField!=0)
+						{
+						physarumField->setEnabled(false);
+						physarumField->clear();
+						}
+
+					/* Disable and reset the abyss game, and tell every surface renderer to
+					   stop drawing creatures so no stale creatures linger (abyss off + abyssReset): */
+					if(abyssGame!=0)
+						{
+						abyssEnabled=false;
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->setAbyssEnabled(false);
+						abyssGame->reset();
+						}
+
+					/* Request a versioned water clear (applied per-context inside WaterTable2): */
+					if(waterTable!=0)
+						waterTable->requestClearWater();
+
+					/* Clear the transient sculpt offset layer (same as sculptReset): */
+					std::fill(sculptOffsets.begin(),sculptOffsets.end(),0.0f);
+					sculptNonZero=false;
+					++sculptVersion;
+					if(sculptHaveFrame)
+						depthImageRenderer->setDepthImage(sculptBaseFrame);
+					}
+				else if(isToken(tokens[0],"waterClear"))
+					{
+					/* Request a versioned water clear (applied per-context inside WaterTable2): */
+					if(waterTable!=0)
+						waterTable->requestClearWater();
 					}
 				else if(isToken(tokens[0],"heightMapPlane"))
 					{
@@ -3088,6 +3218,83 @@ void Sandbox::frame(void)
 					{
 					if(reactionField!=0)
 						reactionField->reset();
+					}
+				else if(isToken(tokens[0],"rdRegime"))
+					{
+					/* rdRegime invert — swap feed/kill for every terrain band;
+					   rdRegime custom f0 k0 f1 k1 f2 k2 — set explicit F/k pairs for the three bands: */
+					if(tokens.size()==2&&isToken(tokens[1],"invert"))
+						{
+						if(reactionField!=0)
+							reactionField->invertRegimes();
+						}
+					else if(tokens.size()==8&&isToken(tokens[1],"custom"))
+						{
+						if(reactionField!=0)
+							{
+							reactionField->setBandParams(0,GLfloat(atof(tokens[2].c_str())),GLfloat(atof(tokens[3].c_str())));
+							reactionField->setBandParams(1,GLfloat(atof(tokens[4].c_str())),GLfloat(atof(tokens[5].c_str())));
+							reactionField->setBandParams(2,GLfloat(atof(tokens[6].c_str())),GLfloat(atof(tokens[7].c_str())));
+							}
+						}
+					else
+						std::cerr<<"Wrong arguments for rdRegime control pipe command (expected invert | custom f0 k0 f1 k1 f2 k2)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"rdRestart"))
+					{
+					/* rdRestart <count> <radius> — clear the reaction texture (as rdClear) and
+					   queue random seeds; count is clamped to the pending-seed ring (1..16).
+					   A radius < 1 is a fraction of the smaller grid dimension (world scripts
+					   use 0.025..0.040); a radius >= 1 is in grid cells like rdSeed's
+					   (seedRandom clamps the upper bound to the grid): */
+					if(tokens.size()==3)
+						{
+						if(reactionField!=0)
+							{
+							int count=atoi(tokens[1].c_str());
+							if(count<1)
+								count=1;
+							if(count>16)
+								count=16;
+							GLfloat radius=GLfloat(atof(tokens[2].c_str()));
+							if(radius>0.0f&&radius<1.0f)
+								{
+								const Size& rdSize=reactionField->getSize();
+								radius*=GLfloat(rdSize[0]<rdSize[1]?rdSize[0]:rdSize[1]);
+								}
+							if(radius<1.0f)
+								radius=1.0f;
+							reactionField->reset();
+							reactionField->seedRandom(count,radius);
+							}
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdRestart control pipe command (expected <count> <radius>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"rdColor"))
+					{
+					/* rdColor bR bG bB rR rG rB aR aG aB — set the reaction overlay's
+					   body/rim/accent colors (each channel clamped to [0,1]) on every surface renderer: */
+					if(tokens.size()==10)
+						{
+						/* Parse and clamp the nine channels (body, rim, accent): */
+						GLfloat rc[9];
+						for(int i=0;i<9;++i)
+							{
+							rc[i]=GLfloat(atof(tokens[1+i].c_str()));
+							if(rc[i]<0.0f)
+								rc[i]=0.0f;
+							if(rc[i]>1.0f)
+								rc[i]=1.0f;
+							}
+
+						/* Set the reaction colors on all surface renderers: */
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->setReactionColors(rc,rc+3,rc+6);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdColor control pipe command (expected 9 RGB values)"<<std::endl;
 					}
 				else if(isToken(tokens[0],"rdRange"))
 					{
@@ -3581,23 +3788,13 @@ void Sandbox::eventCallback(Vrui::Application::EventID eventId,Vrui::InputDevice
 				break;
 
 			case 3:
-				/* Previous world (run the curated world-rotation script in the background): */
-				if(!worldPrevCommand.empty())
-					{
-					std::string cmd=worldPrevCommand+" >/dev/null 2>&1 &";
-					if(system(cmd.c_str())!=0)
-						{ /* Script missing or failed to launch; not fatal */ }
-					}
+				/* Previous world (run the curated world-rotation script in the background; also resets the auto-cycle clock): */
+				runPreviousWorldCommand();
 				break;
 
 			case 4:
-				/* Next world: */
-				if(!worldNextCommand.empty())
-					{
-					std::string cmd=worldNextCommand+" >/dev/null 2>&1 &";
-					if(system(cmd.c_str())!=0)
-						{ /* Script missing or failed to launch; not fatal */ }
-					}
+				/* Next world (also resets the auto-cycle clock): */
+				runNextWorldCommand();
 				break;
 
 			case 5:

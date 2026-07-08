@@ -103,6 +103,9 @@ class SurfaceRenderer:public GLObject
 	GLfloat waterOpacity; // Scaling factor for water opacity
 	GLfloat waterColor[3]; // RGB color for water rendering
 	GLfloat waterReflectionColor[3]; // RGB color for water reflections
+	GLfloat reactionBodyColor[3]; // RGB color for the reaction-diffusion body fill
+	GLfloat reactionRimColor[3]; // RGB color for the reaction-diffusion growth rim
+	GLfloat reactionAccentColor[3]; // RGB color for reaction-diffusion highlights
 
 	unsigned int surfaceSettingsVersion; // Version number of surface settings to invalidate surface rendering shader on changes
 	double animationTime; // Time value for water animation
@@ -146,6 +149,7 @@ class SurfaceRenderer:public GLObject
 	void setWaterTable(WaterTable2* newWaterTable); // Sets the pointer to the water table; NULL disables water handling
 	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
+	void setReactionColors(const GLfloat body[3],const GLfloat rim[3],const GLfloat accent[3]); // Sets reaction-diffusion overlay colors
 	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)

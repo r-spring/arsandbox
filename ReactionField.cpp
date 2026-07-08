@@ -34,6 +34,30 @@ General Public License for more details.
 #include "WaterTable2.h"
 #include "ShaderHelper.h"
 
+namespace {
+
+GLfloat clampFeed(GLfloat feed)
+	{
+	if(feed<0.0f)
+		return 0.0f;
+	else if(feed>0.14f)
+		return 0.14f;
+	else
+		return feed;
+	}
+
+GLfloat clampKill(GLfloat kill)
+	{
+	if(kill<0.0f)
+		return 0.0f;
+	else if(kill>0.13f)
+		return 0.13f;
+	else
+		return kill;
+	}
+
+}
+
 /******************************************
 Methods of class ReactionField::DataItem:
 ******************************************/
@@ -188,6 +212,26 @@ void ReactionField::setRegimes(const GLfloat newFeedRates[3],const GLfloat newKi
 		}
 	}
 
+void ReactionField::setBandParams(int band,GLfloat feed,GLfloat kill)
+	{
+	if(band<0)
+		band=0;
+	else if(band>2)
+		band=2;
+	feedRates[band]=clampFeed(feed);
+	killRates[band]=clampKill(kill);
+	}
+
+void ReactionField::invertRegimes(void)
+	{
+	for(int i=0;i<3;++i)
+		{
+		GLfloat oldFeed=feedRates[i];
+		feedRates[i]=clampFeed(killRates[i]);
+		killRates[i]=clampKill(oldFeed);
+		}
+	}
+
 void ReactionField::setSquidTarget(GLfloat x,GLfloat y,GLfloat radius,GLfloat strength)
 	{
 	squidTarget[0]=x;
@@ -276,6 +320,20 @@ void ReactionField::seedRandom(GLfloat radius)
 	seed(sx,sy,radius);
 	}
 
+void ReactionField::seedRandom(int count,GLfloat radius)
+	{
+	if(count<0)
+		count=0;
+	else if(count>int(seedRingSize))
+		count=int(seedRingSize);
+	if(radius<1.0f)
+		radius=1.0f;
+	else if(radius>GLfloat(size[0]<size[1]?size[0]:size[1])*0.5f)
+		radius=GLfloat(size[0]<size[1]?size[0]:size[1])*0.5f;
+	for(int i=0;i<count;++i)
+		seedRandom(radius);
+	}
+
 void ReactionField::reset(void)
 	{
 	/* Request a clear of the reaction state on the next step in every context: */
@@ -284,10 +342,6 @@ void ReactionField::reset(void)
 
 void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureTracker) const
 	{
-	/* Do nothing if the reaction simulation is disabled: */
-	if(!enabled)
-		return;
-
 	/* Get the data item: */
 	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
 
@@ -344,6 +398,14 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 			}
 		glDisable(GL_SCISSOR_TEST);
 		dataItem->appliedSeedCounter=seedCounter;
+		}
+
+	/* Do not advance the reaction simulation if it is disabled: */
+	if(!enabled)
+		{
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,currentFrameBuffer);
+		glPopAttrib();
+		return;
 		}
 
 	/* Run the requested number of reaction substeps: */

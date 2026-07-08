@@ -1,34 +1,17 @@
-#!/bin/bash
-# Default world for the AR Sandbox.
-# The stock SARndbox look: the standard HeightColorMap topographic palette with
-# blue water and upstream default settings. Because worlds only override each
-# other's knobs, this script explicitly resets every setting any world script
-# touches (including waterAttenuation, which only lava-world changes).
-# Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Default world..."
+world_reset
 send "colorMap HeightColorMap.cpt"
-send "waterColor 0.0 0.0 1.0"
-send "waterReflectionColor 1.0 1.0 1.0"
+send "worldLabel Default"
+water_profile 0.00 0.22 0.95 0.82 0.92 1.00 1.00 0.9921875 0.35 0.18 0.05 0.20
+send "crust off"
+send "physarum off"
+send "abyss off"
+send "rd on"
+reaction_profile 0.54 0.20 0.78 1.00 0.72 0.16 0.00 0.74 0.70 "rdRegime custom 0.012 0.088 0.044 0.064 0.062 0.067" 6 0.035
+send "colorCycle 8 30"
 send "useContourLines on"
 send "contourLineSpacing 0.75"
-send "colorCycle 0"
-send "waterSpeed 1.0"
-send "rainStrength 0.25"
-send "waterAttenuation 0.9921875"
-send "worldLabel Default"
-echo "Default world applied."
-exit 0

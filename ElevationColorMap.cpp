@@ -42,7 +42,10 @@ Methods of class ElevationColorMap:
 **********************************/
 
 ElevationColorMap::ElevationColorMap(const char* heightMapName)
-	:colorCyclingEnabled(false),colorCycleSpeed(1.0f),colorCyclePhase(0.0f),originalColors(0)
+	:colorCyclingEnabled(false),colorCycleSpeed(1.0f),colorCyclePhase(0.0f),
+	 colorCycleLastUpdateTime(0.0f),colorCycleLastUpdateTimeValid(false),
+	 colorCycleDecayActive(false),colorCycleDecayStartTime(0.0f),colorCycleDecayDuration(0.0f),
+	 colorCycleColorsApplied(false),originalColors(0)
 	{
 	/* Load the given height map: */
 	load(heightMapName);
@@ -69,6 +72,12 @@ void ElevationColorMap::load(const char* heightMapName)
 	/* Save the current color cycling state: */
 	bool wasCycling = colorCyclingEnabled;
 	float savedSpeed = colorCycleSpeed;
+	float savedPhase = colorCyclePhase;
+	float savedLastUpdateTime = colorCycleLastUpdateTime;
+	bool savedLastUpdateTimeValid = colorCycleLastUpdateTimeValid;
+	bool savedDecayActive = colorCycleDecayActive;
+	float savedDecayStartTime = colorCycleDecayStartTime;
+	float savedDecayDuration = colorCycleDecayDuration;
 
 	/* Clean up any existing original colors backup: */
 	delete[] originalColors;
@@ -76,6 +85,7 @@ void ElevationColorMap::load(const char* heightMapName)
 
 	/* Temporarily disable color cycling during load: */
 	colorCyclingEnabled = false;
+	colorCycleDecayActive = false;
 
 	/* Open the height map file: */
 	std::string fullHeightMapName;
@@ -156,7 +166,13 @@ void ElevationColorMap::load(const char* heightMapName)
 	/* Restore color cycling if it was enabled: */
 	if(wasCycling)
 		{
-		setColorCycling(true, savedSpeed);
+		if(savedDecayActive)
+			setColorCyclingDecay(savedSpeed, savedDecayStartTime, savedDecayDuration);
+		else
+			setColorCycling(true, savedSpeed);
+		colorCyclePhase=savedPhase;
+		colorCycleLastUpdateTime=savedLastUpdateTime;
+		colorCycleLastUpdateTimeValid=savedLastUpdateTimeValid;
 		}
 	}
 
@@ -209,7 +225,7 @@ GLint ElevationColorMap::bindTexture(GLContextData& contextData,TextureTracker& 
 
 void ElevationColorMap::setColorCycling(bool enabled, float speed)
 	{
-	if(enabled&&!colorCyclingEnabled)
+	if(enabled)
 		{
 		/* Starting color cycling - backup the original colors: */
 		int numEntries=getNumEntries();
@@ -240,10 +256,43 @@ void ElevationColorMap::setColorCycling(bool enabled, float speed)
 
 	colorCyclingEnabled=enabled;
 	colorCycleSpeed=speed;
+	colorCycleDecayActive=false;
+	colorCycleLastUpdateTimeValid=false;
+	colorCycleColorsApplied=false;
 
 	/* Reset phase when enabling: */
 	if(enabled)
 		colorCyclePhase=0.0f;
+	}
+
+void ElevationColorMap::setColorCyclingDecay(float speed, float startTime, float durationSec)
+	{
+	if(durationSec<=0.0f)
+		{
+		setColorCycling(true, speed);
+		return;
+		}
+
+	/* Starting color cycling - backup the original colors: */
+	int numEntries=getNumEntries();
+	if(originalColors==0)
+		{
+		originalColors=new GLfloat[numEntries*4];
+		const Color* colors=getColors();
+		const GLfloat* colorData=reinterpret_cast<const GLfloat*>(colors);
+		for(int i=0;i<numEntries*4;++i)
+			originalColors[i]=colorData[i];
+		}
+
+	colorCyclingEnabled=true;
+	colorCycleSpeed=speed;
+	colorCyclePhase=0.0f;
+	colorCycleColorsApplied=false;
+	colorCycleLastUpdateTime=startTime;
+	colorCycleLastUpdateTimeValid=true;
+	colorCycleDecayActive=true;
+	colorCycleDecayStartTime=startTime;
+	colorCycleDecayDuration=durationSec;
 	}
 
 void ElevationColorMap::updateColorCycle(float animationTime)
@@ -251,11 +300,48 @@ void ElevationColorMap::updateColorCycle(float animationTime)
 	if(!colorCyclingEnabled||originalColors==0)
 		return;
 
-	/* Update the phase based on animation time and speed. The rate is scaled
-	   down (speed/100 revolutions per second) so the world scripts' historic
-	   speed values (2..45) map to a slow drift .. lively swirl range: */
-	colorCyclePhase=animationTime*colorCycleSpeed*0.01f;
-	colorCyclePhase=colorCyclePhase-Math::floor(colorCyclePhase); // Keep in range [0,1)
+	/* Update the phase based on elapsed animation time and speed. The rate is
+	   scaled down (speed/100 revolutions per second) so the world scripts'
+	   historic speed values (2..45) map to a slow drift .. lively swirl range: */
+	if(!colorCycleLastUpdateTimeValid)
+		{
+		colorCycleLastUpdateTime=animationTime;
+		colorCycleLastUpdateTimeValid=true;
+		}
+	float dt=animationTime-colorCycleLastUpdateTime;
+	if(dt<0.0f)
+		dt=0.0f;
+	colorCycleLastUpdateTime=animationTime;
+	float phaseAdvance=0.0f;
+	if(colorCycleDecayActive)
+		{
+		float oldTime=animationTime-dt;
+		float decayEnd=colorCycleDecayStartTime+colorCycleDecayDuration;
+		float intervalStart=Math::clamp(oldTime,colorCycleDecayStartTime,decayEnd);
+		float intervalEnd=Math::clamp(animationTime,colorCycleDecayStartTime,decayEnd);
+		if(intervalEnd>intervalStart)
+			{
+			float startFraction=(intervalStart-colorCycleDecayStartTime)/colorCycleDecayDuration;
+			float endFraction=(intervalEnd-colorCycleDecayStartTime)/colorCycleDecayDuration;
+			float startSpeed=colorCycleSpeed*(1.0f-startFraction);
+			float endSpeed=colorCycleSpeed*(1.0f-endFraction);
+			phaseAdvance=(startSpeed+endSpeed)*0.5f*0.01f*(intervalEnd-intervalStart);
+			}
+		}
+	else
+		phaseAdvance=colorCycleSpeed*0.01f*dt;
+	if(phaseAdvance!=0.0f)
+		{
+		colorCyclePhase+=phaseAdvance;
+		colorCyclePhase=colorCyclePhase-Math::floor(colorCyclePhase); // Keep in range [0,1)
+		}
+	else if(colorCycleColorsApplied)
+		{
+		/* Phase unchanged (e.g. frozen after decay) and colors already baked — skip the
+		   rotation and texture re-upload: */
+		return;
+		}
+	colorCycleColorsApplied=true;
 
 	/* Rotate every entry's hue around its own luminance axis (SVG hueRotate
 	   matrix, Rec.709 luma) instead of circularly shifting the entries: a
