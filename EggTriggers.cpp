@@ -193,4 +193,36 @@ bool detectLagoon(const GridView& g,const LagoonParams& p,LagoonHit& out)
 	return found;
 	}
 
+bool detectFlat(const GridView& g,const FlatParams& p)
+	{
+	int m=p.borderMarginCells;
+	if(g.width<=2*m||g.height<=2*m) return false;
+	float lo=3.4e38f,hi=-3.4e38f;
+	for(int y=m;y<g.height-m;++y)
+		for(int x=m;x<g.width-m;++x)
+			{
+			float v=g.at(x,y);
+			if(v<lo) lo=v;
+			if(v>hi) hi=v;
+			if(hi-lo>p.maxRange) return false;
+			}
+	return true;
+	}
+
+bool detectDeepDig(const GridView& g,float elevThreshold,DeepDigHit& out)
+	{
+	bool found=false;
+	for(int y=0;y<g.height;++y)
+		for(int x=0;x<g.width;++x)
+			{
+			float v=g.at(x,y);
+			if(v<=elevThreshold&&(!found||v<out.elev))
+				{
+				found=true;
+				out.x=x; out.y=y; out.elev=v;
+				}
+			}
+	return found;
+	}
+
 }

@@ -195,6 +195,31 @@ static void testDetectLagoon(void)
 	CHECK(!detectLagoon(v3,lp,hit));
 	}
 
+static void testFlatAndDeep(void)
+	{
+	int W=64,H=48;
+	FlatParams fp; fp.maxRange=0.5f; fp.borderMarginCells=4;
+	std::vector<float> g=flat(W,H,3.0f);
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	CHECK(detectFlat(v,fp));
+	g[24*W+32]=4.2f; /* a bump breaks flatness */
+	CHECK(!detectFlat(v,fp));
+	/* border junk inside margin is ignored */
+	std::vector<float> g2=flat(W,H,3.0f);
+	g2[1*W+1]=9.0f;
+	GridView v2; v2.width=W; v2.height=H; v2.data=g2.data();
+	CHECK(detectFlat(v2,fp));
+
+	DeepDigHit hit;
+	std::vector<float> g3=flat(W,H,3.0f);
+	CHECK(!detectDeepDig(v2,-2.0f,hit));
+	g3[30*W+40]=-2.5f;
+	GridView v3; v3.width=W; v3.height=H; v3.data=g3.data();
+	CHECK(detectDeepDig(v3,-2.0f,hit));
+	CHECK(hit.x==40&&hit.y==30);
+	CHECK_NEAR(hit.elev,-2.5f,1e-5);
+	}
+
 int main(void)
 	{
 	testGridView();
@@ -203,6 +228,7 @@ int main(void)
 	testDetectCraterPicksDeepest();
 	testDetectTwinPeaks();
 	testDetectLagoon();
+	testFlatAndDeep();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);

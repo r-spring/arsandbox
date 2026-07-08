@@ -75,6 +75,22 @@ struct LagoonHit
 
 bool detectLagoon(const GridView& waterDepth,const LagoonParams& p,LagoonHit& out);
 
+struct FlatParams
+	{
+	float maxRange;
+	int borderMarginCells;
+	};
+
+bool detectFlat(const GridView& elev,const FlatParams& p);
+
+struct DeepDigHit
+	{
+	int x,y;
+	float elev;
+	};
+
+bool detectDeepDig(const GridView& elev,float elevThreshold,DeepDigHit& out);
+
 }
 
 #endif
