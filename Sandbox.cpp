@@ -811,7 +811,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 eggVolcanoRevertTime(0.0),eggFlatRevertTime(0.0),eggKrakenDespawnTime(0.0),eggPulseNextTime(0.0),eggPulseCount(0),
 	 eggPulseAx(0.0f),eggPulseAy(0.0f),eggPulseBx(0.0f),eggPulseBy(0.0f),
 	 lastCrustBandCenter(0.0f),lastCrustBandWidth(0.0f),lastColorCycleOn(false),lastColorCycleSpeed(0.0f),
-	 lastColorCycleOnBeforeEgg(false),lastColorCycleSpeedBeforeEgg(0.0f),abyssCfgWhaleCount(1),
+	 lastColorCycleOnBeforeEgg(false),lastColorCycleSpeedBeforeEgg(0.0f),eggPrevWhaleCount(0),
 	 sun(0),
 	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
@@ -1531,7 +1531,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		navField->setBorderCells(abyssBorderCells);
 		abyssGame=new AbyssGame(20260702u);
 		abyssGame->setCounts(abyssNumWhales,abyssNumKrakens);
-		abyssCfgWhaleCount=abyssNumWhales; // Retain for the DeepDig kraken-cameo despawn (setCounts pins whales; Task 9)
 		abyssGame->setEcologyParams(float(squidDepthThresholdCm*sf),cellsPerSquidCfg,maxSquidsCfg,float(squidAreaPerSquidCm2),
 		    float(huntIntervalMinS),float(huntIntervalMaxS),
 		    float(squidRespawnMinS),float(squidRespawnMaxS),float(huntEscapeChanceCfg));
@@ -2078,6 +2077,7 @@ void Sandbox::dispatchEggPayoff(const Eggs::EggEvent& event)
 				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.8f),now);
 			if(abyssGame!=0)
 				{
+				eggPrevWhaleCount=abyssGame->getNumWhales(); // Cache the LIVE whale count (incl. manual spawnWhale) so the despawn restores it exactly
 				abyssGame->spawnKraken();
 				eggKrakenDespawnTime=now+20.0;
 				}
@@ -2816,11 +2816,12 @@ void Sandbox::frame(void)
 		if(eggKrakenDespawnTime>0.0&&now>=eggKrakenDespawnTime)
 			{
 			eggKrakenDespawnTime=0.0;
-			/* End the cameo: restore the cfg whale count and let the ecology
+			/* End the cameo: restore the whale count cached at cameo time (the
+			   live count, so user-spawned whales survive) and let the ecology
 			   re-manage krakens (update() drives numKrakens from deep-water
-			   capacity). setCounts pins whales absolutely -- see report caveat. */
+			   capacity). */
 			if(abyssGame!=0)
-				abyssGame->setCounts(abyssCfgWhaleCount,0);
+				abyssGame->setCounts(eggPrevWhaleCount,0);
 			}
 		if(eggPulseCount>0&&now>=eggPulseNextTime)
 			{

@@ -95,6 +95,9 @@ class AbyssGame
 	/* Set the desired creature counts; clamped so total <= maxCreatures. */
 	void setCounts(int newNumWhales,int newNumKrakens);
 
+	/* Return the current desired whale count (as set by setCounts and grown by spawnWhale). */
+	int getNumWhales(void) const;
+
 	/* Despawn all creatures and respawn them at default positions. */
 	void reset(void);
 

@@ -167,6 +167,11 @@ void AbyssGame::setCounts(int newNumWhales,int newNumKrakens)
 	numKrakens=newNumKrakens;
 	}
 
+int AbyssGame::getNumWhales(void) const
+	{
+	return numWhales;
+	}
+
 /* ---------------------------------------------------------------
    Spawn helpers
    --------------------------------------------------------------- */

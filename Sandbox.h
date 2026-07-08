@@ -350,7 +350,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	float lastCrustBandCenter,lastCrustBandWidth; // Cached live crust band (world units) a Volcano payoff reverts to
 	bool lastColorCycleOn; float lastColorCycleSpeed; // Cached live color-cycling state (last colorCycle command) a Flat payoff reverts to
 	bool lastColorCycleOnBeforeEgg; float lastColorCycleSpeedBeforeEgg; // Snapshot of the above taken when a Flat payoff starts forced cycling
-	int abyssCfgWhaleCount; // cfg-configured whale count, retained for the DeepDig cameo despawn (setCounts pins whales absolutely)
+	int eggPrevWhaleCount; // LIVE whale count cached when the DeepDig kraken cameo starts; restored (with 0 krakens) at despawn so the cameo never clobbers user-spawned whales
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
 	DEM* activeDem; // The currently active DEM
