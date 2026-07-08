@@ -488,7 +488,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
 		   four abyss creature uniforms, reactionSampler, physarumSampler). */
-		shader.setNumUniforms(33);
+		shader.setNumUniforms(36);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");

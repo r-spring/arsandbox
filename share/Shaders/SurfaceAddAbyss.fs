@@ -88,9 +88,11 @@ float sdEllipse(in vec2 p, in float rx, in float ry)
 	vec2 e, f;
 	e = ab * vec2(t.x * t.x * t.x, t.y * t.y * t.y);
 	f = ab * vec2(3.0*t.x*t.x, 3.0*t.y*t.y);
+	f = max(f, vec2(1e-6));
 	t = clamp(t - (e - q) / f, vec2(0.0), vec2(1.0));
 	e = ab * vec2(t.x * t.x * t.x, t.y * t.y * t.y);
 	f = ab * vec2(3.0*t.x*t.x, 3.0*t.y*t.y);
+	f = max(f, vec2(1e-6));
 	t = clamp(t - (e - q) / f, vec2(0.0), vec2(1.0));
 	e = ab * vec2(t.x * t.x * t.x, t.y * t.y * t.y);
 	/* Distance from query point to nearest point on ellipse boundary. */
@@ -570,7 +572,8 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 				   output accumulator so glow scaling can't dim them): */
 				float biteTelegraph = smoothstep(0.14, 0.22, fightPhase) *
 				                      (1.0 - smoothstep(0.32, 0.48, fightPhase));
-				float biteSnap = exp(-pow((fightPhase - 0.28) / 0.030, 2.0));
+				float biteSnapArg = (fightPhase - 0.28) / 0.030;
+				float biteSnap = exp(-biteSnapArg * biteSnapArg);
 				float teeth = (rowU + rowL) * smoothstep(0.12, 0.5, mouthOpen);
 				totalRim += vec3(1.0, 1.0, 1.0) * teeth * (1.5 + 1.2 * biteTelegraph + 1.8 * biteSnap);
 				}

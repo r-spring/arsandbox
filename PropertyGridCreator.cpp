@@ -382,18 +382,23 @@ void PropertyGridCreator::updatePropertyGrid(GLContextData& contextData,TextureT
 	/* Check if there is a request to save a grid: */
 	if(dataItem->saveGridRequest!=saveGridRequest)
 		{
+		GLfloat* gridImage=0;
 		try
 			{
 			/* Download the grid property texture into an image: */
 			textureTracker.reset();
 			textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->createdGridTextureObject);
-			GLfloat* gridImage=new GLfloat[gridSize.volume()*2];
+			gridImage=new GLfloat[gridSize.volume()*2];
 			glGetTexImage(GL_TEXTURE_RECTANGLE_ARB,0,GL_RG,GL_FLOAT,gridImage);
 			
 			/* Save the grid image to a TIFF file: */
 			TIFF* imageFile=TIFFOpen(saveGridFileName.c_str(),"w");
 			if(imageFile==0)
+				{
+				delete[] gridImage;
+				gridImage=0;
 				throw std::runtime_error("Unable to create image file");
+				}
 			bool isOkay=true;
 			isOkay=isOkay&&TIFFSetField(imageFile,TIFFTAG_IMAGEWIDTH,gridSize[0])!=0;
 			isOkay=isOkay&&TIFFSetField(imageFile,TIFFTAG_IMAGELENGTH,gridSize[1])!=0;
@@ -407,7 +412,11 @@ void PropertyGridCreator::updatePropertyGrid(GLContextData& contextData,TextureT
 			size_t rowStride=gridSize[0]*2*sizeof(GLfloat);
 			isOkay=isOkay&&TIFFSetField(imageFile,TIFFTAG_ROWSPERSTRIP,TIFFDefaultStripSize(imageFile,rowStride))!=0;
 			if(!isOkay)
+				{
+				delete[] gridImage;
+				gridImage=0;
 				throw std::runtime_error("Unable to write image specification");
+				}
 			
 			/* Write the image top to bottom: */
 			tdata_t rowBuffer=_TIFFmalloc(Misc::max(rowStride,size_t(TIFFScanlineSize(imageFile))));
@@ -421,10 +430,18 @@ void PropertyGridCreator::updatePropertyGrid(GLContextData& contextData,TextureT
 			TIFFClose(imageFile);
 			
 			if(!isOkay)
+				{
+				delete[] gridImage;
+				gridImage=0;
 				throw std::runtime_error("Unable to write image data");
+				}
+			
+			delete[] gridImage;
+			gridImage=0;
 			}
 		catch(const std::runtime_error& err)
 			{
+			delete[] gridImage;
 			Misc::formattedUserError("PropertyGridCreator: Unable to save property grid file %s due to exception %s",saveGridFileName.c_str(),err.what());
 			}
 		

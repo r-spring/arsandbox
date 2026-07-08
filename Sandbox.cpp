@@ -39,6 +39,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Misc/FixedArray.h>
 #include <Misc/FunctionCalls.h>
 #include <Misc/MessageLogger.h>
+#include <Misc/StdError.h>
 #include <Misc/FileNameExtensions.h>
 #include <Misc/StandardValueCoders.h>
 #include <Misc/ArrayValueCoders.h>
@@ -978,6 +979,12 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	renderSettings.push_back(RenderSettings());
 	for(int i=1;i<argc;++i)
 		{
+		auto nextArg=[&](const char* opt)->const char*
+			{
+			if(i+1>=argc)
+				throw Misc::makeStdErr(__PRETTY_FUNCTION__,"missing argument for command line option %s",opt);
+			return argv[++i];
+			};
 		if(argv[i][0]=='-')
 			{
 			if(strcasecmp(argv[i]+1,"h")==0)
@@ -987,43 +994,35 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				/* Check if there is an optional port number: */
 				if(i+1<argc&&argv[i+1][0]>='0'&&argv[i+1][0]<='9')
 					{
-					++i;
-					remoteServerPortId=atoi(argv[i]);
+					remoteServerPortId=atoi(nextArg("-remote"));
 					}
 				
 				useRemoteServer=true;
 				}
 			else if(strcasecmp(argv[i]+1,"c")==0)
 				{
-				++i;
-				cameraIndex=atoi(argv[i]);
+				cameraIndex=atoi(nextArg("-c"));
 				}
 			else if(strcasecmp(argv[i]+1,"f")==0)
 				{
-				++i;
-				frameFilePrefix=argv[i];
+				frameFilePrefix=nextArg("-f");
 				}
 			else if(strcasecmp(argv[i]+1,"p")==0)
 				{
-				++i;
-				kinectServerName=argv[i];
+				kinectServerName=nextArg("-p");
 				}
 			else if(strcasecmp(argv[i]+1,"s")==0)
 				{
-				++i;
-				scale=atof(argv[i]);
+				scale=atof(nextArg("-s"));
 				}
 			else if(strcasecmp(argv[i]+1,"slf")==0)
 				{
-				++i;
-				sandboxLayoutFileName=argv[i];
+				sandboxLayoutFileName=nextArg("-slf");
 				}
 			else if(strcasecmp(argv[i]+1,"er")==0)
 				{
-				++i;
-				double elevationMin=atof(argv[i]);
-				++i;
-				double elevationMax=atof(argv[i]);
+				double elevationMin=atof(nextArg("-er"));
+				double elevationMax=atof(nextArg("-er"));
 				elevationRange=Math::Interval<double>(elevationMin,elevationMax);
 				}
 			else if(strcasecmp(argv[i]+1,"hmp")==0)
@@ -1033,48 +1032,39 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				double hmp[4];
 				for(int j=0;j<4;++j)
 					{
-					++i;
-					hmp[j]=atof(argv[i]);
+					hmp[j]=atof(nextArg("-hmp"));
 					}
 				heightMapPlane=Plane(Plane::Vector(hmp),hmp[3]);
 				heightMapPlane.normalize();
 				}
 			else if(strcasecmp(argv[i]+1,"nas")==0)
 				{
-				++i;
-				numAveragingSlots=atoi(argv[i]);
+				numAveragingSlots=atoi(nextArg("-nas"));
 				}
 			else if(strcasecmp(argv[i]+1,"sp")==0)
 				{
-				++i;
-				minNumSamples=atoi(argv[i]);
-				++i;
-				maxVariance=atoi(argv[i]);
+				minNumSamples=atoi(nextArg("-sp"));
+				maxVariance=atoi(nextArg("-sp"));
 				}
 			else if(strcasecmp(argv[i]+1,"he")==0)
 				{
-				++i;
-				hysteresis=float(atof(argv[i]));
+				hysteresis=float(atof(nextArg("-he")));
 				}
 			else if(strcasecmp(argv[i]+1,"wts")==0)
 				{
 				for(int j=0;j<2;++j)
 					{
-					++i;
-					wtSize[j]=(unsigned int)(atoi(argv[i]));
+					wtSize[j]=(unsigned int)(atoi(nextArg("-wts")));
 					}
 				}
 			else if(strcasecmp(argv[i]+1,"ws")==0)
 				{
-				++i;
-				waterSpeed=atof(argv[i]);
-				++i;
-				waterMaxSteps=atoi(argv[i]);
+				waterSpeed=atof(nextArg("-ws"));
+				waterMaxSteps=atoi(nextArg("-ws"));
 				}
 			else if(strcasecmp(argv[i]+1,"wmts")==0)
 				{
-				++i;
-				waterMinTimeStep=atof(argv[i]);
+				waterMinTimeStep=atof(nextArg("-wmts"));
 				}
 			else if(strcasecmp(argv[i]+1,"weng")==0)
 				{
@@ -1082,41 +1072,33 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				}
 			else if(strcasecmp(argv[i]+1,"rer")==0)
 				{
-				++i;
-				double rainElevationMin=atof(argv[i]);
-				++i;
-				double rainElevationMax=atof(argv[i]);
+				double rainElevationMin=atof(nextArg("-rer"));
+				double rainElevationMax=atof(nextArg("-rer"));
 				rainElevationRange=Math::Interval<double>(rainElevationMin,rainElevationMax);
 				}
 			else if(strcasecmp(argv[i]+1,"rs")==0)
 				{
-				++i;
-				rainStrength=GLfloat(atof(argv[i]));
+				rainStrength=GLfloat(atof(nextArg("-rs")));
 				}
 			else if(strcasecmp(argv[i]+1,"sl")==0)
 				{
-				++i;
-				snowLine=atof(argv[i]);
+				snowLine=atof(nextArg("-sl"));
 				}
 			else if(strcasecmp(argv[i]+1,"sm")==0)
 				{
-				++i;
-				snowMelt=atof(argv[i]);
+				snowMelt=atof(nextArg("-sm"));
 				}
 			else if(strcasecmp(argv[i]+1,"evr")==0)
 				{
-				++i;
-				evaporationRate=atof(argv[i]);
+				evaporationRate=atof(nextArg("-evr"));
 				}
 			else if(strcasecmp(argv[i]+1,"dds")==0)
 				{
-				++i;
-				demDistScale=float(atof(argv[i]));
+				demDistScale=float(atof(nextArg("-dds")));
 				}
 			else if(strcasecmp(argv[i]+1,"wi")==0)
 				{
-				++i;
-				windowIndex=atoi(argv[i]);
+				windowIndex=atoi(nextArg("-wi"));
 				
 				/* Extend the list of render settings if an index beyond the end is selected: */
 				while(int(renderSettings.size())<=windowIndex)
@@ -1131,8 +1113,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				if(i+1<argc&&argv[i+1][0]!='-')
 					{
 					/* Load the projector transformation file specified in the next argument: */
-					++i;
-					renderSettings.back().loadProjectorTransform(argv[i]);
+					renderSettings.back().loadProjectorTransform(nextArg("-fpv"));
 					}
 				}
 			else if(strcasecmp(argv[i]+1,"nhs")==0)
@@ -1153,8 +1134,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				if(i+1<argc&&argv[i+1][0]!='-')
 					{
 					/* Load the height color map file specified in the next argument: */
-					++i;
-					renderSettings.back().loadHeightMap(argv[i]);
+					renderSettings.back().loadHeightMap(nextArg("-uhm"));
 					}
 				else
 					{
@@ -1170,8 +1150,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				if(i+1<argc&&argv[i+1][0]!='-')
 					{
 					/* Read the contour line spacing: */
-					++i;
-					renderSettings.back().contourLineSpacing=GLfloat(atof(argv[i]));
+					renderSettings.back().contourLineSpacing=GLfloat(atof(nextArg("-ucl")));
 					}
 				}
 			else if(strcasecmp(argv[i]+1,"rws")==0)
@@ -1180,13 +1159,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				renderSettings.back().renderWaterSurface=false;
 			else if(strcasecmp(argv[i]+1,"wo")==0)
 				{
-				++i;
-				renderSettings.back().waterOpacity=GLfloat(atof(argv[i]));
+				renderSettings.back().waterOpacity=GLfloat(atof(nextArg("-wo")));
 				}
 			else if(strcasecmp(argv[i]+1,"cp")==0)
 				{
-				++i;
-				controlPipeName=argv[i];
+				controlPipeName=nextArg("-cp");
 				}
 			else
 				std::cerr<<"Ignoring unrecognized command line switch "<<argv[i]<<std::endl;

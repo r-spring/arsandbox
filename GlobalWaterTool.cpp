@@ -89,5 +89,8 @@ void GlobalWaterTool::buttonCallback(int buttonSlotIndex,Vrui::InputDevice::Butt
 		}
 	
 	/* Add water amount to water table: */
-	application->waterTable->setWaterDeposit(application->waterTable->getWaterDeposit()+waterAmount);
+	if(application->waterTable!=0)
+		{
+		application->waterTable->setWaterDeposit(application->waterTable->getWaterDeposit()+waterAmount);
+		}
 	}

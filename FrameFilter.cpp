@@ -58,7 +58,7 @@ void* FrameFilter::filterThreadMethod(void)
 		Kinect::FrameBuffer& newOutputFrame=outputFrames.startNewValue();
 		
 		/* Enter the new frame into the averaging buffer and calculate the output frame's pixel values: */
-		const RawDepth* ifPtr=inputFrame.getData<RawDepth>();
+		const RawDepth* ifPtr=frame.getData<RawDepth>();
 		RawDepth* abPtr=averagingBuffer+averagingSlotIndex*size[1]*size[0];
 		unsigned int* sPtr=statBuffer;
 		float* ofPtr=validBuffer;

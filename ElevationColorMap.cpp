@@ -146,6 +146,8 @@ void ElevationColorMap::load(const char* heightMapName)
 		}
 	
 	/* Create the color map: */
+	if(heightMapKeys.empty())
+		throw Misc::makeStdErr(__PRETTY_FUNCTION__,"Color map file %s contains no valid entries",fullHeightMapName.c_str());
 	setColors(heightMapKeys.size(),&heightMapColors[0],&heightMapKeys[0],256);
 
 	/* Invalidate the color map texture object: */
