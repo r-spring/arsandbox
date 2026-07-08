@@ -45,6 +45,20 @@ struct CraterHit
 
 bool detectCrater(const GridView& elev,const CraterParams& p,CraterHit& out);
 
+struct TwinPeaksParams
+	{
+	float minProminence;
+	float maxElevDiff;
+	int minSeparationCells,maxSeparationCells;
+	};
+
+struct TwinPeaksHit
+	{
+	Peak a,b;
+	};
+
+bool detectTwinPeaks(const GridView& elev,const TwinPeaksParams& p,TwinPeaksHit& out);
+
 }
 
 #endif

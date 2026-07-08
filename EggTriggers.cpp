@@ -111,4 +111,22 @@ bool detectCrater(const GridView& g,const CraterParams& p,CraterHit& out)
 	return found;
 	}
 
+bool detectTwinPeaks(const GridView& g,const TwinPeaksParams& p,TwinPeaksHit& out)
+	{
+	std::vector<Peak> ps=findPeaks(g,p.minProminence,p.minSeparationCells);
+	for(size_t i=0;i<ps.size();++i)
+		for(size_t j=i+1;j<ps.size();++j)
+			{
+			if(ps[i].elev-ps[j].elev>p.maxElevDiff) break; /* sorted: later j only worse */
+			float dx=float(ps[i].x-ps[j].x),dy=float(ps[i].y-ps[j].y);
+			float d=std::sqrt(dx*dx+dy*dy);
+			if(d>=float(p.minSeparationCells)&&d<=float(p.maxSeparationCells))
+				{
+				out.a=ps[i]; out.b=ps[j];
+				return true;
+				}
+			}
+	return false;
+	}
+
 }

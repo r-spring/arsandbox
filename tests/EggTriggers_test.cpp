@@ -139,12 +139,39 @@ static void testDetectCraterPicksDeepest(void)
 	CHECK(hit.rimElev-hit.floorElev>shallowDepth);
 	}
 
+static void testDetectTwinPeaks(void)
+	{
+	int W=64,H=48;
+	TwinPeaksParams tp; tp.minProminence=3.0f; tp.maxElevDiff=1.5f;
+	tp.minSeparationCells=10; tp.maxSeparationCells=40;
+	TwinPeaksHit hit;
+	std::vector<float> g=flat(W,H,0.0f);
+	stampCone(g,W,H,20,24,10.0f,9.0f);
+	stampCone(g,W,H,44,24,10.0f,8.2f);
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	CHECK(detectTwinPeaks(v,tp,hit));
+	CHECK(hit.a.elev>=hit.b.elev);
+	CHECK(hit.a.x==20&&hit.b.x==44);
+	/* Unequal heights: no twin. */
+	std::vector<float> g2=flat(W,H,0.0f);
+	stampCone(g2,W,H,20,24,10.0f,9.0f);
+	stampCone(g2,W,H,44,24,10.0f,4.0f);
+	GridView v2; v2.width=W; v2.height=H; v2.data=g2.data();
+	CHECK(!detectTwinPeaks(v2,tp,hit));
+	/* Single peak: no twin. */
+	std::vector<float> g3=flat(W,H,0.0f);
+	stampCone(g3,W,H,32,24,10.0f,9.0f);
+	GridView v3; v3.width=W; v3.height=H; v3.data=g3.data();
+	CHECK(!detectTwinPeaks(v3,tp,hit));
+	}
+
 int main(void)
 	{
 	testGridView();
 	testFindPeaks();
 	testDetectCrater();
 	testDetectCraterPicksDeepest();
+	testDetectTwinPeaks();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);
