@@ -335,7 +335,22 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat* eggWaterDepth; // Derived wxh, cell-centered water DEPTH grid (eggWaterLevel minus the interpolated bathymetry), recomputed once per readback in display(); consumed by the Lagoon predicate
 	double eggNextScanTime; // Wall-clock time of the next throttled egg readback request
 	bool eggGridsFresh; // Set true by eggReadBackCallback when a completed readback awaits evaluation; cleared in frame() after evaluating
-	void dispatchEggPayoff(const Eggs::EggEvent& event); // Fire an egg's visual payoff (log-only in this task)
+	void dispatchEggPayoff(const Eggs::EggEvent& event); // Fire an egg's visual payoff (real payoffs with cached-state reverts)
+	/* Egg-payoff revert/schedule state. All *Time members use 0.0 = inactive; reverts
+	   restore CACHED live values (below), never hardcoded defaults. Only ever written
+	   when eggEngine!=0 (dispatchEggPayoff/frame() are guarded on it), so the frame()
+	   pulse scheduler can never run without an engine: */
+	double eggVolcanoRevertTime; // Wall-clock time to restore the crust band after a Volcano payoff (0.0=inactive)
+	double eggFlatRevertTime; // Wall-clock time to restore color cycling after a Flat payoff (0.0=inactive)
+	double eggKrakenDespawnTime; // Wall-clock time to end the DeepDig kraken cameo (0.0=inactive)
+	double eggPulseNextTime; // Wall-clock time of the next TwinPeaks alternating pulse
+	int eggPulseCount; // Remaining TwinPeaks pulses (0=inactive)
+	float eggPulseAx,eggPulseAy; // TwinPeaks peak-A elev-grid cell coords for the pulse schedule
+	float eggPulseBx,eggPulseBy; // TwinPeaks peak-B elev-grid cell coords for the pulse schedule
+	float lastCrustBandCenter,lastCrustBandWidth; // Cached live crust band (world units) a Volcano payoff reverts to
+	bool lastColorCycleOn; float lastColorCycleSpeed; // Cached live color-cycling state (last colorCycle command) a Flat payoff reverts to
+	bool lastColorCycleOnBeforeEgg; float lastColorCycleSpeedBeforeEgg; // Snapshot of the above taken when a Flat payoff starts forced cycling
+	int abyssCfgWhaleCount; // cfg-configured whale count, retained for the DeepDig cameo despawn (setCounts pins whales absolutely)
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
 	DEM* activeDem; // The currently active DEM
