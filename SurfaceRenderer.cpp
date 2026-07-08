@@ -48,8 +48,62 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "CrustField.h"
 #include "ReactionField.h"
 #include "PhysarumField.h"
+#include "ShadertoyAdapter.h"
 #include "ShaderHelper.h"
 #include "Config.h"
+
+namespace {
+
+template <class T,GLfloat T::*MemberParam>
+struct FloatMember
+	{
+	};
+
+template <class T>
+char hasTerrainMaskLow(FloatMember<T,&T::terrainMaskLow>*);
+
+template <class T>
+int hasTerrainMaskLow(...);
+
+template <class T>
+char hasTerrainMaskHigh(FloatMember<T,&T::terrainMaskHigh>*);
+
+template <class T>
+int hasTerrainMaskHigh(...);
+
+template <bool hasLow,bool hasHigh>
+struct ShadertoyTerrainMask
+	{
+	template <class ConfigParam>
+	static GLfloat low(const ConfigParam&)
+		{
+		return 0.0f;
+		}
+
+	template <class ConfigParam>
+	static GLfloat high(const ConfigParam&)
+		{
+		return 1.0f;
+		}
+	};
+
+template <>
+struct ShadertoyTerrainMask<true,true>
+	{
+	template <class ConfigParam>
+	static GLfloat low(const ConfigParam& config)
+		{
+		return config.terrainMaskLow;
+		}
+
+	template <class ConfigParam>
+	static GLfloat high(const ConfigParam& config)
+		{
+		return config.terrainMaskHigh;
+		}
+	};
+
+}
 
 /******************************************
 Methods of class SurfaceRenderer::DataItem:
@@ -403,6 +457,18 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				addWaterColor(gl_FragCoord.xy,baseColor);\n\
 				\n";
 
+			/* Composite the offscreen Shadertoy output after water and before gameplay overlays: */
+			if(shadertoyAdapter!=0)
+				{
+				fragmentDeclarations+="\
+					void addShadertoyColor(in vec2 fragCoord,inout vec4 baseColor);\n";
+				shader.addShader(compileFragmentShader("SurfaceAddShadertoy"));
+				fragmentMain+="\
+					/* Composite the offscreen Shadertoy output onto the surface: */\n\
+					addShadertoyColor(gl_FragCoord.xy,baseColor);\n\
+					\n";
+				}
+
 			/* Add the crust bloom ("sparkling crustaceans") overlay on top of the water color: */
 			if(crustField!=0)
 				{
@@ -476,8 +542,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
-		   abyss creature uniforms, reactionSampler, three reaction color uniforms, physarumSampler). */
-		shader.setNumUniforms(39);
+		   5 Shadertoy uniforms, abyss creature uniforms, reactionSampler, three reaction color uniforms, physarumSampler). */
+		shader.setNumUniforms(44);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -526,6 +592,16 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			shader.setUniformLocation("waterAnimationTime");
 			shader.setUniformLocation("waterColor");
 			shader.setUniformLocation("waterReflectionColor");
+
+			/* Query the Shadertoy overlay uniforms (registered inside the water block, after water uniforms and before gameplay overlays; order matches renderSinglePass): */
+			if(shadertoyAdapter!=0)
+				{
+				shader.setUniformLocation("shadertoySampler");
+				shader.setUniformLocation("shadertoyWaterGridSize");
+				shader.setUniformLocation("shadertoyOpacity");
+				shader.setUniformLocation("shadertoyBlendMode");
+				shader.setUniformLocation("shadertoyMaskParams");
+				}
 
 			/* Query the crust bloom overlay uniform (registered inside the water block, after the water uniforms): */
 			if(crustField!=0)
@@ -661,7 +737,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 dippingBedPlane(Plane::Vector(0,0,1),0.0f),dippingBedThickness(1),
 	 dem(0),demDistScale(1.0f),
 	 illuminate(false),
-	 waterTable(0),crustField(0),reactionField(0),physarumField(0),waterOpacity(2.0f),
+	 waterTable(0),crustField(0),reactionField(0),physarumField(0),shadertoyAdapter(0),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
@@ -727,6 +803,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddContourLines.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceIlluminate.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddWaterColor.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
+	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddShadertoy.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddCrust.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddAbyss.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
 	fileMonitor.addPath((std::string(CONFIG_SHADERDIR)+std::string("/SurfaceAddReaction.fs")).c_str(),IO::FileMonitor::Modified,Misc::createFunctionCall(this,&SurfaceRenderer::shaderSourceFileChanged));
@@ -868,6 +945,15 @@ void SurfaceRenderer::setPhysarumField(PhysarumField* newPhysarumField)
 	{
 	physarumField=newPhysarumField;
 	++surfaceSettingsVersion;
+	}
+
+void SurfaceRenderer::setShadertoyAdapter(ShadertoyAdapter* newShadertoyAdapter)
+	{
+	if(shadertoyAdapter!=newShadertoyAdapter)
+		{
+		shadertoyAdapter=newShadertoyAdapter;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setAbyssEnabled(bool newAbyssEnabled)
@@ -1113,6 +1199,38 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 
 		/* Upload the water reflection color: */
 		dataItem->heightMapShader.uploadUniform3v(1,waterReflectionColor);
+
+		/* Upload the Shadertoy overlay uniforms (matches registration after water uniforms and before gameplay overlays): */
+		if(shadertoyAdapter!=0)
+			{
+			dataItem->heightMapShader.uploadUniform(shadertoyAdapter->bindOutputTexture(contextData,textureTracker,true));
+
+			GLfloat shadertoyWaterGridSize[2]=
+				{
+				GLfloat(waterTable->getSize()[0]),
+				GLfloat(waterTable->getSize()[1])
+				};
+			dataItem->heightMapShader.uploadUniform2v(1,shadertoyWaterGridSize);
+
+			const ShadertoyAdapter::Config& shadertoyConfig=shadertoyAdapter->getConfig();
+			dataItem->heightMapShader.uploadUniform(shadertoyAdapter->isEnabled()?shadertoyConfig.opacity:0.0f);
+			dataItem->heightMapShader.uploadUniform(GLint(shadertoyConfig.blendMode));
+
+			typedef ShadertoyAdapter::Config ShadertoyConfig;
+			enum
+				{
+				terrainMaskLowAvailable=sizeof(hasTerrainMaskLow<ShadertoyConfig>(0))==sizeof(char),
+				terrainMaskHighAvailable=sizeof(hasTerrainMaskHigh<ShadertoyConfig>(0))==sizeof(char)
+				};
+			GLfloat shadertoyMaskParams[4]=
+				{
+				ShadertoyTerrainMask<terrainMaskLowAvailable,terrainMaskHighAvailable>::low(shadertoyConfig),
+				ShadertoyTerrainMask<terrainMaskLowAvailable,terrainMaskHighAvailable>::high(shadertoyConfig),
+				0.0f,
+				0.0f
+				};
+			dataItem->heightMapShader.uploadUniform4v(1,shadertoyMaskParams);
+			}
 
 		/* Bind the crust bloom state texture (matches the crustSampler registration inside the water block): */
 		if(crustField!=0)

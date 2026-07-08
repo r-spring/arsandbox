@@ -46,6 +46,7 @@ class WaterTable2;
 class CrustField;
 class ReactionField;
 class PhysarumField;
+class ShadertoyAdapter;
 
 class SurfaceRenderer:public GLObject
 	{
@@ -100,6 +101,7 @@ class SurfaceRenderer:public GLObject
 	CrustField* crustField; // Pointer to the crust bloom ("sparkling crustaceans") overlay; if NULL, crust is ignored
 	ReactionField* reactionField; // Pointer to the Gray-Scott reaction-diffusion overlay; if NULL, the overlay is ignored
 	PhysarumField* physarumField; // Pointer to the Physarum living-network overlay; if NULL, the overlay is ignored
+	ShadertoyAdapter* shadertoyAdapter; // Pointer to the Shadertoy offscreen overlay adapter; if NULL, the overlay is ignored
 	GLfloat waterOpacity; // Scaling factor for water opacity
 	GLfloat waterColor[3]; // RGB color for water rendering
 	GLfloat waterReflectionColor[3]; // RGB color for water reflections
@@ -151,6 +153,7 @@ class SurfaceRenderer:public GLObject
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
 	void setReactionColors(const GLfloat body[3],const GLfloat rim[3],const GLfloat accent[3]); // Sets reaction-diffusion overlay colors
 	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
+	void setShadertoyAdapter(ShadertoyAdapter* newShadertoyAdapter); // Sets the pointer to the Shadertoy offscreen overlay adapter; NULL disables it
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)
 	void setWaterReflectionColor(const GLfloat newWaterReflectionColor[3]); // Sets the water reflection color (RGB values 0.0-1.0)

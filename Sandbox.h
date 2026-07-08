@@ -78,6 +78,7 @@ class PropertyGridCreator;
 class CrustField;
 class ReactionField;
 class PhysarumField;
+class ShadertoyAdapter;
 class NavField;
 class AbyssGame;
 class HandExtractor;
@@ -257,6 +258,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
 	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
 	PhysarumField* physarumField; // Physarum living-network overlay; NULL if water simulation is off
+	ShadertoyAdapter* shadertoyAdapter; // Shadertoy-style offscreen overlay adapter; NULL if water simulation is off
 	double physarumReadbackInterval; // Seconds between throttled elevation/water-level readbacks (cfg physarumWaterReadbackInterval); read once in the constructor, used every frame in frame()
 	double physarumNodeDepthThreshold; // Elevation threshold for basin detection, already cm*sf-scaled to world units at construction time (raw cfg value is physarumNodeDepthThreshold-cm, local-only in the constructor)
 	double physarumNodeWaterAmplify; // Dimensionless node-strength water multiplier (cfg physarumNodeWaterAmplify; no unit scaling needed)

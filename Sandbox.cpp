@@ -103,6 +103,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ReactionField.h"
 #include "PhysarumField.h"
 #include "PhysarumSim.h" // Physarum::findBasins/Node/Basin, called directly below
+#include "ShadertoyAdapter.h"
 #include "NavField.h"
 #include "AbyssGame.h"
 #include "SandSculptTool.h"
@@ -118,6 +119,14 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "Config.h"
 
 #include <Realtime/Time.h>
+
+namespace {
+
+ShadertoyAdapter::BlendMode parseToyBlendMode(const std::string& value);
+ShadertoyAdapter::MouseMode parseToyMouseMode(const std::string& value);
+ShadertoyAdapter::ChannelSource parseToyChannelSource(const std::string& value);
+
+}
 
 /**********************************
 Methods of class Sandbox::DataItem:
@@ -798,7 +807,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
-	 reactionField(0),physarumField(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
+	 reactionField(0),physarumField(0),shadertoyAdapter(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 worldAutoCycle(true),worldCycleIntervalSec(300.0),lastWorldCycleTime(0.0),worldCycleClockInitialized(false),worldColorCycleMaxSpeed(30.0f),worldColorCycleDecaySec(30.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
@@ -851,6 +860,26 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
 	double waterRoughness=cfg.retrieveValue<double>("./waterRoughness",0.0);
 	double waterAbsorption=cfg.retrieveValue<double>("./waterAbsorption",0.0);
+	ShadertoyAdapter::Config toyCfg;
+	toyCfg.enabled=cfg.retrieveValue<bool>("./shadertoyEnabled",false);
+	toyCfg.shaderName=cfg.retrieveString("./shadertoyShader","Template");
+	toyCfg.width=cfg.retrieveValue<unsigned int>("./shadertoyWidth",640U);
+	toyCfg.height=cfg.retrieveValue<unsigned int>("./shadertoyHeight",480U);
+	toyCfg.opacity=cfg.retrieveValue<float>("./shadertoyOpacity",0.65f);
+	toyCfg.blendMode=parseToyBlendMode(cfg.retrieveString("./shadertoyBlend","screen"));
+	toyCfg.mouseMode=parseToyMouseMode(cfg.retrieveString("./shadertoyMouse","center"));
+	toyCfg.channels[0]=parseToyChannelSource(cfg.retrieveString("./shadertoyChannel0","noise"));
+	toyCfg.channels[1]=parseToyChannelSource(cfg.retrieveString("./shadertoyChannel1","bathymetry"));
+	toyCfg.channels[2]=parseToyChannelSource(cfg.retrieveString("./shadertoyChannel2","none"));
+	toyCfg.channels[3]=parseToyChannelSource(cfg.retrieveString("./shadertoyChannel3","none"));
+	/* Config keys retained for the handoff block; this adapter version has no mask setter/state. */
+	(void)cfg.retrieveValue<float>("./shadertoyMaskLow",0.0f);
+	(void)cfg.retrieveValue<float>("./shadertoyMaskHigh",1.0f);
+	toyCfg.renderEveryN=cfg.retrieveValue<unsigned int>("./shadertoyEvery",1U);
+	if(toyCfg.renderEveryN<1U)
+		toyCfg.renderEveryN=1U;
+	else if(toyCfg.renderEveryN>30U)
+		toyCfg.renderEveryN=30U;
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
 	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
@@ -1491,6 +1520,9 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				reactionField->seedRandom(4.0f);
 			}
 
+		/* Create the Shadertoy-style offscreen overlay adapter. */
+		shadertoyAdapter=new ShadertoyAdapter(toyCfg,waterTable);
+
 		/* Create the whale-vs-kraken abyss game (nav field + creature sim); it reads
 		   terrain via the grid read-back path and needs the water simulation: */
 		abyssSeaLevel=abyssSeaLevelCm*sf;
@@ -1611,6 +1643,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setCrustField(crustField);
 				rsIt->surfaceRenderer->setReactionField(reactionField);
 				rsIt->surfaceRenderer->setPhysarumField(physarumField);
+				rsIt->surfaceRenderer->setShadertoyAdapter(shadertoyAdapter);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
@@ -1702,6 +1735,7 @@ Sandbox::~Sandbox(void)
 	delete crustField;
 	delete reactionField;
 	delete physarumField;
+	delete shadertoyAdapter;
 	/* Deactivate any in-flight grid read-back so no display() callback can
 	   touch the buffers after they are freed: */
 	physarumGridRequest.getRequest();
@@ -1784,6 +1818,65 @@ std::vector<std::string> tokenizeLine(const char*& buffer)
 bool isToken(const std::string& token,const char* pattern)
 	{
 	return strcasecmp(token.c_str(),pattern)==0;
+	}
+
+ShadertoyAdapter::BlendMode parseToyBlendMode(const std::string& value)
+	{
+	if(strcasecmp(value.c_str(),"add")==0)
+		return ShadertoyAdapter::BLEND_ADD;
+	else if(strcasecmp(value.c_str(),"screen")==0)
+		return ShadertoyAdapter::BLEND_SCREEN;
+	else if(strcasecmp(value.c_str(),"mix")==0)
+		return ShadertoyAdapter::BLEND_MIX;
+	else if(strcasecmp(value.c_str(),"multiply")==0)
+		return ShadertoyAdapter::BLEND_MULTIPLY;
+	else if(strcasecmp(value.c_str(),"portal")==0)
+		return ShadertoyAdapter::BLEND_PORTAL;
+	else
+		{
+		std::cerr<<"Unknown Shadertoy blend mode "<<value<<"; using screen"<<std::endl;
+		return ShadertoyAdapter::BLEND_SCREEN;
+		}
+	}
+
+ShadertoyAdapter::MouseMode parseToyMouseMode(const std::string& value)
+	{
+	if(strcasecmp(value.c_str(),"center")==0)
+		return ShadertoyAdapter::MOUSE_FIXED_CENTER;
+	else if(strcasecmp(value.c_str(),"cursor")==0)
+		return ShadertoyAdapter::MOUSE_CURSOR;
+	else if(strcasecmp(value.c_str(),"hand")==0)
+		return ShadertoyAdapter::MOUSE_HAND_CENTROID;
+	else if(strcasecmp(value.c_str(),"fist")==0)
+		return ShadertoyAdapter::MOUSE_LAST_FISTBUMP;
+	else
+		{
+		std::cerr<<"Unknown Shadertoy mouse mode "<<value<<"; using center"<<std::endl;
+		return ShadertoyAdapter::MOUSE_FIXED_CENTER;
+		}
+	}
+
+ShadertoyAdapter::ChannelSource parseToyChannelSource(const std::string& value)
+	{
+	if(strcasecmp(value.c_str(),"none")==0)
+		return ShadertoyAdapter::CHANNEL_NONE;
+	else if(strcasecmp(value.c_str(),"noise")==0)
+		return ShadertoyAdapter::CHANNEL_NOISE;
+	else if(strcasecmp(value.c_str(),"bathymetry")==0)
+		return ShadertoyAdapter::CHANNEL_BATHYMETRY;
+	else if(strcasecmp(value.c_str(),"water")==0)
+		return ShadertoyAdapter::CHANNEL_WATER;
+	else if(strcasecmp(value.c_str(),"reaction")==0)
+		return ShadertoyAdapter::CHANNEL_REACTION;
+	else if(strcasecmp(value.c_str(),"physarum")==0)
+		return ShadertoyAdapter::CHANNEL_PHYSARUM;
+	else if(strcasecmp(value.c_str(),"previous")==0)
+		return ShadertoyAdapter::CHANNEL_PREVIOUS;
+	else
+		{
+		std::cerr<<"Unknown Shadertoy channel source "<<value<<"; using none"<<std::endl;
+		return ShadertoyAdapter::CHANNEL_NONE;
+		}
 	}
 
 }
@@ -3136,6 +3229,134 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for dippingBedThickness control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"toy"))
+					{
+					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						{
+						if(shadertoyAdapter!=0)
+							shadertoyAdapter->setEnabled(isToken(tokens[1],"on"));
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong argument for toy control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyLoad"))
+					{
+					if(tokens.size()==2)
+						{
+						if(shadertoyAdapter!=0)
+							shadertoyAdapter->setShaderName(tokens[1]);
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyLoad control pipe command (expected <stem>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyReload"))
+					{
+					if(tokens.size()==1)
+						{
+						if(shadertoyAdapter!=0)
+							shadertoyAdapter->reload();
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyReload control pipe command"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyOpacity"))
+					{
+					if(tokens.size()==2)
+						{
+						if(shadertoyAdapter!=0)
+							{
+							float opacity=float(atof(tokens[1].c_str()));
+							if(opacity<0.0f)
+								opacity=0.0f;
+							else if(opacity>1.0f)
+								opacity=1.0f;
+							shadertoyAdapter->setOpacity(opacity);
+							}
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyOpacity control pipe command (expected <0..1>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyBlend"))
+					{
+					if(tokens.size()==2)
+						{
+						if(shadertoyAdapter!=0)
+							shadertoyAdapter->setBlendMode(parseToyBlendMode(tokens[1]));
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyBlend control pipe command (expected add|screen|mix|multiply|portal)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyMouse"))
+					{
+					if(tokens.size()==2)
+						{
+						if(shadertoyAdapter!=0)
+							shadertoyAdapter->setMouseMode(parseToyMouseMode(tokens[1]));
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyMouse control pipe command (expected center|cursor|hand|fist)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyChannel"))
+					{
+					if(tokens.size()==3)
+						{
+						if(shadertoyAdapter!=0)
+							{
+							int channel=atoi(tokens[1].c_str());
+							if(channel>=0&&channel<4)
+								shadertoyAdapter->setChannelSource(channel,parseToyChannelSource(tokens[2]));
+							else
+								std::cerr<<"Invalid channel "<<tokens[1]<<" for toyChannel control pipe command"<<std::endl;
+							}
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyChannel control pipe command (expected <0..3> <source>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyMask"))
+					{
+					if(tokens.size()==3)
+						{
+						if(shadertoyAdapter!=0)
+							std::cerr<<"toyMask control pipe command not supported in v1"<<std::endl;
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyMask control pipe command (expected <low> <high>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"toyEvery"))
+					{
+					if(tokens.size()==2)
+						{
+						if(shadertoyAdapter!=0)
+							{
+							int renderEveryN=atoi(tokens[1].c_str());
+							if(renderEveryN<1)
+								renderEveryN=1;
+							else if(renderEveryN>30)
+								renderEveryN=30;
+							shadertoyAdapter->setRenderEveryN((unsigned int)renderEveryN);
+							}
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyEvery control pipe command (expected <1..30>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"crust"))
 					{
 					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
@@ -3647,6 +3868,12 @@ void Sandbox::display(GLContextData& contextData) const
 			{
 			/* Set the surface material: */
 			glMaterial(GLMaterialEnums::FRONT,rs.surfaceMaterial);
+			}
+
+		if(shadertoyAdapter!=0)
+			{
+			/* v1 mouse: MOUSE_FIXED_CENTER is handled inside the adapter; other modes TODO. */
+			shadertoyAdapter->renderFrame(contextData,textureTracker,Vrui::getApplicationTime(),float(Vrui::getFrameTime()));
 			}
 		
 		/* Render the surface in a single pass: */
