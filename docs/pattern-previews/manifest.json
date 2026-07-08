@@ -1,0 +1,74 @@
+[
+ {
+  "slug": "01-erosion",
+  "title": "Erosion / river-network formation",
+  "ok": true,
+  "secs": 1.8
+ },
+ {
+  "slug": "02-fhn",
+  "title": "Two-field Turing PDE (FitzHugh-Nagumo)",
+  "ok": true,
+  "secs": 4.9
+ },
+ {
+  "slug": "03-noise",
+  "title": "Stateless fractal noise (fBm + warp + curl)",
+  "ok": true,
+  "secs": 2.2
+ },
+ {
+  "slug": "04-excitable",
+  "title": "Spreading-activation excitable media",
+  "ok": true,
+  "secs": 0.7
+ },
+ {
+  "slug": "05-sandpile",
+  "title": "Self-organized-criticality sandpile",
+  "ok": true,
+  "secs": 1.0
+ },
+ {
+  "slug": "06-cyclicdla",
+  "title": "Cyclic grid aggregation (DLA-style)",
+  "ok": true,
+  "secs": 0.8
+ },
+ {
+  "slug": "07-venation",
+  "title": "Reaction-diffusion vein network",
+  "ok": true,
+  "secs": 4.2
+ },
+ {
+  "slug": "08-dbm",
+  "title": "Laplacian growth / dielectric breakdown",
+  "ok": true,
+  "secs": 1.1
+ },
+ {
+  "slug": "09-ulamwarburton",
+  "title": "Ulam-Warburton lattice",
+  "ok": true,
+  "secs": 0.7
+ },
+ {
+  "slug": "10-physarum",
+  "title": "Trail-field transport network (Physarum)",
+  "ok": true,
+  "secs": 2.7
+ },
+ {
+  "slug": "11-smoothlife",
+  "title": "SmoothLife wide-kernel automaton",
+  "ok": true,
+  "secs": 3.6
+ },
+ {
+  "slug": "12-spacecol",
+  "title": "Space colonization (branching skeleton)",
+  "ok": true,
+  "secs": 1.7
+ }
+]
