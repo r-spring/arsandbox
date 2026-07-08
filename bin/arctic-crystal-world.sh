@@ -19,6 +19,7 @@ send() {
 
 echo "Switching to Arctic Crystal world..."
 send "colorMap ArcticCrystal.cpt"
+send "physarumColor 1.00 0.10 0.25 0.55 0.47 0.08"
 send "waterColor 0.6 0.85 1.0"
 send "waterReflectionColor 0.8 0.95 1.0"
 send "useContourLines on"

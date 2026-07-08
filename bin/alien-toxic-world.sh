@@ -18,6 +18,7 @@ send() {
 
 echo "Switching to Alien Toxic world..."
 send "colorMap AlienToxic.cpt"
+send "physarumColor 0.10 0.36 1.00 0.42 0.08 0.55"
 send "waterColor 0.3 1.0 0.2"
 send "waterReflectionColor 0.5 1.0 0.3"
 send "useContourLines off"

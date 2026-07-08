@@ -20,12 +20,12 @@ the Augmented Reality Sandbox (SARndbox).
 varying vec2 waterTexCoord; // Texture coordinate for water level texture
 
 uniform sampler2DRect physarumSampler; // Physarum state (R=density, G=age)
+uniform vec3 physarumYoungColor;
+uniform vec3 physarumMatureColor;
 
 vec3 physarumPalette(float maturity)
 	{
-	vec3 young=vec3(0.65,1.00,0.16);  // Bright chartreuse: actively growing tips
-	vec3 mature=vec3(0.32,0.03,0.55); // Deep violet-indigo: settled backbone
-	return mix(young,mature,clamp(maturity,0.0,1.0));
+	return mix(physarumYoungColor,physarumMatureColor,clamp(maturity,0.0,1.0));
 	}
 
 /* Raised, rounded "height" profile of the trail from its density. */

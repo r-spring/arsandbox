@@ -18,6 +18,7 @@ send() {
 
 echo "Switching to Bioluminescence world..."
 send "colorMap Bioluminescence.cpt"
+send "physarumColor 1.00 0.10 0.55 0.55 0.32 0.08"
 send "waterColor 0.00 0.12 0.11"
 send "waterReflectionColor 0.00 0.62 0.62"
 send "useContourLines on"

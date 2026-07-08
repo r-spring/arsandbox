@@ -21,6 +21,7 @@ send() {
 
 echo "Switching to Default world..."
 send "colorMap HeightColorMap.cpt"
+send "physarumColor 0.10 1.00 0.45 0.08 0.37 0.55"
 send "waterColor 0.0 0.0 1.0"
 send "waterReflectionColor 1.0 1.0 1.0"
 send "useContourLines on"

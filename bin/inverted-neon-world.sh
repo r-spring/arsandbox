@@ -19,6 +19,7 @@ send() {
 
 echo "Switching to Inverted Neon world..."
 send "colorMap InvertedNeon.cpt"
+send "physarumColor 1.00 0.55 0.10 0.32 0.55 0.08"
 send "waterColor 0.0 0.1 0.2"
 send "waterReflectionColor 0.2 0.0 0.3"
 send "useContourLines on"

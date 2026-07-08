@@ -71,7 +71,6 @@ class GLLabel;
 class FrameFilter;
 class DepthImageRenderer;
 class ElevationColorMap;
-class DEM;
 class SurfaceRenderer;
 class WaterTable2;
 class PropertyGridCreator;
@@ -206,7 +205,6 @@ class Sandbox:public Vrui::Application,public GLObject
 	
 	friend class GlobalWaterTool;
 	friend class LocalWaterTool;
-	friend class DEMTool;
 	friend class RemoteServer;
 	friend class SandSculptTool;
 	
@@ -257,10 +255,12 @@ class Sandbox:public Vrui::Application,public GLObject
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
 	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
 	PhysarumField* physarumField; // Physarum living-network overlay; NULL if water simulation is off
+	int physarumPresetIndex; // Current Physarum look preset (-1 = none applied); cycled by the physarumPreset pipe command
 	double physarumReadbackInterval; // Seconds between throttled elevation/water-level readbacks (cfg physarumWaterReadbackInterval); read once in the constructor, used every frame in frame()
 	double physarumNodeDepthThreshold; // Elevation threshold for basin detection, already cm*sf-scaled to world units at construction time (raw cfg value is physarumNodeDepthThreshold-cm, local-only in the constructor)
 	double physarumNodeWaterAmplify; // Dimensionless node-strength water multiplier (cfg physarumNodeWaterAmplify; no unit scaling needed)
 	double physarumNextNodeScanTime; // Wall-clock time of the next basin re-scan (frame()-side throttle, separate from the GL-side readback throttle)
+	double physarumCrustSuppress; // Crust->slime suppression strength (cfg physarumCrustSuppress)
 	double rdCmScale; // Scale factor from cm to world units for reaction control-pipe commands
 	bool rdAutoSeed; // Whether to auto-seed the reaction field at startup and at a slow ambient interval (keeps an unattended loop alive)
 	double rdAutoSeedIntervalSec; // Seconds between ambient reaction seeds (0 or less disables the periodic reseed)
@@ -315,12 +315,14 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat* physarumBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered), for Physarum's elevation gating
 	GLfloat* physarumWaterLevel; // CPU copy of the water level grid (wxh, cell-centered) - this is the raw water SURFACE height (bathymetry+depth), as read back from the R channel; do not consume directly, see physarumWaterDepth
 	GLfloat* physarumWaterDepth; // Derived wxh, cell-centered water DEPTH grid (physarumWaterLevel minus the interpolated bathymetry at each cell), recomputed once per readback in display(); this is what Physarum's wet-block test and node water-amplification actually consume
+	GLfloat* crustBloomCPU; // w*h CPU copy of crust bloom, for crust->slime suppression
 	bool physarumBathymetryReady; // Set true by physarumReadBackCallback once both buffers hold valid data
 	double physarumNextReadbackTime; // Wall-clock time of the next throttled readback request
 	mutable bool physarumTerrainChanged; // True for the one step() following a fresh Physarum readback, so Sim can rebuild its cached walkability mask only when terrain actually changed; mutable because display() (const) is where a fresh readback is detected and this flag gets set
+	mutable double crustBloomNextReadTime; // Wall-clock time of the next throttled crust bloom readback
+	mutable bool crustBloomReady; // True once crustBloomCPU holds valid data
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
-	DEM* activeDem; // The currently active DEM
 	GLMotif::PopupMenu* mainMenu;
 	GLMotif::ToggleButton* pauseUpdatesToggle;
 	GLMotif::FileSelectionHelper gridPropertyFileHelper; // Helper object to load/save grid property from/to files
@@ -342,7 +344,6 @@ class Sandbox:public Vrui::Application,public GLObject
 	void receiveFilteredFrame(const Kinect::FrameBuffer& frameBuffer); // Callback receiving filtered depth frames from the filter object
 	void applyBrush(double px,double py,double radiusPx,double deltaRaw); // Adds a Gaussian dab to the sculpt offset layer around the given depth-image pixel
 	void sculpt(const Geometry::Ray<Scalar,3>& ray,double dt,int sign); // Sculpts sand where the (camera-space) ray hits the base plane; sign +1 raises, -1 excavates
-	void toggleDEM(DEM* dem); // Sets or toggles the currently active DEM
 	void renderRainDisk(const Point& center,Scalar radius,GLfloat strength) const; // Renders a disk of rain, during rain processing
 	void addWater(GLContextData& contextData) const; // Function to render geometry that adds water to the water table
 	void addShockwaveWater(GLContextData& contextData) const; // Renders expanding water rings for active fistbump shockwaves

@@ -18,6 +18,7 @@ send() {
 
 echo "Switching to Hydrothermal Vents world..."
 send "colorMap HydrothermalVents.cpt"
+send "physarumColor 0.10 0.93 1.00 0.12 0.08 0.55"
 send "waterColor 0.22 0.09 0.04"
 send "waterReflectionColor 0.80 0.46 0.00"
 send "useContourLines on"

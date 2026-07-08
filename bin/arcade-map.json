@@ -6,10 +6,15 @@
     "3": "reduce_water",
     "4": "cycle_faster",
     "5": "cycle_slower",
-    "6": "wave_burst"
+    "6": "wave_burst",
+    "7": "reset",
+    "8": "crust_disturb",
+    "9": "physarum_preset",
+    "10": "add_water_gentle"
   },
   "params": {
     "water_step": 0.5,
+    "crust_disturb": 0.3,
     "cycle_min": 2.0,
     "cycle_max": 30.0,
     "cycle_step": 4.0

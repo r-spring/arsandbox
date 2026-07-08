@@ -19,6 +19,7 @@ send() {
 
 echo "Switching to Living Lava world..."
 send "colorMap VolcanicInferno.cpt"
+send "physarumColor 0.10 0.73 1.00 0.22 0.08 0.55"
 send "waterColor 0.9 0.25 0.05"
 send "waterReflectionColor 1.0 0.8 0.3"
 send "waterSpeed 0.35"

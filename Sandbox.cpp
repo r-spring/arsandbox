@@ -93,7 +93,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "FrameFilter.h"
 #include "TextureTracker.h"
 #include "ElevationColorMap.h"
-#include "DEM.h"
 #include "DepthImageRenderer.h"
 #include "WaterTable2.h"
 #include "SurfaceRenderer.h"
@@ -113,7 +112,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "RemoteServer.h"
 #include "GlobalWaterTool.h"
 #include "LocalWaterTool.h"
-#include "DEMTool.h"
 
 #include "Config.h"
 
@@ -243,26 +241,6 @@ void Sandbox::receiveFilteredFrame(const Kinect::FrameBuffer& frameBuffer)
 	
 	/* Wake up the foreground thread: */
 	Vrui::requestUpdate();
-	}
-
-void Sandbox::toggleDEM(DEM* dem)
-	{
-	/* Check if this is the active DEM: */
-	if(activeDem==dem)
-		{
-		/* Deactivate the currently active DEM: */
-		activeDem=0;
-		}
-	else
-		{
-		/* Activate this DEM: */
-		activeDem=dem;
-		}
-	
-	/* Enable DEM matching in all surface renderers that use a fixed projector matrix, i.e., in all physical sandboxes: */
-	for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
-		if(rsIt->fixProjectorView)
-			rsIt->surfaceRenderer->setDem(activeDem);
 	}
 
 void Sandbox::renderRainDisk(const Point& center,Scalar radius,GLfloat strength) const
@@ -741,9 +719,6 @@ void printUsage(void)
 	std::cout<<"  -evr <evaporation rate>"<<std::endl;
 	std::cout<<"     Water evaporation rate in cm/s"<<std::endl;
 	std::cout<<"     Default: 0.0"<<std::endl;
-	std::cout<<"  -dds <DEM distance scale>"<<std::endl;
-	std::cout<<"     DEM matching distance scale factor in cm"<<std::endl;
-	std::cout<<"     Default: 1.0"<<std::endl;
 	std::cout<<"  -wi <window index>"<<std::endl;
 	std::cout<<"     Sets the zero-based index of the display window to which the following"<<std::endl;
 	std::cout<<"     rendering settings are applied"<<std::endl;
@@ -798,16 +773,15 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
-	 reactionField(0),physarumField(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
+	 reactionField(0),physarumField(0),physarumPresetIndex(-1),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),physarumCrustSuppress(1.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
-	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),
+	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),crustBloomCPU(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),crustBloomNextReadTime(0.0),crustBloomReady(false),
 	 sun(0),
-	 activeDem(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
 	 gridPropertyFileHelper(Vrui::getWidgetManager(),"GridProperty.tiff",".tif;.tiff"),
 	 waterControlDialog(0),
@@ -850,7 +824,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
 	double waterRoughness=cfg.retrieveValue<double>("./waterRoughness",0.0);
 	double waterAbsorption=cfg.retrieveValue<double>("./waterAbsorption",0.0);
-	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
 	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
 	int fistMaxFingers=cfg.retrieveValue<int>("./fistMaxFingers",1);
@@ -886,6 +859,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double crustBandWidth=cfg.retrieveValue<double>("./crustBandWidth",12.0);
 	double crustBloomTime=cfg.retrieveValue<double>("./crustBloomTime",4.0);
 	double crustDisturbThreshold=cfg.retrieveValue<double>("./crustDisturbThreshold",0.3);
+	double crustSlimeSuppress=cfg.retrieveValue<double>("./crustSlimeSuppress",1.5);
 	/* Gray-Scott reaction-diffusion overlay parameters: */
 	bool rdEnabled=cfg.retrieveValue<bool>("./rdEnabled",true);
 	double rdDisturbThresholdCm=cfg.retrieveValue<double>("./rdDisturbThreshold",2.0);
@@ -912,6 +886,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	double physarumAgeGrowRate=cfg.retrieveValue<double>("./physarumAgeGrowRate",0.5);
 	double physarumAgeDecayRate=cfg.retrieveValue<double>("./physarumAgeDecayRate",0.25);
 	physarumReadbackInterval=cfg.retrieveValue<double>("./physarumWaterReadbackInterval",0.25);
+	physarumCrustSuppress=cfg.retrieveValue<double>("./physarumCrustSuppress",1.0);
+	physarumCrustSuppress=cfg.retrieveValue<double>("./crustSuppress",physarumCrustSuppress);
 	/* Auto-seeding so an unattended festival loop never sits blank: drop a
 	   handful of seeds at startup, then add one ambient seed every interval so
 	   long loops keep regenerating as the pattern settles/decays. This seeds
@@ -1069,10 +1045,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			else if(strcasecmp(argv[i]+1,"evr")==0)
 				{
 				evaporationRate=atof(nextArg("-evr"));
-				}
-			else if(strcasecmp(argv[i]+1,"dds")==0)
-				{
-				demDistScale=float(atof(nextArg("-dds")));
 				}
 			else if(strcasecmp(argv[i]+1,"wi")==0)
 				{
@@ -1288,7 +1260,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	snowLine*=sf;
 	snowMelt*=sf;
 	evaporationRate*=sf;
-	demDistScale*=sf;
 
 	/* Geometric and speed fistbump/wave parameters live in world units and scale with the scale factor like rainStrength: */
 	fistHandMatchDist*=sf;
@@ -1435,6 +1406,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			crustField->setBand(GLfloat((elevationRange.getMin()+elevationRange.getMax())*0.5),GLfloat(0.5*crustBandWidth*sf));
 		crustField->setBloomTime(float(crustBloomTime));
 		crustField->setDisturbThreshold(GLfloat(crustDisturbThreshold*sf));
+		crustField->setSlimeSuppress(GLfloat(crustSlimeSuppress));
 		crustField->setEnabled(crustEnabled);
 
 		/* Create the Gray-Scott reaction-diffusion overlay, matching the water grid size: */
@@ -1461,11 +1433,15 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		physarumConfig.ageDecayPerSecond=physarumAgeDecayRate;
 		physarumField=new PhysarumField(wtSize,waterTable,physarumConfig);
 		physarumField->setEnabled(physarumEnabled);
+		crustField->setPhysarumField(physarumField);
 		physarumBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
 		physarumWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
 		physarumWaterDepth=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+		crustBloomCPU=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
 		physarumBathymetryReady=false;
 		physarumNextReadbackTime=0.0;
+		crustBloomReady=false;
+		crustBloomNextReadTime=0.0;
 
 		/* Persist the node-detection parameters as members (sf is only in scope
 		   here, inside the constructor) for Task 9's frame()-side node scan to use: */
@@ -1609,7 +1585,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
 			}
-		rsIt->surfaceRenderer->setDemDistScale(demDistScale);
 		}
 	
 	#if 0
@@ -1630,7 +1605,6 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	/* Initialize the custom tool classes: */
 	GlobalWaterTool::initClass(*Vrui::getToolManager());
 	LocalWaterTool::initClass(*Vrui::getToolManager());
-	DEMTool::initClass(*Vrui::getToolManager());
 	SandSculptTool::initClass(*Vrui::getToolManager());
 	addEventTool("Pause Topography",0,0);
 	addEventTool("Set Roughness",0,1);
@@ -1702,6 +1676,7 @@ Sandbox::~Sandbox(void)
 	delete[] physarumBathymetry;
 	delete[] physarumWaterLevel;
 	delete[] physarumWaterDepth;
+	delete[] crustBloomCPU;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -1725,12 +1700,7 @@ Sandbox::~Sandbox(void)
 
 void Sandbox::toolDestructionCallback(Vrui::ToolManager::ToolDestructionCallbackData* cbData)
 	{
-	/* Check if the destroyed tool is the active DEM tool: */
-	if(activeDem==dynamic_cast<DEM*>(cbData->tool))
-		{
-		/* Deactivate the active DEM tool: */
-		activeDem=0;
-		}
+	(void)cbData;
 	}
 
 namespace {
@@ -2492,7 +2462,8 @@ void Sandbox::frame(void)
 		const Size& wts=waterTable->getSize();
 		physarumField->step(Vrui::getFrameTime(),
 			physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
-			physarumWaterDepth,int(wts[0]),int(wts[1]),physarumTerrainChanged);
+			physarumWaterDepth,int(wts[0]),int(wts[1]),physarumTerrainChanged,
+			crustBloomReady?crustBloomCPU:0,physarumCrustSuppress);
 		physarumTerrainChanged=false;
 		}
 
@@ -2840,6 +2811,19 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for addWater control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"addWaterGentle"))
+					{
+					if(tokens.size()>=2)
+						{
+						globalWaterRate+=GLfloat(atof(tokens[1].c_str()))*0.5f;
+						if(globalWaterRate<-3.0f)
+							globalWaterRate=-3.0f;
+						if(globalWaterRate>3.0f)
+							globalWaterRate=3.0f;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for addWaterGentle control pipe command"<<std::endl;
+					}
 				else if(isToken(tokens[0],"colorMap"))
 					{
 					if(tokens.size()==2)
@@ -3053,6 +3037,16 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for crustDisturb control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"crustSlimeSuppress"))
+					{
+					if(tokens.size()==2)
+						{
+						if(crustField!=0)
+							crustField->setSlimeSuppress(GLfloat(atof(tokens[1].c_str())));
+						}
+					else
+						std::cerr<<"Wrong number of arguments for crustSlimeSuppress control pipe command"<<std::endl;
+					}
 				else if(isToken(tokens[0],"rd"))
 					{
 					/* rd on|off — run/freeze the reaction simulation (the last
@@ -3146,6 +3140,55 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"Wrong number of arguments for physarumSeed control pipe command (expected <x> <y>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"physarumPreset"))
+					{
+					/* physarumPreset [<0-3>] - cycle to the next slime personality, or jump to an explicit index */
+					if(physarumField!=0)
+						{
+						static const struct { unsigned int agents; double sa,sd,turn,speed,dep,dec,dif; } P[4]=
+							{
+							{120000,0.50, 5.0,3.0, 5.0,1.4,0.30,0.90},
+							{ 50000,0.35, 9.0,1.2, 7.0,0.7,0.90,0.20},
+							{ 80000,0.90, 3.0,3.5, 3.0,1.6,0.35,1.20},
+							{100000,1.20,12.0,5.0,10.0,0.5,1.40,0.25}
+							};
+						if(tokens.size()==2)
+							physarumPresetIndex=atoi(tokens[1].c_str())&3;
+						else
+							physarumPresetIndex=(physarumPresetIndex+1)&3;
+						physarumField->setLookParams(P[physarumPresetIndex].agents,P[physarumPresetIndex].sa,P[physarumPresetIndex].sd,
+							P[physarumPresetIndex].turn,P[physarumPresetIndex].speed,P[physarumPresetIndex].dep,
+							P[physarumPresetIndex].dec,P[physarumPresetIndex].dif);
+						}
+					}
+				else if(isToken(tokens[0],"physarumColor")||isToken(tokens[0],"slimeColor"))
+					{
+					/* physarumColor yR yG yB mR mG mB */
+					if(tokens.size()==7)
+						{
+						GLfloat pc[6];
+						for(int i=0;i<6;++i)
+							{
+							pc[i]=GLfloat(atof(tokens[1+i].c_str()));
+							if(pc[i]<0.0f)
+								pc[i]=0.0f;
+							if(pc[i]>1.0f)
+								pc[i]=1.0f;
+							}
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->setPhysarumColors(pc,pc+3);
+						}
+					else
+						std::cerr<<"Wrong number of arguments for physarumColor control pipe command (expected 6 RGB values)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"physarumCrustSuppress")||isToken(tokens[0],"crustSuppress"))
+					{
+					if(tokens.size()==2)
+						physarumCrustSuppress=atof(tokens[1].c_str());
+					else
+						std::cerr<<"Wrong number of arguments for physarumCrustSuppress control pipe command"<<std::endl;
 					}
 				else if(isToken(tokens[0],"abyss"))
 					{
@@ -3381,6 +3424,20 @@ void Sandbox::display(GLContextData& contextData) const
 		/* Advance the crust bloom ("sparkling crustaceans") overlay using the real frame time: */
 		if(crustField!=0)
 			crustField->runSteps(contextData,textureTracker,GLfloat(Vrui::getFrameTime()));
+
+		/* Throttled crust-bloom readback for crust->slime CPU suppression. */
+		if(crustField!=0&&physarumField!=0&&crustBloomCPU!=0)
+			{
+			double now=Vrui::getApplicationTime();
+			if(now>=crustBloomNextReadTime)
+				{
+				crustField->bindStateTexture(contextData,textureTracker,false);
+				glGetTexImage(GL_TEXTURE_RECTANGLE_ARB,0,GL_RED,GL_FLOAT,crustBloomCPU);
+				glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
+				crustBloomReady=true;
+				crustBloomNextReadTime=now+physarumReadbackInterval;
+				}
+			}
 
 		/* Advance the reaction-diffusion overlay (reads fresh bathymetry and water): */
 		if(reactionField!=0)

@@ -43,6 +43,7 @@ General Public License for more details.
 /* Forward declarations: */
 class TextureTracker;
 class WaterTable2;
+class PhysarumField;
 
 class CrustField:public GLObject
 	{
@@ -72,6 +73,8 @@ class CrustField:public GLObject
 	GLfloat bloomTime; // Seconds of undisturbed terrain required for a full bloom
 	GLfloat disturbThreshold; // Terrain change (world units) above which the bloom is knocked back
 	GLfloat emaAlpha; // Exponential moving-average blend factor for the terrain-disturbance baseline
+	const PhysarumField* physarumField; // Slime field sampled for slime->crust suppression (may be 0)
+	GLfloat slimeSuppress; // Slime->crust suppression strength
 	unsigned int numStepsPerFrame; // Number of bloom substeps to run per rendered frame
 	bool enabled; // Flag whether the crust simulation runs and is displayed
 	unsigned int resetVersion; // Incremented by reset() to request a clear of the crust state
@@ -94,6 +97,8 @@ class CrustField:public GLObject
 	void setBloomTime(float newBloomTime); // Sets the seconds of undisturbed terrain needed for a full bloom
 	void setDisturbThreshold(GLfloat newDisturbThreshold); // Sets the terrain change that knocks back the bloom
 	void setEmaAlpha(float newEmaAlpha); // Sets the terrain-baseline EMA blend factor
+	void setPhysarumField(const PhysarumField* p){physarumField=p;}
+	void setSlimeSuppress(GLfloat v){slimeSuppress=v;}
 	void setNumStepsPerFrame(unsigned int newNumStepsPerFrame); // Sets the number of substeps run per frame
 	void setEnabled(bool newEnabled); // Enables or disables the crust simulation/overlay
 	bool isEnabled(void) const // Returns whether the crust simulation is enabled

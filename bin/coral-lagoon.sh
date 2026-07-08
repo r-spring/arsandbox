@@ -18,6 +18,7 @@ send() {
 
 echo "Switching to Coral Lagoon world..."
 send "colorMap CoralLagoon.cpt"
+send "physarumColor 0.10 1.00 0.45 0.08 0.37 0.55"
 send "waterColor 0.00 0.33 0.33"
 send "waterReflectionColor 0.92 0.50 0.54"
 send "useContourLines on"

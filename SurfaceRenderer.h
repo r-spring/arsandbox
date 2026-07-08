@@ -41,7 +41,6 @@ class TextureTracker;
 class DepthImageRenderer;
 class ElevationColorMap;
 class GLLightTracker;
-class DEM;
 class WaterTable2;
 class CrustField;
 class ReactionField;
@@ -91,15 +90,14 @@ class SurfaceRenderer:public GLObject
 	GLfloat dippingBedCoeffs[5]; // Coefficients of folded dipping bed
 	GLfloat dippingBedThickness; // Thickness of dipping bed in camera-space units
 	
-	DEM* dem; // Pointer to a pre-made digital elevation model to create a zero-surface for height color mapping
-	GLfloat demDistScale; // Maximum deviation from surface to DEM in camera-space units
-	
 	bool illuminate; // Flag whether the surface shall be illuminated
 	
 	WaterTable2* waterTable; // Pointer to the water table object; if NULL, water is ignored
 	CrustField* crustField; // Pointer to the crust bloom ("sparkling crustaceans") overlay; if NULL, crust is ignored
 	ReactionField* reactionField; // Pointer to the Gray-Scott reaction-diffusion overlay; if NULL, the overlay is ignored
 	PhysarumField* physarumField; // Pointer to the Physarum living-network overlay; if NULL, the overlay is ignored
+	GLfloat physarumYoungColor[3]; // RGB accent for physarum growing tips
+	GLfloat physarumMatureColor[3]; // RGB accent for physarum settled backbone
 	GLfloat waterOpacity; // Scaling factor for water opacity
 	GLfloat waterColor[3]; // RGB color for water rendering
 	GLfloat waterReflectionColor[3]; // RGB color for water reflections
@@ -140,13 +138,12 @@ class SurfaceRenderer:public GLObject
 	void setDippingBedPlane(const Plane& newDippingBedPlane); // Sets the dipping bed plane equation
 	void setDippingBedCoeffs(const GLfloat newDippingBedCoeffs[5]); // Sets folding dipping bed's coefficients
 	void setDippingBedThickness(GLfloat newDippingBedThickness); // Sets the thickness of the dipping bed in camera-space units
-	void setDem(DEM* newDem); // Sets a pre-made digital elevation model to create a zero surface for height color mapping
-	void setDemDistScale(GLfloat newDemDistScale); // Sets the deviation from DEM to surface to saturate the deviation color map
 	void setIlluminate(bool newIlluminate); // Sets the illumination flag
 	void setWaterTable(WaterTable2* newWaterTable); // Sets the pointer to the water table; NULL disables water handling
 	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
 	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
+	void setPhysarumColors(const GLfloat young[3],const GLfloat mature[3]); // Sets physarum overlay accent colors
 	void setWaterOpacity(GLfloat newWaterOpacity); // Sets the water opacity factor
 	void setWaterColor(const GLfloat newWaterColor[3]); // Sets the water color (RGB values 0.0-1.0)
 	void setWaterReflectionColor(const GLfloat newWaterReflectionColor[3]); // Sets the water reflection color (RGB values 0.0-1.0)

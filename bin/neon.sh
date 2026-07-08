@@ -17,6 +17,7 @@ send() {
 }
 
 send "colormap NeonRainbow.cpt"
+send "physarumColor 0.10 0.55 1.00 0.32 0.08 0.55"
 send "useContourLines on"
 send "contourLineSpacing 5.0"
 send "worldLabel Neon"
