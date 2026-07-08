@@ -1,4 +1,5 @@
 bin/default-world.sh
+bin/vanilla-world.sh
 bin/coral-lagoon.sh
 bin/kelp-forest.sh
 bin/twilight-zone.sh
