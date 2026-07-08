@@ -218,6 +218,18 @@ static void testFlatAndDeep(void)
 	CHECK(detectDeepDig(v3,-2.0f,hit));
 	CHECK(hit.x==40&&hit.y==30);
 	CHECK_NEAR(hit.elev,-2.5f,1e-5);
+
+	/* Degenerate grid: width<=2*margin leaves no interior window. */
+	std::vector<float> gd=flat(8,H,3.0f);
+	GridView vd; vd.width=8; vd.height=H; vd.data=gd.data();
+	CHECK(!detectFlat(vd,fp));
+
+	/* detectDeepDig scans the full grid, including border cells. */
+	std::vector<float> g4=flat(W,H,3.0f);
+	g4[0*W+0]=-3.0f;
+	GridView v4; v4.width=W; v4.height=H; v4.data=g4.data();
+	CHECK(detectDeepDig(v4,-2.0f,hit));
+	CHECK(hit.x==0&&hit.y==0);
 	}
 
 int main(void)
