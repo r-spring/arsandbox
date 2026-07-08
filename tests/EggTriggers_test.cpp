@@ -105,11 +105,46 @@ static void testDetectCrater(void)
 	CHECK(!detectCrater(v3,cp,hit));
 	}
 
+static void testDetectCraterPicksDeepest(void)
+	{
+	int W=64,H=48;
+	CraterParams cp; cp.rimRadiusCells=6; cp.minDepth=2.0f; cp.minRelief=2.0f;
+	CraterHit hit;
+	/* Left volcano with a shallow summit dip. */
+	std::vector<float> g=flat(W,H,0.0f);
+	stampCone(g,W,H,16,24,16.0f,12.0f);
+	for(int y=0;y<H;++y)
+		for(int x=0;x<W;++x)
+			{
+			float d=std::sqrt(float((x-16)*(x-16)+(y-24)*(y-24)));
+			if(d<4.0f) g[size_t(y)*size_t(W)+size_t(x)]-=4.0f*(1.0f-d/4.0f)+3.0f;
+			}
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	/* Sanity: the shallow crater qualifies on its own. */
+	CHECK(detectCrater(v,cp,hit));
+	CHECK(std::abs(hit.cx-16)<=2&&std::abs(hit.cy-24)<=2);
+	float shallowDepth=hit.rimElev-hit.floorElev;
+	CHECK(shallowDepth>=cp.minDepth);
+	/* Add a right volcano with a clearly deeper summit dip; it must win
+	   even though the left crater is encountered first in scan order. */
+	stampCone(g,W,H,48,24,16.0f,12.0f);
+	for(int y=0;y<H;++y)
+		for(int x=0;x<W;++x)
+			{
+			float d=std::sqrt(float((x-48)*(x-48)+(y-24)*(y-24)));
+			if(d<4.0f) g[size_t(y)*size_t(W)+size_t(x)]-=4.0f*(1.0f-d/4.0f)+5.0f;
+			}
+	CHECK(detectCrater(v,cp,hit));
+	CHECK(std::abs(hit.cx-48)<=2&&std::abs(hit.cy-24)<=2);
+	CHECK(hit.rimElev-hit.floorElev>shallowDepth);
+	}
+
 int main(void)
 	{
 	testGridView();
 	testFindPeaks();
 	testDetectCrater();
+	testDetectCraterPicksDeepest();
 	if(g_failures!=0)
 		{
 		std::printf("%d FAILURES\n",g_failures);
