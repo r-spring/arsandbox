@@ -192,8 +192,10 @@ class ArcadeDaemon:
         # Shadertoy overlay state: -1 means off, otherwise index into toy_list.
         self._toy_index = -1
 
-        # Ecosystem preset state.
-        self._ecosystem_index = -1
+        # Ecosystem preset state. Start at 0 ("off" = the app's actual startup
+        # state) so the FIRST press engages presets[1] (predation) instead of
+        # re-sending "off".
+        self._ecosystem_index = 0
 
         # Joystick steering state
         self._axis: dict[int, int] = {}   # axis number -> latest raw value
@@ -764,12 +766,13 @@ def run_selftest():
     feed(BUTTON, 5, 1)
     feed(BUTTON, 5, 1)
     feed(BUTTON, 5, 1)
+    # First press engages predation (index starts at 0 = "off" startup state):
     expected_eco = [
-        "physarumSense 0", "rdGraze 0", "rdTrailFeed 0",
         "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
         "physarumSense 3", "rdGraze 0.12", "rdTrailFeed 0",
         "physarumSense 1", "rdGraze 0", "rdTrailFeed 0.01",
         "physarumSense 0", "rdGraze 0", "rdTrailFeed 0",
+        "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
     ]
     assert mock.log == expected_eco, f"ecosystem_cycle wrap fail: {mock.log}"
     print("PASS  ecosystem_cycle wrap → preset command triplets")
@@ -789,8 +792,8 @@ def run_selftest():
         "toyLoad Template",
         "toy on",
         "colorCycle 10 30",
-        "physarumSense 0",
-        "rdGraze 0",
+        "physarumSense 1.5",
+        "rdGraze 0.06",
         "rdTrailFeed 0",
     ]
     assert fallback_mock.log == expected_fallback, \
