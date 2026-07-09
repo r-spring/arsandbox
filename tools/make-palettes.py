@@ -153,14 +153,19 @@ def oklch_to_rgb255(L, C, H_deg):
 # STRUCTURAL SPINE
 # ----------------------------------------------------------------------
 # Consistent anchor elevations (cm), ASCENDING, shared by every world.
-#   deep .......... -30, -20, -15
-#   mid water ..... -8, -5
-#   just below .... -1
+# Compressed 2026-07-09 for the production box: only ~20 cm of physical
+# sand from the deepest dig to the tallest peak. Relaxed 2026-07-09 (trial)
+# to -10 (deepest water) .. +15 (summit) around the shoreline at 0: water
+# anchors x(10/30), land anchors x(15/25) of the original -30..+25 spine;
+# the 11-stop perceptual structure is unchanged.
+#   deep .......... -8, -5.33, -4
+#   mid water ..... -2.13, -1.33
+#   just below .... -0.27
 #   shoreline ..... 0
-#   just above .... +2   (the accent "glow" band)
-#   land .......... +8, +15
-#   peak .......... +25
-ANCHORS = [-30.0, -20.0, -15.0, -8.0, -5.0, -1.0, 0.0, 2.0, 8.0, 15.0, 25.0]
+#   just above .... +0.96  (the accent "glow" band)
+#   land .......... +3.84, +7.2
+#   peak .......... +12
+ANCHORS = [-10.0, -6.67, -5.0, -2.67, -1.67, -0.33, 0.0, 1.2, 4.8, 9.0, 15.0]
 
 # Normalized position 0..1 along the ramp for each anchor (by index, so
 # the perceptual spine is evenly staged rather than proportional to cm --
