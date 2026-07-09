@@ -4,7 +4,8 @@ arcade-buttons.py — DragonRise USB joystick → SARndbox control-pipe daemon.
 
 Maps physical arcade buttons (joydev /dev/input/js0) to sandbox actions:
   next_world, prev_world, add_water, reduce_water,
-  cycle_faster, cycle_slower, wave_burst
+  cycle_faster, cycle_slower, wave_burst,
+  toy_cycle, color_cycle_toggle, ecosystem_cycle
 
 Usage:
   arcade-buttons.py [--selftest] [--help]
@@ -119,11 +120,11 @@ class MockSender:
 
 DEFAULT_BUTTON_MAP = {
     0: "next_world",
-    1: "prev_world",
+    1: "toy_cycle",
     2: "add_water",
     3: "reduce_water",
-    4: "cycle_faster",
-    5: "cycle_slower",
+    4: "color_cycle_toggle",
+    5: "ecosystem_cycle",
     6: "wave_burst",
 }
 
@@ -132,6 +133,16 @@ DEFAULT_PARAMS = {
     "cycle_min":   2.0,
     "cycle_max":   30.0,
     "cycle_step":  4.0,
+    "toy_list":    ["Template", "ContourFlow", "HexCrystal", "WarpMarble", "OrbitTrap"],
+    "toy_opacity": 0.65,
+    "cycle_toggle_amount": 10,
+    "cycle_toggle_speed":  30,
+    "ecosystem_presets": [
+        {"name": "off",        "sense": 0,   "graze": 0,    "feed": 0},
+        {"name": "predation",  "sense": 1.5, "graze": 0.06, "feed": 0},
+        {"name": "aggressive", "sense": 3.0, "graze": 0.12, "feed": 0},
+        {"name": "mutualism",  "sense": 1.0, "graze": 0.0,  "feed": 0.01},
+    ],
 }
 
 # Whale joystick steering: which axes drive the whale, deadzone, orientation.
@@ -165,14 +176,24 @@ class ArcadeDaemon:
         self._sender = sender
         # button_map keys may be strings (from JSON) — normalise to int
         self._button_map: dict[int, str] = {int(k): v for k, v in button_map.items()}
-        self._params = params
+        self._params = dict(DEFAULT_PARAMS)
+        if params:
+            self._params.update(params)
         self._steer = dict(DEFAULT_STEER)
         if steer:
             self._steer.update(steer)
 
         # Color-cycle state
         self._cycle_on = False
-        self._cycle_speed = params["cycle_min"]
+        self._cycle_speed = self._params["cycle_min"]
+        # color_cycle_toggle does not reconcile state with cycle_faster/cycle_slower.
+        self._cycle_toggle_on = False
+
+        # Shadertoy overlay state: -1 means off, otherwise index into toy_list.
+        self._toy_index = -1
+
+        # Ecosystem preset state.
+        self._ecosystem_index = -1
 
         # Joystick steering state
         self._axis: dict[int, int] = {}   # axis number -> latest raw value
@@ -258,6 +279,12 @@ class ArcadeDaemon:
             self._cycle_speed_down()
         elif action == "wave_burst":
             self._sender.send("waveBurst 1.0")
+        elif action == "toy_cycle":
+            self._toy_cycle()
+        elif action == "color_cycle_toggle":
+            self._color_cycle_toggle()
+        elif action == "ecosystem_cycle":
+            self._ecosystem_cycle()
         else:
             log.warning("unknown action: %s", action)
 
@@ -337,6 +364,45 @@ class ArcadeDaemon:
         else:
             self._cycle_speed = new_speed
             self._sender.send(f"colorCycle 1 {self._cycle_speed:.3g}")
+
+    def _toy_cycle(self):
+        p = self._params
+        toy_list = p.get("toy_list") or DEFAULT_PARAMS["toy_list"]
+        self._toy_index += 1
+        if self._toy_index >= len(toy_list):
+            self._toy_index = -1
+            log.info("toy_cycle: off")
+            self._sender.send("toy off")
+            return
+
+        name = toy_list[self._toy_index]
+        log.info("toy_cycle: %s", name)
+        if self._toy_index == 0:
+            self._sender.send(f"toyOpacity {p.get('toy_opacity', DEFAULT_PARAMS['toy_opacity']):.3g}")
+            self._sender.send(f"toyLoad {name}")
+            self._sender.send("toy on")
+        else:
+            self._sender.send(f"toyLoad {name}")
+
+    def _color_cycle_toggle(self):
+        p = self._params
+        self._cycle_toggle_on = not self._cycle_toggle_on
+        if self._cycle_toggle_on:
+            amount = p.get("cycle_toggle_amount", DEFAULT_PARAMS["cycle_toggle_amount"])
+            speed = p.get("cycle_toggle_speed", DEFAULT_PARAMS["cycle_toggle_speed"])
+            self._sender.send(f"colorCycle {amount:.3g} {speed:.3g}")
+        else:
+            self._sender.send("colorCycle 0")
+
+    def _ecosystem_cycle(self):
+        p = self._params
+        presets = p.get("ecosystem_presets") or DEFAULT_PARAMS["ecosystem_presets"]
+        self._ecosystem_index = (self._ecosystem_index + 1) % len(presets)
+        preset = presets[self._ecosystem_index]
+        log.info("ecosystem_cycle: %s", preset.get("name", f"preset-{self._ecosystem_index}"))
+        self._sender.send(f"physarumSense {preset.get('sense', 0):.3g}")
+        self._sender.send(f"rdGraze {preset.get('graze', 0):.3g}")
+        self._sender.send(f"rdTrailFeed {preset.get('feed', 0):.3g}")
 
     # -----------------------------------------------------------------------
     # Device read loop
@@ -538,11 +604,32 @@ def run_selftest():
     assert mock.log == ["RUN:next-world.sh"], f"next_world fail: {mock.log}"
     print("PASS  next_world → RUN:next-world.sh")
 
-    # --- prev_world (button 1) ---
+    # --- prev_world remains available as an action name ---
     mock.log.clear()
-    feed(BUTTON, 1, 1)
+    daemon.dispatch("prev_world")
     assert mock.log == ["RUN:previous-world.sh"], f"prev_world fail: {mock.log}"
     print("PASS  prev_world → RUN:previous-world.sh")
+
+    # --- toy_cycle (button 1): full wrap through defaults ---
+    mock.log.clear()
+    feed(BUTTON, 1, 1)
+    feed(BUTTON, 1, 1)
+    feed(BUTTON, 1, 1)
+    feed(BUTTON, 1, 1)
+    feed(BUTTON, 1, 1)
+    feed(BUTTON, 1, 1)
+    expected_toy = [
+        "toyOpacity 0.65",
+        "toyLoad Template",
+        "toy on",
+        "toyLoad ContourFlow",
+        "toyLoad HexCrystal",
+        "toyLoad WarpMarble",
+        "toyLoad OrbitTrap",
+        "toy off",
+    ]
+    assert mock.log == expected_toy, f"toy_cycle full wrap fail: {mock.log}"
+    print("PASS  toy_cycle full wrap → opacity/load/on, loads, off")
 
     # --- add_water (button 2) ---
     mock.log.clear()
@@ -598,14 +685,14 @@ def run_selftest():
     mock.log.clear()
     daemon._cycle_on = False
     daemon._cycle_speed = params["cycle_min"]
-    feed(BUTTON, 4, 1)
+    daemon.dispatch("cycle_faster")
     assert mock.log == [f"colorCycle 1 {params['cycle_min']:.3g}"], \
         f"cycle_faster first press fail: {mock.log}"
     print(f"PASS  cycle_faster (first press) → colorCycle 1 {params['cycle_min']:.3g}")
 
     # --- cycle_faster: subsequent presses ramp speed ---
     mock.log.clear()
-    feed(BUTTON, 4, 1)   # cycle_min + step = 6.0
+    daemon.dispatch("cycle_faster")   # cycle_min + step = 6.0
     expected_speed = params["cycle_min"] + params["cycle_step"]  # 6.0
     assert mock.log == [f"colorCycle 1 {expected_speed:.3g}"], \
         f"cycle_faster ramp fail: {mock.log}"
@@ -621,11 +708,11 @@ def run_selftest():
         presses_to_cap += 1
 
     for _ in range(presses_to_cap):
-        feed(BUTTON, 4, 1)
+        daemon.dispatch("cycle_faster")
 
     # One more press — should clamp at cycle_max
     mock.log.clear()
-    feed(BUTTON, 4, 1)
+    daemon.dispatch("cycle_faster")
     expected_cap = params["cycle_max"]
     assert mock.log == [f"colorCycle 1 {expected_cap:.3g}"], \
         f"cycle_faster cap fail (got {mock.log}, speed={daemon._cycle_speed})"
@@ -636,7 +723,7 @@ def run_selftest():
     # --- cycle_slower: decrease speed ---
     mock.log.clear()
     # Currently at cycle_max (30). Step down once → 30-4=26
-    feed(BUTTON, 5, 1)
+    daemon.dispatch("cycle_slower")
     expected_down = params["cycle_max"] - params["cycle_step"]  # 26.0
     assert mock.log == [f"colorCycle 1 {expected_down:.3g}"], \
         f"cycle_slower down fail: {mock.log}"
@@ -645,11 +732,11 @@ def run_selftest():
     # --- cycle_slower: ramp down to floor → colorCycle 0 ---
     # Drive down until one step would go below cycle_min
     while daemon._cycle_speed - params["cycle_step"] >= params["cycle_min"]:
-        feed(BUTTON, 5, 1)
+        daemon.dispatch("cycle_slower")
 
     mock.log.clear()
     # This press drops below cycle_min → disable
-    feed(BUTTON, 5, 1)
+    daemon.dispatch("cycle_slower")
     assert mock.log == ["colorCycle 0"], \
         f"cycle_slower floor disable fail: {mock.log}"
     assert not daemon._cycle_on, "cycle_on should be False after hitting floor"
@@ -657,9 +744,58 @@ def run_selftest():
 
     # --- cycle_slower when already off: no output ---
     mock.log.clear()
-    feed(BUTTON, 5, 1)
+    daemon.dispatch("cycle_slower")
     assert mock.log == [], f"cycle_slower when off should do nothing: {mock.log}"
     print("PASS  cycle_slower when off → no output")
+
+    # --- color_cycle_toggle (button 4): on -> off -> on ---
+    mock.log.clear()
+    feed(BUTTON, 4, 1)
+    feed(BUTTON, 4, 1)
+    feed(BUTTON, 4, 1)
+    assert mock.log == ["colorCycle 10 30", "colorCycle 0", "colorCycle 10 30"], \
+        f"color_cycle_toggle fail: {mock.log}"
+    print("PASS  color_cycle_toggle → colorCycle 10 30, 0, 10 30")
+
+    # --- ecosystem_cycle (button 5): preset wrap and triplets ---
+    mock.log.clear()
+    feed(BUTTON, 5, 1)
+    feed(BUTTON, 5, 1)
+    feed(BUTTON, 5, 1)
+    feed(BUTTON, 5, 1)
+    feed(BUTTON, 5, 1)
+    expected_eco = [
+        "physarumSense 0", "rdGraze 0", "rdTrailFeed 0",
+        "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
+        "physarumSense 3", "rdGraze 0.12", "rdTrailFeed 0",
+        "physarumSense 1", "rdGraze 0", "rdTrailFeed 0.01",
+        "physarumSense 0", "rdGraze 0", "rdTrailFeed 0",
+    ]
+    assert mock.log == expected_eco, f"ecosystem_cycle wrap fail: {mock.log}"
+    print("PASS  ecosystem_cycle wrap → preset command triplets")
+
+    # --- missing/unknown params fall back to defaults ---
+    fallback_mock = MockSender()
+    fallback_daemon = ArcadeDaemon(
+        fallback_mock,
+        {1: "toy_cycle", 4: "color_cycle_toggle", 5: "ecosystem_cycle"},
+        {"unused_param": "ignored"},
+    )
+    fallback_daemon.dispatch("toy_cycle")
+    fallback_daemon.dispatch("color_cycle_toggle")
+    fallback_daemon.dispatch("ecosystem_cycle")
+    expected_fallback = [
+        "toyOpacity 0.65",
+        "toyLoad Template",
+        "toy on",
+        "colorCycle 10 30",
+        "physarumSense 0",
+        "rdGraze 0",
+        "rdTrailFeed 0",
+    ]
+    assert fallback_mock.log == expected_fallback, \
+        f"default param fallback fail: {fallback_mock.log}"
+    print("PASS  missing/unknown params → built-in defaults")
 
     # --- unmapped button: no crash ---
     mock.log.clear()

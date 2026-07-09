@@ -1,18 +1,54 @@
 {
   "buttons": {
     "0": "next_world",
-    "1": "prev_world",
+    "1": "toy_cycle",
     "2": "add_water",
     "3": "reduce_water",
-    "4": "cycle_faster",
-    "5": "cycle_slower",
+    "4": "color_cycle_toggle",
+    "5": "ecosystem_cycle",
     "6": "wave_burst"
   },
   "params": {
     "water_step": 0.5,
     "cycle_min": 2.0,
     "cycle_max": 30.0,
-    "cycle_step": 4.0
+    "cycle_step": 4.0,
+    "toy_list": [
+      "Template",
+      "ContourFlow",
+      "HexCrystal",
+      "WarpMarble",
+      "OrbitTrap"
+    ],
+    "toy_opacity": 0.65,
+    "cycle_toggle_amount": 10,
+    "cycle_toggle_speed": 30,
+    "ecosystem_presets": [
+      {
+        "name": "off",
+        "sense": 0,
+        "graze": 0,
+        "feed": 0
+      },
+      {
+        "name": "predation",
+        "sense": 1.5,
+        "graze": 0.06,
+        "feed": 0
+      },
+      {
+        "name": "aggressive",
+        "sense": 3.0,
+        "graze": 0.12,
+        "feed": 0
+      },
+      {
+        "name": "mutualism",
+        "sense": 1.0,
+        "graze": 0.0,
+        "feed": 0.01
+      }
+    ]
   },
   "steer": {
     "enabled": true,

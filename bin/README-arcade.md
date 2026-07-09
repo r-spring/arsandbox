@@ -34,18 +34,28 @@ the real button numbers you recorded:
 {
   "buttons": {
     "3":  "next_world",
-    "7":  "prev_world",
+    "7":  "toy_cycle",
     "0":  "add_water",
     "1":  "reduce_water",
-    "4":  "cycle_faster",
-    "5":  "cycle_slower",
+    "4":  "color_cycle_toggle",
+    "5":  "ecosystem_cycle",
     "2":  "wave_burst"
   },
   "params": {
     "water_step": 0.5,
     "cycle_min":  2.0,
     "cycle_max":  30.0,
-    "cycle_step": 4.0
+    "cycle_step": 4.0,
+    "toy_list": ["Template", "ContourFlow", "HexCrystal", "WarpMarble", "OrbitTrap"],
+    "toy_opacity": 0.65,
+    "cycle_toggle_amount": 10,
+    "cycle_toggle_speed": 30,
+    "ecosystem_presets": [
+      {"name": "off", "sense": 0, "graze": 0, "feed": 0},
+      {"name": "predation", "sense": 1.5, "graze": 0.06, "feed": 0},
+      {"name": "aggressive", "sense": 3.0, "graze": 0.12, "feed": 0},
+      {"name": "mutualism", "sense": 1.0, "graze": 0.0, "feed": 0.01}
+    ]
   }
 }
 ```
@@ -77,26 +87,34 @@ re-plugged; it never exits on its own.
 
 ---
 
-## The 7 button actions
+## Button actions
 
-| Action         | Effect                                                                 |
-|----------------|------------------------------------------------------------------------|
-| `next_world`   | Advance to the next world preset (wraps around)                       |
-| `prev_world`   | Go back to the previous world preset (wraps around)                   |
-| `add_water`    | Raise the water level (`addWater +0.5` per press)                     |
-| `reduce_water` | Lower the water level (`addWater -0.5` per press)                     |
-| `cycle_faster` | Enable color-cycling (first press) or increase speed each press        |
-| `cycle_slower` | Decrease color-cycle speed; one step below minimum disables it entirely|
-| `wave_burst`   | Fire a sonar-ping energy wave (`waveBurst 1.0`)                       |
+| Action                 | Effect                                                                  |
+|------------------------|-------------------------------------------------------------------------|
+| `next_world`           | Advance to the next world preset (wraps around)                         |
+| `prev_world`           | Go back to the previous world preset (wraps around)                     |
+| `add_water`            | Raise the water level while held (`addWater +0.5`, then `-0.5`)         |
+| `reduce_water`         | Lower the water level while held (`addWater -0.5`, then `+0.5`)         |
+| `cycle_faster`         | Enable color-cycling (first press) or increase speed each press         |
+| `cycle_slower`         | Decrease color-cycle speed; one step below minimum disables it entirely |
+| `wave_burst`           | Fire a sonar-ping energy wave (`waveBurst 1.0`)                         |
+| `toy_cycle`            | Cycle the Shadertoy overlay from off through the configured toy list     |
+| `color_cycle_toggle`   | Toggle palette color cycling on/off with one button                     |
+| `ecosystem_cycle`      | Cycle physarum/reaction coupling presets                                |
 
 **Tunables** in `arcade-map.json → params`
 
-| Key          | Default | Meaning                                    |
-|--------------|---------|--------------------------------------------|
-| `water_step` | 0.5     | `addWater` delta per press                 |
-| `cycle_min`  | 2.0     | Minimum color-cycle speed (enables here)   |
-| `cycle_max`  | 30.0    | Maximum color-cycle speed (cap)            |
-| `cycle_step` | 4.0     | Speed increment/decrement per press        |
+| Key                   | Default                                                     | Meaning                                      |
+|-----------------------|-------------------------------------------------------------|----------------------------------------------|
+| `water_step`          | 0.5                                                         | `addWater` delta per press/release           |
+| `cycle_min`           | 2.0                                                         | Minimum color-cycle speed (enables here)     |
+| `cycle_max`           | 30.0                                                        | Maximum color-cycle speed (cap)              |
+| `cycle_step`          | 4.0                                                         | Speed increment/decrement per press          |
+| `toy_list`            | Template, ContourFlow, HexCrystal, WarpMarble, OrbitTrap    | Shader names used by `toy_cycle`             |
+| `toy_opacity`         | 0.65                                                        | Overlay opacity sent when entering toy mode  |
+| `cycle_toggle_amount` | 10                                                          | Amount sent by `color_cycle_toggle` on       |
+| `cycle_toggle_speed`  | 30                                                          | Speed sent by `color_cycle_toggle` on        |
+| `ecosystem_presets`   | off, predation, aggressive, mutualism                       | Presets sent by `ecosystem_cycle`            |
 
 ---
 
