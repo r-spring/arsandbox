@@ -332,6 +332,9 @@ void Sandbox::addShockwaveWater(GLContextData& contextData) const
 	Vector y=bt.inverseTransform(Vector(0,1,0));
 	for(std::vector<FistBump::Shockwave>::const_iterator wIt=act.begin();wIt!=act.end();++wIt)
 		{
+		/* Visual-only rings (easter eggs) never inject water (product rule: the app never adds water by itself): */
+		if(wIt->waterless)
+			continue;
 		double amp=wIt->amplitudeAt(now);
 		if(amp<=0.0)
 			continue;
@@ -782,6 +785,11 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),crustBloomCPU(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),crustBloomNextReadTime(0.0),crustBloomReady(false),
+	 eggEngine(0),eggScanInterval(0.75),eggBathymetry(0),eggWaterLevel(0),eggWaterDepth(0),eggNextScanTime(0.0),eggGridsFresh(false),
+	 eggVolcanoRevertTime(0.0),eggFlatRevertTime(0.0),eggKrakenDespawnTime(0.0),eggPulseNextTime(0.0),eggPulseCount(0),
+	 eggPulseAx(0.0f),eggPulseAy(0.0f),eggPulseBx(0.0f),eggPulseBy(0.0f),
+	 lastCrustBandCenter(0.0f),lastCrustBandWidth(0.0f),lastColorCycleOn(false),lastColorCycleSpeed(0.0f),
+	 lastColorCycleOnBeforeEgg(false),lastColorCycleSpeedBeforeEgg(0.0f),eggPrevWhaleCount(0),
 	 sun(0),
 	 mainMenu(0),pauseUpdatesToggle(0),
 	 gridPropertyFileHelper(Vrui::getWidgetManager(),"GridProperty.tiff",".tif;.tiff"),
@@ -889,6 +897,16 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	physarumReadbackInterval=cfg.retrieveValue<double>("./physarumWaterReadbackInterval",0.25);
 	physarumCrustSuppress=cfg.retrieveValue<double>("./physarumCrustSuppress",1.0);
 	physarumCrustSuppress=cfg.retrieveValue<double>("./crustSuppress",physarumCrustSuppress);
+	/* Easter-egg trigger watcher configuration (off by default; the engine is only
+	   constructed below when eggsEnabled && the water simulation exists): */
+	bool eggsEnabled=cfg.retrieveValue<bool>("./eggsEnabled",false);
+	eggScanInterval=cfg.retrieveValue<double>("./eggScanInterval",0.75);
+	Eggs::EggEngineConfig eggCfg;
+	eggCfg.crater.rimRadiusCells=cfg.retrieveValue<int>("./eggCraterRimRadius",6);
+	eggCfg.crater.minDepth=GLfloat(cfg.retrieveValue<double>("./eggCraterMinDepth",1.5));
+	eggCfg.crater.minRelief=GLfloat(cfg.retrieveValue<double>("./eggCraterMinRelief",2.0));
+	eggCfg.deepDigThreshold=GLfloat(cfg.retrieveValue<double>("./eggDeepDigThreshold",-8.0));
+	eggCfg.flatHold=cfg.retrieveValue<double>("./eggFlatHold",8.0);
 	/* Auto-seeding so an unattended festival loop never sits blank: drop a
 	   handful of seeds at startup, then add one ambient seed every interval so
 	   long loops keep regenerating as the pattern settles/decays. This seeds
@@ -1406,10 +1424,12 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		crustCmScale=sf; // Remember the cm->world scale factor for later control-pipe commands
 		crustField=new CrustField(wtSize,waterTable);
 		crustField->setElevationRange(GLfloat(elevationRange.getMin()),GLfloat(elevationRange.getMax()));
-		if(haveCrustBandCenter)
-			crustField->setBand(GLfloat(crustBandCenter*sf),GLfloat(0.5*crustBandWidth*sf));
-		else
-			crustField->setBand(GLfloat((elevationRange.getMin()+elevationRange.getMax())*0.5),GLfloat(0.5*crustBandWidth*sf));
+		GLfloat crustInitCenter=haveCrustBandCenter?GLfloat(crustBandCenter*sf):GLfloat((elevationRange.getMin()+elevationRange.getMax())*0.5);
+		GLfloat crustInitHalfWidth=GLfloat(0.5*crustBandWidth*sf);
+		crustField->setBand(crustInitCenter,crustInitHalfWidth);
+		/* Cache the cfg-applied band so an egg (Volcano) payoff reverts to it, not a hardcoded default (Task 9): */
+		lastCrustBandCenter=crustInitCenter;
+		lastCrustBandWidth=crustInitHalfWidth;
 		crustField->setBloomTime(float(crustBloomTime));
 		crustField->setDisturbThreshold(GLfloat(crustDisturbThreshold*sf));
 		crustField->setSlimeSuppress(GLfloat(crustSlimeSuppress));
@@ -1453,6 +1473,20 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		   here, inside the constructor) for Task 9's frame()-side node scan to use: */
 		physarumNodeDepthThreshold=physarumNodeDepthCm*sf;
 		physarumNodeWaterAmplify=physarumNodeWaterAmplifyCfg;
+
+		/* Create the easter-egg trigger watcher (own throttled readback buffers,
+		   sized exactly like the Physarum overlay's grids above; the drain in
+		   display() is a verbatim clone of the Physarum drain, so eggWaterDepth
+		   is the wxh cell-centered grid the same conversion loop writes): */
+		if(eggsEnabled)
+			{
+			eggBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
+			eggWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+			eggWaterDepth=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
+			eggEngine=new Eggs::EggEngine(eggCfg);
+			eggNextScanTime=0.0;
+			eggGridsFresh=false;
+			}
 
 		/* Auto-seed so the field never sits blank in an unattended loop. These
 		   seeds queue in the field's ring buffer (size 16) and get stamped on the
@@ -1683,6 +1717,12 @@ Sandbox::~Sandbox(void)
 	delete[] physarumWaterLevel;
 	delete[] physarumWaterDepth;
 	delete[] crustBloomCPU;
+	/* Deactivate any in-flight egg grid read-back before freeing its buffers: */
+	eggGridRequest.getRequest();
+	delete eggEngine;
+	delete[] eggBathymetry;
+	delete[] eggWaterLevel;
+	delete[] eggWaterDepth;
 	delete propertyGridCreator;
 	delete waterTable;
 	delete depthImageRenderer;
@@ -1880,6 +1920,148 @@ void Sandbox::physarumReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData
 	{
 	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
 	thisPtr->physarumBathymetryReady=true;
+	}
+
+void Sandbox::eggReadBackCallback(GLfloat*,GLfloat*,GLfloat*,void* userData)
+	{
+	/* Called from display() once the egg grids have been read back; flag a fresh
+	   readback for the next frame() to evaluate (mirrors physarumReadBackCallback): */
+	Sandbox* thisPtr=static_cast<Sandbox*>(userData);
+	thisPtr->eggGridsFresh=true;
+	}
+
+namespace {
+
+/* Convert egg-grid cell coords (gx,gy in a gw x gh grid) to the same world
+   position the waveBurst control-pipe command builds: lerp the water-table
+   domain by the cell-center fraction. The domain accessor is copied verbatim
+   from the waveBurst branch; only the (0.5,0.5) domain-center fractions become
+   (gx+0.5)/gw,(gy+0.5)/gh and the strength is parameterized, so every payoff
+   shares one verified coordinate path. This is a purely visual shockwave seed:
+   it constructs a BumpEvent and never adds water. */
+FistBump::BumpEvent makeEggBump(WaterTable2* waterTable,float gx,float gy,int gw,int gh,float strength)
+	{
+	const WaterTable2::Box& dom=waterTable->getDomain();
+	double fx=gw>0?double(gx+0.5f)/double(gw):0.5;
+	double fy=gh>0?double(gy+0.5f)/double(gh):0.5;
+	FistBump::BumpEvent e;
+	e.position=FistBump::Vec2(dom.min[0]+fx*(dom.max[0]-dom.min[0]),dom.min[1]+fy*(dom.max[1]-dom.min[1]));
+	e.strength=strength;
+	e.time=Vrui::getApplicationTime();
+	return e;
+	}
+
+}
+
+void Sandbox::dispatchEggPayoff(const Eggs::EggEvent& event)
+	{
+	/* Real payoffs with cached-prior-state reverts. Every actuator is null-guarded
+	   (shockwaveManager is null when the fistbump feature is off; crustField/
+	   reactionField are null when the water sim is off), and no path adds water. */
+	static const char* names[Eggs::NumEggs]={"Volcano","TwinPeaks","Lagoon","Flat","DeepDig"};
+	Misc::formattedLogNote("Sandbox: easter egg %s fired at (%.1f, %.1f), value %.2f",names[event.id],event.x,event.y,event.value);
+
+	double now=Vrui::getApplicationTime();
+	/* eggEngine!=0 (the only path that reaches here) implies waterTable!=0: */
+	const Size& wsize=waterTable->getSize();
+	int gw=int(wsize[0])-1,gh=int(wsize[1])-1;
+
+	/* Transient world-name-style overlay, mirroring the worldLabel control-pipe
+	   branch (anchor top-right, restart the color cycle, show for 7 s): */
+	auto showLabel=[this](const char* text)
+		{
+		if(worldLabel!=0)
+			{
+			worldLabel->setString(text);
+			const GLLabel::Box::Vector& labelSize=worldLabel->getLabelSize();
+			worldLabel->setOrigin(GLLabel::Box::Vector(worldLabelAnchor[0]-labelSize[0],worldLabelAnchor[1]-labelSize[1],worldLabelAnchor[2]));
+			worldLabelEndTime=Vrui::getApplicationTime()+7.0;
+			worldLabelPaletteIndex=-1;
+			}
+		};
+
+	switch(event.id)
+		{
+		case Eggs::EggVolcano:
+			{
+			/* Elev-grid egg (event.x/y are vertex-grid cells): eruption ring + an
+			   ember crust band at the crater rim elevation, reverting after 30 s. */
+			if(shockwaveManager!=0)
+				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,1.0f),now,true); // waterless: visual ring only
+			if(crustField!=0)
+				{
+				crustField->setBand(GLfloat(event.value2),2.0f); // Ember band at the crater rim elevation (world units)
+				crustField->setBloomTime(4.0f);
+				eggVolcanoRevertTime=now+30.0;
+				}
+			showLabel("The mountain awakens");
+			break;
+			}
+		case Eggs::EggTwinPeaks:
+			{
+			/* Elev-grid egg: two RD seeds now, then six shockwaves alternating
+			   between the summits (scheduled in frame()'s pulse tick): */
+			eggPulseAx=event.x; eggPulseAy=event.y;
+			eggPulseBx=event.x2; eggPulseBy=event.y2;
+			eggPulseCount=6;
+			eggPulseNextTime=now;
+			if(reactionField!=0)
+				{
+				reactionField->seed(event.x,event.y,4.0f);
+				reactionField->seed(event.x2,event.y2,4.0f);
+				}
+			showLabel("The twin summits answer");
+			break;
+			}
+		case Eggs::EggLagoon:
+			{
+			/* Depth-grid egg: ring the enclosed shoreline with RD seeds (shore
+			   coords are depth-grid cells, the units reactionField->seed expects)
+			   and warm the crust bloom. No shockwave, no water. */
+			if(reactionField!=0)
+				for(size_t i=0;i<event.shore.size();++i)
+					reactionField->seed(GLfloat(event.shore[i].first),GLfloat(event.shore[i].second),2.0f);
+			if(crustField!=0)
+				crustField->setBloomTime(3.0f);
+			showLabel("Atoll discovered");
+			break;
+			}
+		case Eggs::EggFlat:
+			{
+			/* Elev-grid egg: snapshot the live cycling state, start a very slow
+			   color cycle plus one gentle center ring, revert both after 60 s. */
+			lastColorCycleOnBeforeEgg=lastColorCycleOn;
+			lastColorCycleSpeedBeforeEgg=lastColorCycleSpeed;
+			for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+				if(rsIt->elevationColorMap!=0)
+					rsIt->elevationColorMap->setColorCycling(true,0.05f);
+			eggFlatRevertTime=now+60.0;
+			if(shockwaveManager!=0)
+				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.3f),now,true); // waterless: visual ring only
+			showLabel("Stillness");
+			break;
+			}
+		case Eggs::EggDeepDig:
+			{
+			/* Elev-grid egg: a shockwave, then a brief kraken cameo despawned
+			   after 20 s. When the abyss game is off, fall back to a violet RD
+			   ring at the dig so there is still a visible payoff. */
+			if(shockwaveManager!=0)
+				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.8f),now,true); // waterless: visual ring only
+			if(abyssGame!=0)
+				{
+				eggPrevWhaleCount=abyssGame->getNumWhales(); // Cache the LIVE whale count (incl. manual spawnWhale) so the despawn restores it exactly
+				abyssGame->spawnKraken();
+				eggKrakenDespawnTime=now+20.0;
+				}
+			else if(reactionField!=0)
+				reactionField->seed(event.x,event.y,4.0f); // Violet-ring fallback when the abyss game is disabled
+			showLabel("...something stirs below...");
+			break;
+			}
+		default:
+			break;
+		}
 	}
 
 void Sandbox::frame(void)
@@ -2558,6 +2740,75 @@ void Sandbox::frame(void)
 			}
 		}
 
+	/* Easter-egg watcher: evaluate a completed readback, then request the next one
+	   on a slow cadence (same throttled GridRequest mechanism as the Physarum
+	   readback above; eggEngine!=0 already implies waterTable!=0, so getSize() is
+	   safe here). The drain in display() fills eggBathymetry/eggWaterDepth and
+	   flags eggGridsFresh via eggReadBackCallback: */
+	if(eggEngine!=0)
+		{
+		double now=Vrui::getApplicationTime();
+		if(eggGridsFresh)
+			{
+			eggGridsFresh=false;
+			const Size& wts=waterTable->getSize();
+			Eggs::GridView elev;
+			elev.width=int(wts[0])-1;
+			elev.height=int(wts[1])-1;
+			elev.data=eggBathymetry;
+			Eggs::GridView depth;
+			depth.width=int(wts[0]);
+			depth.height=int(wts[1]);
+			depth.data=eggWaterDepth;
+			std::vector<Eggs::EggEvent> fired=eggEngine->evaluate(elev,&depth,now);
+			for(std::vector<Eggs::EggEvent>::iterator fIt=fired.begin();fIt!=fired.end();++fIt)
+				dispatchEggPayoff(*fIt);
+			}
+		if(now>=eggNextScanTime)
+			{
+			if(eggGridRequest.requestGrids(eggBathymetry,eggWaterLevel,0,&Sandbox::eggReadBackCallback,this))
+				eggNextScanTime=now+eggScanInterval;
+			}
+
+		/* Payoff reverts / schedules (times 0.0 = inactive). Reverts restore the
+		   CACHED live values, never hardcoded defaults; the whole block lives
+		   inside if(eggEngine!=0) so the pulse scheduler can never run without an
+		   engine. None of these add water. */
+		if(eggVolcanoRevertTime>0.0&&now>=eggVolcanoRevertTime)
+			{
+			eggVolcanoRevertTime=0.0;
+			if(crustField!=0)
+				crustField->setBand(lastCrustBandCenter,lastCrustBandWidth);
+			}
+		if(eggFlatRevertTime>0.0&&now>=eggFlatRevertTime)
+			{
+			eggFlatRevertTime=0.0;
+			for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+				if(rsIt->elevationColorMap!=0)
+					rsIt->elevationColorMap->setColorCycling(lastColorCycleOnBeforeEgg,lastColorCycleSpeedBeforeEgg);
+			}
+		if(eggKrakenDespawnTime>0.0&&now>=eggKrakenDespawnTime)
+			{
+			eggKrakenDespawnTime=0.0;
+			/* End the cameo: restore the whale count cached at cameo time (the
+			   live count, so user-spawned whales survive) and let the ecology
+			   re-manage krakens (update() drives numKrakens from deep-water
+			   capacity). */
+			if(abyssGame!=0)
+				abyssGame->setCounts(eggPrevWhaleCount,0);
+			}
+		if(eggPulseCount>0&&now>=eggPulseNextTime)
+			{
+			const Size& psz=waterTable->getSize();
+			int pgw=int(psz[0])-1,pgh=int(psz[1])-1;
+			bool a=(eggPulseCount%2)==0;
+			if(shockwaveManager!=0)
+				shockwaveManager->spawn(makeEggBump(waterTable,a?eggPulseAx:eggPulseBx,a?eggPulseAy:eggPulseBy,pgw,pgh,0.4f),now,true); // waterless: visual ring only
+			--eggPulseCount;
+			eggPulseNextTime=now+1.0;
+			}
+		}
+
 	/* Ambient reaction reseeding: on a long unattended loop the pattern settles
 	   or decays, so once the interval has elapsed drop one fresh seed at a random
 	   spot to keep it regenerating. Uses the real application clock (not a
@@ -2815,6 +3066,9 @@ void Sandbox::frame(void)
 							for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
 								if(rsIt->elevationColorMap!=0)
 									rsIt->elevationColorMap->setColorCycling(enable!=0,speed);
+							/* Remember the live cycling state so a Flat egg payoff can revert to it (Task 9): */
+							lastColorCycleOn=enable!=0;
+							lastColorCycleSpeed=speed;
 							}
 						else if(tokens.size()==2)
 							{
@@ -2823,6 +3077,9 @@ void Sandbox::frame(void)
 							for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
 								if(rsIt->elevationColorMap!=0)
 									rsIt->elevationColorMap->setColorCycling(true,speed);
+							/* Remember the live cycling state so a Flat egg payoff can revert to it (Task 9): */
+							lastColorCycleOn=true;
+							lastColorCycleSpeed=speed;
 							}
 						else
 							{
@@ -3142,7 +3399,12 @@ void Sandbox::frame(void)
 						double centerCm=atof(tokens[1].c_str());
 						double widthCm=atof(tokens[2].c_str());
 						if(crustField!=0)
+						{
 							crustField->setBand(GLfloat(centerCm*crustCmScale),GLfloat(0.5*widthCm*crustCmScale));
+							/* Cache the live band so a Volcano egg payoff reverts to it, not a default (Task 9): */
+							lastCrustBandCenter=GLfloat(centerCm*crustCmScale);
+							lastCrustBandWidth=GLfloat(0.5*widthCm*crustCmScale);
+						}
 						}
 					else
 						std::cerr<<"Wrong number of arguments for crustBand control pipe command"<<std::endl;
@@ -3482,6 +3744,38 @@ void Sandbox::frame(void)
 					if(sculptHaveFrame)
 						depthImageRenderer->setDepthImage(sculptBaseFrame);
 					}
+				else if(isToken(tokens[0],"eggs"))
+					{
+					/* eggs on|off — enable/disable every egg predicate at once */
+					if(tokens.size()==2&&eggEngine!=0)
+						for(int i=0;i<Eggs::NumEggs;++i)
+							eggEngine->setEnabled(Eggs::EggId(i),isToken(tokens[1],"on"));
+					}
+				else if(isToken(tokens[0],"eggStatus"))
+					{
+					/* eggStatus — log each egg's lifecycle state */
+					if(eggEngine!=0)
+						{
+						static const char* names[Eggs::NumEggs]={"Volcano","TwinPeaks","Lagoon","Flat","DeepDig"};
+						for(int i=0;i<Eggs::NumEggs;++i)
+							Misc::formattedLogNote("Sandbox: egg %s: %s",names[i],eggEngine->stateName(Eggs::EggId(i)));
+						}
+					}
+				else if(isToken(tokens[0],"eggFire"))
+					{
+					/* eggFire <id> — manually dispatch an egg's payoff for testing */
+					if(tokens.size()==2&&eggEngine!=0)
+						{
+						int id=atoi(tokens[1].c_str());
+						if(id>=0&&id<Eggs::NumEggs)
+							{
+							Eggs::EggEvent e;
+							e.id=Eggs::EggId(id);
+							e.x=320.0f; e.y=240.0f; e.x2=e.y2=0.0f; e.value=e.value2=0.0f;
+							dispatchEggPayoff(e);
+							}
+						}
+					}
 				else
 					std::cerr<<"Unrecognized control pipe command "<<tokens[0]<<std::endl;
 				}
@@ -3689,6 +3983,41 @@ void Sandbox::display(GLContextData& contextData) const
 					double depth=double(physarumWaterLevel[std::size_t(y)*std::size_t(W)+std::size_t(x)])-b;
 					if(depth<0.0)depth=0.0;
 					physarumWaterDepth[std::size_t(y)*std::size_t(W)+std::size_t(x)]=float(depth);
+					}
+			}
+		}
+
+	/* Drain the easter-egg grid request (own instance; a deliberate verbatim clone
+	   of the Physarum drain above, with eggReadBackCallback flagging eggGridsFresh
+	   in place of the Physarum terrain-changed bookkeeping): */
+	if(waterTable!=0)
+		{
+		GridRequest::Request request=eggGridRequest.getRequest();
+		if(request.isActive()&&request.bathymetryBuffer!=0)
+			waterTable->readBathymetryTexture(contextData,textureTracker,request.bathymetryBuffer);
+		if(request.isActive()&&request.waterLevelBuffer!=0)
+			waterTable->readQuantityTexture(contextData,textureTracker,GL_RED,request.waterLevelBuffer);
+		if(request.isActive())
+			{
+			request.complete(); // Fires eggReadBackCallback, which sets eggGridsFresh=true
+
+			/* eggWaterLevel just got refreshed with the raw water SURFACE height
+			   (bathymetry+depth), not depth. Convert it into eggWaterDepth by
+			   subtracting the interpolated bathymetry at each cell (4-vertex average),
+			   clamped so dry cells never read as negative depth: */
+			const Size& wts=waterTable->getSize();
+			int W=int(wts[0]),H=int(wts[1]),eW=W-1,eH=H-1;
+			for(int y=0;y<H;++y)
+				for(int x=0;x<W;++x)
+					{
+					int ix=x; if(ix<0)ix=0; else if(ix>=eW)ix=eW-1;
+					int iy=y; if(iy<0)iy=0; else if(iy>=eH)iy=eH-1;
+					int x0=ix>0?ix-1:0,x1=ix,y0=iy>0?iy-1:0,y1=iy;
+					double b=0.25*(double(eggBathymetry[y0*eW+x0])+double(eggBathymetry[y0*eW+x1])
+					              +double(eggBathymetry[y1*eW+x0])+double(eggBathymetry[y1*eW+x1]));
+					double depth=double(eggWaterLevel[std::size_t(y)*std::size_t(W)+std::size_t(x)])-b;
+					if(depth<0.0)depth=0.0;
+					eggWaterDepth[std::size_t(y)*std::size_t(W)+std::size_t(x)]=float(depth);
 					}
 			}
 		}

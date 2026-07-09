@@ -106,6 +106,20 @@ int main(void)
 	CHECK_NEAR(mn,3.0,1e-9);   /* startTimes {1,2} dropped, {3,4,5} kept */
 	}
 
+	/* Waterless flag: an egg-style spawn(...,true) marks the active entry
+	   visual-only; a default spawn does not (fistbump/waveBurst unchanged). */
+	{
+	ShockwaveManager::Config c;
+	c.speed=1; c.maxRadius=10; c.ringWidth=1; c.baseAmplitude=1;
+	c.lifetime=10; c.color[0]=0; c.color[1]=0; c.color[2]=0; c.maxActive=4;
+	ShockwaveManager m(c);
+	BumpEvent e1; e1.position=Vec2(1,1); e1.strength=1; e1.time=0; m.spawn(e1,0);
+	BumpEvent e2; e2.position=Vec2(2,2); e2.strength=1; e2.time=0; m.spawn(e2,0,true);
+	CHECK(m.active().size()==std::size_t(2));
+	CHECK(!m.active()[0].waterless);  /* default spawn: water-coupled, as today */
+	CHECK(m.active()[1].waterless);   /* waterless spawn flagged on the active entry */
+	}
+
 	if(g_failures){ std::printf("Shockwave_test: %d FAILURE(S)\n",g_failures); return 1; }
 	std::printf("Shockwave_test: OK\n");
 	return 0;

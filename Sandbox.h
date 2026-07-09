@@ -48,6 +48,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Kinect/FrameSource.h>
 
 #include "Types.h"
+#include "EggTriggers.h"
 
 /* Forward declarations: */
 namespace Misc {
@@ -302,6 +303,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	void rdWipeAtWorld(double wx,double wy); // Wipe the RD pattern at a world-space (elevation-map xy) position
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);
+	static void eggReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Flags eggGridsFresh once the egg grids have been read back (mirrors physarumReadBackCallback)
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table
 	bool addWaterFunctionRegistered; // Flag if the water adding function is currently registered with the water table
@@ -327,6 +329,33 @@ class Sandbox:public Vrui::Application,public GLObject
 	mutable bool physarumTerrainChanged; // True for the one step() following a fresh Physarum readback, so Sim can rebuild its cached walkability mask only when terrain actually changed; mutable because display() (const) is where a fresh readback is detected and this flag gets set
 	mutable double crustBloomNextReadTime; // Wall-clock time of the next throttled crust bloom readback
 	mutable bool crustBloomReady; // True once crustBloomCPU holds valid data
+	/* Easter-egg trigger watcher (pure-logic engine in EggTriggers.h; real visual payoffs -
+	   waterless shockwave ring, crust ember band, reaction-diffusion seeds, slow color-cycle,
+	   kraken cameo - all auto-reverting on a cached-state timer; no path ever adds water): */
+	Eggs::EggEngine* eggEngine; // Egg trigger engine; null when disabled or the water simulation is off
+	double eggScanInterval; // Seconds between throttled egg readback/evaluations
+	mutable GridRequest eggGridRequest; // One-in-flight readback for the egg grids (own instance, like physarumGridRequest)
+	GLfloat* eggBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered) for the egg predicates
+	GLfloat* eggWaterLevel; // CPU copy of the water level grid (wxh, cell-centered) - raw water SURFACE height (bathymetry+depth); do not consume directly, see eggWaterDepth
+	GLfloat* eggWaterDepth; // Derived wxh, cell-centered water DEPTH grid (eggWaterLevel minus the interpolated bathymetry), recomputed once per readback in display(); consumed by the Lagoon predicate
+	double eggNextScanTime; // Wall-clock time of the next throttled egg readback request
+	bool eggGridsFresh; // Set true by eggReadBackCallback when a completed readback awaits evaluation; cleared in frame() after evaluating
+	void dispatchEggPayoff(const Eggs::EggEvent& event); // Fire an egg's visual payoff (real payoffs with cached-state reverts)
+	/* Egg-payoff revert/schedule state. All *Time members use 0.0 = inactive; reverts
+	   restore CACHED live values (below), never hardcoded defaults. Only ever written
+	   when eggEngine!=0 (dispatchEggPayoff/frame() are guarded on it), so the frame()
+	   pulse scheduler can never run without an engine: */
+	double eggVolcanoRevertTime; // Wall-clock time to restore the crust band after a Volcano payoff (0.0=inactive)
+	double eggFlatRevertTime; // Wall-clock time to restore color cycling after a Flat payoff (0.0=inactive)
+	double eggKrakenDespawnTime; // Wall-clock time to end the DeepDig kraken cameo (0.0=inactive)
+	double eggPulseNextTime; // Wall-clock time of the next TwinPeaks alternating pulse
+	int eggPulseCount; // Remaining TwinPeaks pulses (0=inactive)
+	float eggPulseAx,eggPulseAy; // TwinPeaks peak-A elev-grid cell coords for the pulse schedule
+	float eggPulseBx,eggPulseBy; // TwinPeaks peak-B elev-grid cell coords for the pulse schedule
+	float lastCrustBandCenter,lastCrustBandWidth; // Cached live crust band (world units) a Volcano payoff reverts to
+	bool lastColorCycleOn; float lastColorCycleSpeed; // Cached live color-cycling state (last colorCycle command) a Flat payoff reverts to
+	bool lastColorCycleOnBeforeEgg; float lastColorCycleSpeedBeforeEgg; // Snapshot of the above taken when a Flat payoff starts forced cycling
+	int eggPrevWhaleCount; // LIVE whale count cached when the DeepDig kraken cameo starts; restored (with 0 krakens) at despawn so the cameo never clobbers user-spawned whales
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
 	GLMotif::PopupMenu* mainMenu;

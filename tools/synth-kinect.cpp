@@ -287,14 +287,104 @@ static double islandMorphElevation(int x,int y,double p)
 	return ISL_FLOOR+bump;
 	}
 
+/* ---- "crater" scene: EGG-1 Volcano test — a big cosmetic cone for the
+   human eye, plus a tiny precise caldera dip at the summit for the
+   automated CraterParams predicate. detectCrater() (EggTriggers.cpp) scans
+   the WATER TABLE's bathymetry grid, not depth-image pixels: Sandbox.cpp
+   defaults Size wtSize(640,480), and that grid's domain is the SAME
+   101.6x76.2cm box footprint this generator's BoxLayout covers, so the
+   water grid is ~25% finer than the 512x384 active depth pixels
+   (EGG_CELL_CM below) -- CraterParams' default rimRadiusCells=6 is a
+   ~0.95cm-radius feature, NOT a sandbox-scale one. The local dip below
+   reuses the exact proportions of EggTriggers_test.cpp's passing
+   testDetectCrater case (dip/rim/cone radii 4/6/16 grid cells, rescaled
+   from grid cells to cm via EGG_CELL_CM; amplitude 1.5x that test's for
+   extra margin) so it clears CraterParams{rimRadiusCells=6,minDepth=1.5,
+   minRelief=2.0} with ~3.75cm depth / ~6.75cm relief margins -- verified
+   empirically offline against the real detectCrater() by resampling this
+   exact function through WaterTable2.cpp's domain/cellSize/bathymetry-
+   texel math (scratch harness, not part of the repo). */
+static const double EGG_CELL_CM=BOX_W/640.0; // cm per water-grid cell (== BOX_D/480.0: same 4:3 aspect as wtSize(640,480))
+static const double CRATER_DIP_CM=4.0*EGG_CELL_CM;    // ~0.64cm: caldera floor radius
+static const double CRATER_CONE_CM=16.0*EGG_CELL_CM;  // ~2.54cm: local cone falls to 0
+static const double CRATER_LOCAL_PEAK=18.0;  // cm, 1.5x the unit test's stampCone peak (extra margin)
+static const double CRATER_BROAD_PEAK=6.0;   // cm: cosmetic mountain (visual only)
+static const double CRATER_BROAD_RADIUS=35.0;// cm: cosmetic mountain falloff
+
+static double craterElevation(int x,int y)
+	{
+	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
+	double d=std::sqrt(xc*xc+yc*yc);
+
+	/* Cosmetic mountain: negligible change (<0.2cm) across the local
+	   structure's few-cm footprint below, so it can't perturb the check. */
+	double broad=CRATER_BROAD_PEAK*(1.0-d/CRATER_BROAD_RADIUS);
+	if(broad<0.0) broad=0.0;
+
+	/* Local caldera: rim ring lands at ~6 water cells, outer ring at
+	   ~12 water cells, exactly like the unit test's grid-cell version. */
+	double cone=CRATER_LOCAL_PEAK*(1.0-d/CRATER_CONE_CM);
+	if(cone<0.0) cone=0.0;
+	if(d<CRATER_DIP_CM)
+		cone-=6.0*(1.0-d/CRATER_DIP_CM)+4.5; // summit dip -> caldera floor (1.5x unit-test's 4.0/3.0)
+
+	return broad+cone;
+	}
+
+/* ---- "twinpeaks" scene: EGG-2 test — two near-equal Gaussian summits.
+   TwinPeaksParams defaults want minSeparationCells 60..300 water cells
+   (9.5..47.6cm) and maxElevDiff<=1.0cm; TWIN_SEP_CM below sits mid-range
+   (~139 water cells) and the two peak heights differ by 0.4cm. Unlike the
+   crater, this predicate's radii (cm-scale, comparable to the "islands"
+   scene's ISL_SHOULDER_RADIUS=7cm) are NOT tiny relative to depth-pixel
+   spacing, so plain cm-distance Gaussians (like islandBump above) suffice. */
+static const double TWIN_SEP_CM=22.0; // ~139 water-grid cells apart
+static const double TWIN_RAD_CM=7.0;
+static const double TWIN_PEAK_A=9.0,TWIN_PEAK_B=8.6;
+
+static double twinPeaksElevation(int x,int y)
+	{
+	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
+	double half=TWIN_SEP_CM*0.5;
+	double dA=std::sqrt((xc+half)*(xc+half)+yc*yc);
+	double dB=std::sqrt((xc-half)*(xc-half)+yc*yc);
+	double bumpA=TWIN_PEAK_A*std::exp(-(dA*dA)/(2.0*TWIN_RAD_CM*TWIN_RAD_CM));
+	double bumpB=TWIN_PEAK_B*std::exp(-(dB*dB)/(2.0*TWIN_RAD_CM*TWIN_RAD_CM));
+	return bumpA>bumpB?bumpA:bumpB;
+	}
+
+/* ---- "flat" scene: EGG-4 test — dead flat everywhere, trivially inside
+   FlatParams' default maxRange=1.0cm regardless of border margin cells. */
+static double flatElevation(int,int)
+	{
+	return 2.0;
+	}
+
+/* ---- "deeppit" scene: EGG-5 test — a small deep pit comfortably past the
+   default eggDeepDigThreshold=-8.0cm (floor -12cm; the whole area within
+   ~2.67cm of center still reads <=-8cm, so interpolation onto the finer
+   water grid can't round it back above threshold). */
+static const double DEEPPIT_RADIUS_CM=8.0,DEEPPIT_DEPTH=-12.0;
+
+static double deepPitElevation(int x,int y)
+	{
+	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
+	double d=std::sqrt(xc*xc+yc*yc);
+	return d<DEEPPIT_RADIUS_CM?DEEPPIT_DEPTH*(1.0-d/DEEPPIT_RADIUS_CM):0.0;
+	}
+
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), or "islandmorph" (3 islands morph into 2 over the whole stream)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), or "deeppit" (EGG-5 test)
 	bool abyssScene=strcmp(scene,"abyss")==0;
 	bool islandsScene=strcmp(scene,"islands")==0;
 	bool islandMorphScene=strcmp(scene,"islandmorph")==0;
+	bool craterScene=strcmp(scene,"crater")==0;
+	bool twinPeaksScene=strcmp(scene,"twinpeaks")==0;
+	bool flatScene=strcmp(scene,"flat")==0;
+	bool deepPitScene=strcmp(scene,"deeppit")==0;
 	const int fps=30;
 	const int ISLMORPH_REFRESH=4; // recompute the morphing terrain every N frames (the morph is slow)
 	const int nframes=seconds*fps;
@@ -357,7 +447,11 @@ int main(int argc,char** argv)
 				{
 				double e=islandMorphScene?islandMorphElevation(x,y,0.0)
 				        :islandsScene?islandsElevation(x,y)
-				        :abyssScene?abyssElevation(x,y,0.0):hillElevation(x,y);
+				        :abyssScene?abyssElevation(x,y,0.0)
+				        :craterScene?craterElevation(x,y)
+				        :twinPeaksScene?twinPeaksElevation(x,y)
+				        :flatScene?flatElevation(x,y)
+				        :deepPitScene?deepPitElevation(x,y):hillElevation(x,y);
 				baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
 				}
 			}
