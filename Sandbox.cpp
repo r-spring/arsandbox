@@ -807,7 +807,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 waterTable(0),
 	 propertyGridCreator(0),
 	 crustField(0),crustCmScale(1.0),
-	 reactionField(0),physarumField(0),shadertoyAdapter(0),physarumReadbackInterval(0.25),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
+	 reactionField(0),physarumField(0),shadertoyAdapter(0),physarumReadbackInterval(0.25),physarumSenseWeight(0.0),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
 	 worldAutoCycle(true),worldCycleIntervalSec(300.0),lastWorldCycleTime(0.0),worldCycleClockInitialized(false),worldColorCycleMaxSpeed(30.0f),worldColorCycleDecaySec(30.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
@@ -1496,6 +1496,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		physarumConfig.ageDecayPerSecond=physarumAgeDecayRate;
 		physarumField=new PhysarumField(wtSize,waterTable,physarumConfig);
 		physarumField->setEnabled(physarumEnabled);
+		reactionField->setPhysarumField(physarumField);
 		physarumBathymetry=new GLfloat[std::size_t(wtSize[0]-1)*std::size_t(wtSize[1]-1)];
 		physarumWaterLevel=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
 		physarumWaterDepth=new GLfloat[std::size_t(wtSize[0])*std::size_t(wtSize[1])];
@@ -2628,9 +2629,14 @@ void Sandbox::frame(void)
 	if(physarumField!=0&&physarumField->isEnabled()&&physarumBathymetryReady)
 		{
 		const Size& wts=waterTable->getSize();
+		const GLfloat* reactionSnapshot=0;
+		int reactionSnapW=0,reactionSnapH=0;
+		if(reactionField!=0&&reactionField->isEnabled())
+			reactionField->getReactionSnapshot(reactionSnapshot,reactionSnapW,reactionSnapH);
 		physarumField->step(Vrui::getFrameTime(),
 			physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
-			physarumWaterDepth,int(wts[0]),int(wts[1]),physarumTerrainChanged);
+			physarumWaterDepth,int(wts[0]),int(wts[1]),physarumTerrainChanged,
+			reactionSnapshot,reactionSnapW,reactionSnapH,physarumSenseWeight);
 		physarumTerrainChanged=false;
 		}
 
@@ -3540,6 +3546,66 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for rdSpeed control pipe command"<<std::endl;
 					}
+				else if(isToken(tokens[0],"rdTrailFeed"))
+					{
+					/* rdTrailFeed <w> — signed Physarum trail contribution to RD feed F: */
+					if(tokens.size()==2)
+						{
+						if(reactionField!=0)
+							{
+							GLfloat w=GLfloat(atof(tokens[1].c_str()));
+							if(w<-0.05f)
+								w=-0.05f;
+							else if(w>0.05f)
+								w=0.05f;
+							reactionField->setTrailFeed(w);
+							}
+						else
+							std::cerr<<"rdTrailFeed unavailable: reaction field is not initialized"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdTrailFeed control pipe command (expected <w>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"rdGraze"))
+					{
+					/* rdGraze <r> — Physarum trail suppression of RD activator V: */
+					if(tokens.size()==2)
+						{
+						if(reactionField!=0)
+							{
+							GLfloat r=GLfloat(atof(tokens[1].c_str()));
+							if(r<0.0f)
+								r=0.0f;
+							else if(r>0.25f)
+								r=0.25f;
+							reactionField->setTrailGraze(r);
+							}
+						else
+							std::cerr<<"rdGraze unavailable: reaction field is not initialized"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdGraze control pipe command (expected <r>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"rdSnapshotEvery"))
+					{
+					/* rdSnapshotEvery <n> — CPU V-snapshot cadence in RD update frames: */
+					if(tokens.size()==2)
+						{
+						if(reactionField!=0)
+							{
+							int n=atoi(tokens[1].c_str());
+							if(n<1)
+								n=1;
+							else if(n>60)
+								n=60;
+							reactionField->setSnapshotEvery((unsigned int)n);
+							}
+						else
+							std::cerr<<"rdSnapshotEvery unavailable: reaction field is not initialized"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdSnapshotEvery control pipe command (expected <n>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"physarum"))
 					{
 					/* physarum on|off */
@@ -3567,6 +3633,25 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"Wrong number of arguments for physarumSeed control pipe command (expected <x> <y>)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"physarumSense"))
+					{
+					/* physarumSense <w> — signed steering weight for sensed RD V: */
+					if(tokens.size()==2)
+						{
+						if(physarumField!=0)
+							{
+							physarumSenseWeight=atof(tokens[1].c_str());
+							if(physarumSenseWeight<-4.0)
+								physarumSenseWeight=-4.0;
+							else if(physarumSenseWeight>4.0)
+								physarumSenseWeight=4.0;
+							}
+						else
+							std::cerr<<"physarumSense unavailable: physarum field is not initialized"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for physarumSense control pipe command (expected <w>)"<<std::endl;
 					}
 				else if(isToken(tokens[0],"abyss"))
 					{

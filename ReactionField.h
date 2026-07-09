@@ -32,6 +32,8 @@ General Public License for more details.
 #ifndef REACTIONFIELD_INCLUDED
 #define REACTIONFIELD_INCLUDED
 
+#include <vector>
+
 #include <GL/gl.h>
 #include <GL/Extensions/GLARBShaderObjects.h>
 #include <GL/GLObject.h>
@@ -43,6 +45,7 @@ General Public License for more details.
 /* Forward declarations: */
 class TextureTracker;
 class WaterTable2;
+class PhysarumField;
 
 class ReactionField:public GLObject
 	{
@@ -62,6 +65,7 @@ class ReactionField:public GLObject
 		/* Elements: */
 		public:
 		GLuint stateTextures[2]; // Ping-pong RGBA32F cell-centered state textures (R=U,G=V,B=wet recovery)
+		GLuint blackTexture; // 1x1 black fallback for the optional Physarum trail sampler
 		int current; // Index of the current (most recent) state texture
 		GLuint framebufferObject; // Frame buffer with both state textures attached as color attachments 0 and 1
 		Shader updateShader; // Gray-Scott update shader
@@ -76,16 +80,24 @@ class ReactionField:public GLObject
 	/* Elements: */
 	Size size; // Width and height of the reaction grid in cells (matches the water table's cell-centered grid)
 	const WaterTable2* waterTable; // Water table providing the read-only bathymetry texture
+	const PhysarumField* physarumField; // Optional Physarum trail texture feeding back into reaction rates
 	GLfloat elevationRange[2]; // Minimum and maximum terrain elevation (world units)
 	GLfloat feedRates[3]; // Gray-Scott feed rate F at low/mid/high elevation
 	GLfloat killRates[3]; // Gray-Scott kill rate k at low/mid/high elevation
 	GLfloat squidTarget[4]; // xy = squid target in grid cells, z = worm width, w = growth strength
 	GLfloat squidWorm[4]; // xy = land anchor in grid cells, zw = moving worm tip
 	GLfloat wormElevations[3]; // land source / kill-ramp start / kill-ramp full elevations
+	GLfloat trailFeed; // Signed feed-rate contribution from Physarum trail density
+	GLfloat trailGraze; // Activator suppression rate from Physarum trail density
 	GLfloat timeScale; // Time step multiplier per substep (1 = standard)
 	unsigned int numStepsPerFrame; // Number of reaction substeps to run per rendered frame
 	bool enabled; // Flag whether the reaction simulation runs and is displayed
 	unsigned int resetVersion; // Incremented by reset() to request a clear of the reaction state
+	unsigned int snapshotEvery; // Read back reaction state every N runSteps() calls for CPU Physarum sensing
+	mutable unsigned int snapshotCounter; // Counts runSteps() calls since construction/reset of the readback cadence
+	mutable std::vector<GLfloat> snapshotReadback; // Full-resolution RGBA readback scratch buffer
+	mutable std::vector<GLfloat> reactionSnapshot; // Downsampled V-only CPU snapshot
+	mutable int snapW,snapH; // Dimensions of reactionSnapshot
 	static const unsigned int seedRingSize=16; // Size of the pending-seed ring buffer
 	Seed seedRing[seedRingSize]; // Ring buffer of recent seed requests
 	unsigned int seedCounter; // Total number of seeds ever requested (ring index = counter%ring size)
@@ -107,16 +119,21 @@ class ReactionField:public GLObject
 	void setRegimes(const GLfloat newFeedRates[3],const GLfloat newKillRates[3]); // Sets the F/k anchor values at low/mid/high elevation
 	void setBandParams(int band,GLfloat feed,GLfloat kill); // Sets one terrain band's F/k values
 	void invertRegimes(void); // Swaps and clamps feed/kill values for all terrain bands
+	void setPhysarumField(const PhysarumField* newPhysarumField); // Sets the optional Physarum trail source for GPU reaction coupling
+	void setTrailFeed(GLfloat newTrailFeed); // Sets signed Physarum trail -> Gray-Scott feed coupling
+	void setTrailGraze(GLfloat newTrailGraze); // Sets Physarum trail -> activator grazing coupling
 	void setSquidTarget(GLfloat x,GLfloat y,GLfloat radius,GLfloat strength); // Sets a degenerate abyss target; strength 0 disables worm growth
 	void setSquidWorm(GLfloat squidX,GLfloat squidY,GLfloat anchorX,GLfloat anchorY,GLfloat tipX,GLfloat tipY,GLfloat width,GLfloat strength); // Sets the land-anchored abyss worm target
 	void setSquidWormElevations(GLfloat landElevation,GLfloat killStartElevation,GLfloat killFullElevation); // Sets the land threshold and progressive deep-kill ramp
 	void setTimeScale(GLfloat newTimeScale); // Sets the per-substep time step multiplier
 	void setNumStepsPerFrame(unsigned int newNumStepsPerFrame); // Sets the number of substeps run per frame
+	void setSnapshotEvery(unsigned int newSnapshotEvery); // Sets the reaction-state CPU readback cadence in runSteps() calls
 	void setEnabled(bool newEnabled); // Enables or disables the reaction simulation/overlay
 	bool isEnabled(void) const // Returns whether the reaction simulation is enabled
 		{
 		return enabled;
 		}
+	bool getReactionSnapshot(const GLfloat*& data,int& w,int& h) const; // Returns the latest downsampled V snapshot for CPU sensing, or false until ready
 	void seed(GLfloat x,GLfloat y,GLfloat radius); // Requests a seed stamp at the given grid position
 	void wipe(GLfloat x,GLfloat y,GLfloat radius); // Requests a wipe (clear to pure substrate) at the given grid position; the pattern reforms via growth/auto-seed
 	void seedRandom(GLfloat radius=4.0f); // Requests a seed stamp at a random grid spot (with a border margin); shared by the rdSeed pipe verb, the random-seed key, and the auto-seeder

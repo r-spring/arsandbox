@@ -19,6 +19,7 @@ General Public License for more details.
 
 #include "ReactionField.h"
 
+#include <cstddef>
 #include <cstdlib>
 
 #include <GL/gl.h>
@@ -32,6 +33,7 @@ General Public License for more details.
 
 #include "TextureTracker.h"
 #include "WaterTable2.h"
+#include "PhysarumField.h"
 #include "ShaderHelper.h"
 
 namespace {
@@ -63,7 +65,8 @@ Methods of class ReactionField::DataItem:
 ******************************************/
 
 ReactionField::DataItem::DataItem(void)
-	:current(0),
+	:blackTexture(0),
+	 current(0),
 	 framebufferObject(0),
 	 resetVersion(0),
 	 appliedSeedCounter(0)
@@ -76,6 +79,7 @@ ReactionField::DataItem::~DataItem(void)
 	{
 	/* Release all allocated OpenGL resources: */
 	glDeleteTextures(2,stateTextures);
+	glDeleteTextures(1,&blackTexture);
 	glDeleteFramebuffersEXT(1,&framebufferObject);
 	}
 
@@ -86,10 +90,16 @@ Methods of class ReactionField:
 ReactionField::ReactionField(const Size& sSize,const WaterTable2* sWaterTable)
 		:size(sSize),
 		 waterTable(sWaterTable),
+		 physarumField(0),
+		 trailFeed(0.0f),
+		 trailGraze(0.0f),
 		 timeScale(1.0f),
 		 numStepsPerFrame(14),
 	 enabled(true),
 	 resetVersion(1), // Starts ahead of DataItem's 0 so the state is cleared on the first step
+	 snapshotEvery(8),
+	 snapshotCounter(0),
+	 snapW(0),snapH(0),
 	 seedCounter(0)
 	{
 		/* Default to a unit elevation range until the caller sets the real one: */
@@ -164,6 +174,18 @@ void ReactionField::initContext(GLContextData& contextData) const
 	glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
 	delete[] buffer;
 
+	/* Create the optional Physarum sampler fallback. The update shader always
+	   has a valid rectangle texture bound, even when coupling is disabled. */
+	GLfloat black[4]={0.0f,0.0f,0.0f,0.0f};
+	glGenTextures(1,&dataItem->blackTexture);
+	glBindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->blackTexture);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_RECTANGLE_ARB,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_RECTANGLE_ARB,0,GL_RGBA32F,1,1,0,GL_RGBA,GL_FLOAT,black);
+	glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
+
 	/* Save the currently bound frame buffer: */
 	GLint currentFrameBuffer;
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT,&currentFrameBuffer);
@@ -183,7 +205,7 @@ void ReactionField::initContext(GLContextData& contextData) const
 	dataItem->updateShader.addShader(compileVertexShader("ReactionFieldShader"));
 	dataItem->updateShader.addShader(compileFragmentShader("ReactionUpdateShader"));
 	dataItem->updateShader.link();
-	dataItem->updateShader.setNumUniforms(11);
+	dataItem->updateShader.setNumUniforms(15);
 	dataItem->updateShader.setUniformLocation("reactionSampler");
 	dataItem->updateShader.setUniformLocation("bathymetrySampler");
 	dataItem->updateShader.setUniformLocation("quantitySampler");
@@ -195,6 +217,10 @@ void ReactionField::initContext(GLContextData& contextData) const
 	dataItem->updateShader.setUniformLocation("feedRates");
 	dataItem->updateShader.setUniformLocation("killRates");
 	dataItem->updateShader.setUniformLocation("timeScale");
+	dataItem->updateShader.setUniformLocation("physarumSampler");
+	dataItem->updateShader.setUniformLocation("physarumScale");
+	dataItem->updateShader.setUniformLocation("trailFeed");
+	dataItem->updateShader.setUniformLocation("trailGraze");
 	}
 
 void ReactionField::setElevationRange(GLfloat newMin,GLfloat newMax)
@@ -230,6 +256,21 @@ void ReactionField::invertRegimes(void)
 		feedRates[i]=clampFeed(killRates[i]);
 		killRates[i]=clampKill(oldFeed);
 		}
+	}
+
+void ReactionField::setPhysarumField(const PhysarumField* newPhysarumField)
+	{
+	physarumField=newPhysarumField;
+	}
+
+void ReactionField::setTrailFeed(GLfloat newTrailFeed)
+	{
+	trailFeed=newTrailFeed;
+	}
+
+void ReactionField::setTrailGraze(GLfloat newTrailGraze)
+	{
+	trailGraze=newTrailGraze;
 	}
 
 void ReactionField::setSquidTarget(GLfloat x,GLfloat y,GLfloat radius,GLfloat strength)
@@ -281,9 +322,32 @@ void ReactionField::setNumStepsPerFrame(unsigned int newNumStepsPerFrame)
 	numStepsPerFrame=newNumStepsPerFrame;
 	}
 
+void ReactionField::setSnapshotEvery(unsigned int newSnapshotEvery)
+	{
+	if(newSnapshotEvery<1)
+		newSnapshotEvery=1;
+	snapshotEvery=newSnapshotEvery;
+	}
+
 void ReactionField::setEnabled(bool newEnabled)
 	{
 	enabled=newEnabled;
+	}
+
+bool ReactionField::getReactionSnapshot(const GLfloat*& data,int& w,int& h) const
+	{
+	if(reactionSnapshot.empty()||snapW<=0||snapH<=0)
+		{
+		data=0;
+		w=0;
+		h=0;
+		return false;
+		}
+
+	data=&reactionSnapshot[0];
+	w=snapW;
+	h=snapH;
+	return true;
 	}
 
 void ReactionField::seed(GLfloat x,GLfloat y,GLfloat radius)
@@ -444,6 +508,27 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 		dataItem->updateShader.uploadUniform3v(1,killRates);
 		dataItem->updateShader.uploadUniform(timeScale);
 
+		/* Uniforms 11..14: optional Physarum trail coupling. Keep the sampler
+		   bound even when inactive so the shader never sees an unbound texture. */
+		bool usePhysarum=physarumField!=0&&physarumField->isEnabled();
+		GLfloat physarumScale[2]={0.0f,0.0f};
+		GLfloat activeTrailFeed=0.0f;
+		GLfloat activeTrailGraze=0.0f;
+		if(usePhysarum)
+			{
+			const Size& physarumSize=physarumField->getSize();
+			physarumScale[0]=GLfloat(physarumSize[0])/GLfloat(size[0]);
+			physarumScale[1]=GLfloat(physarumSize[1])/GLfloat(size[1]);
+			dataItem->updateShader.uploadUniform(physarumField->bindStateTexture(contextData,textureTracker,false));
+			activeTrailFeed=trailFeed;
+			activeTrailGraze=trailGraze;
+			}
+		else
+			dataItem->updateShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->blackTexture));
+		dataItem->updateShader.uploadUniform2v(1,physarumScale);
+		dataItem->updateShader.uploadUniform(activeTrailFeed);
+		dataItem->updateShader.uploadUniform(activeTrailGraze);
+
 		/* Draw a full-screen quad in normalized device coordinates: */
 		glBegin(GL_QUADS);
 		glVertex2f(-1.0f,-1.0f);
@@ -454,6 +539,44 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 
 		/* Swap the current slot: */
 		dataItem->current=1-dataItem->current;
+		}
+
+	/* Refresh the CPU-facing V-channel snapshot on a bounded cadence. The
+	   transfer is full-resolution RGBA32F, then reduced 4x per axis here. */
+	++snapshotCounter;
+	if(snapshotCounter%snapshotEvery==0)
+		{
+		std::size_t fullCount=std::size_t(size[0])*std::size_t(size[1])*4;
+		if(snapshotReadback.size()!=fullCount)
+			snapshotReadback.resize(fullCount);
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->stateTextures[dataItem->current]);
+		glGetTexImage(GL_TEXTURE_RECTANGLE_ARB,0,GL_RGBA,GL_FLOAT,&snapshotReadback[0]);
+		glBindTexture(GL_TEXTURE_RECTANGLE_ARB,0);
+
+		snapW=(int(size[0])+3)/4;
+		snapH=(int(size[1])+3)/4;
+		reactionSnapshot.resize(std::size_t(snapW)*std::size_t(snapH));
+		for(int sy=0;sy<snapH;++sy)
+			for(int sx=0;sx<snapW;++sx)
+				{
+				GLfloat sum=0.0f;
+				int count=0;
+				for(int dy=0;dy<4;++dy)
+					{
+					int y=sy*4+dy;
+					if(y>=int(size[1]))
+						continue;
+					for(int dx=0;dx<4;++dx)
+						{
+						int x=sx*4+dx;
+						if(x>=int(size[0]))
+							continue;
+						sum+=snapshotReadback[(std::size_t(y)*std::size_t(size[0])+std::size_t(x))*4+1];
+						++count;
+						}
+					}
+				reactionSnapshot[std::size_t(sy)*std::size_t(snapW)+std::size_t(sx)]=count>0?sum/GLfloat(count):0.0f;
+				}
 		}
 
 	/* Uninstall the shader and restore OpenGL state: */

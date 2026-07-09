@@ -137,6 +137,7 @@ class Sim
 	double nextRandom(void); // Returns a value in [0,1); advances rngState
 	float sampleElevation(const float* elevation,int elevW,int elevH,double x,double y) const;
 	float sampleWater(const float* waterDepth,int waterW,int waterH,double x,double y) const;
+	float sampleReaction(const float* reactionSnapshot,int reactionW,int reactionH,double x,double y) const;
 	double senseNodeAttraction(double x,double y) const;
 
 	/* Constructors and destructors: */
@@ -145,7 +146,7 @@ class Sim
 
 	/* Methods: */
 	void setNodes(const std::vector<Node>& newNodes); // Replaces the active node list (caller pre-caps via capNodes, or Sim caps internally to config.maxNodes)
-	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged); // Advances agents + trail field by dt seconds
+	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* reactionSnapshot=0,int reactionW=0,int reactionH=0,double reactionSenseWeight=0.0); // Advances agents + trail field by dt seconds
 	const float* getDensity(void) const { return &density[0]; }
 	const float* getAge(void) const { return &age[0]; }
 	int getWidth(void) const { return config.width; }

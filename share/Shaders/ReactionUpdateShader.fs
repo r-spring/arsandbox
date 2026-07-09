@@ -28,6 +28,10 @@ uniform float elevRangeInv; // 1 / (elevation range)
 uniform vec3 feedRates; // F at low / mid / high elevation
 uniform vec3 killRates; // k at low / mid / high elevation
 uniform float timeScale; // Time step multiplier
+uniform sampler2DRect physarumSampler; // Optional Physarum state (R=trail density)
+uniform vec2 physarumScale; // Physarum grid size / reaction grid size
+uniform float trailFeed; // Signed feed-rate contribution from trail density
+uniform float trailGraze; // Activator grazing rate from trail density
 
 float rdHash(vec2 p)
 	{
@@ -175,6 +179,15 @@ void main()
 	F=clamp(F+0.0400*squidGrowth,0.0,0.140);
 	k=clamp(k-0.0800*squidGrowth,0.0,0.130);
 
+	/* Optional Physarum feedback. Zero weights intentionally bypass the
+	   sample/modification path so the default shader math is unchanged. */
+	float trail=0.0;
+	if(trailFeed!=0.0||trailGraze!=0.0)
+		{
+		trail=max(texture2DRect(physarumSampler,p*physarumScale).r,0.0);
+		F+=trailFeed*trail;
+		}
+
 	/* One Gray-Scott step. Du/Dv are about half of the previous 0.50/0.25
 	   values, making wavelength ~sqrt(0.5) or about 30% smaller while keeping
 	   the 2:1 ratio that preserves morphology: */
@@ -206,6 +219,7 @@ void main()
 	v=max(v,recoverySeed);
 	u=min(u,1.0-v*0.5);
 
+	v=max(v-trailGraze*trail*v,0.0);
 	u=mix(u,1.0,wet);
 	v*=1.0-wet;
 	float nextWetRecovery=max(wet,wetRecovery*0.9985);

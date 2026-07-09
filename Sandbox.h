@@ -260,6 +260,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	PhysarumField* physarumField; // Physarum living-network overlay; NULL if water simulation is off
 	ShadertoyAdapter* shadertoyAdapter; // Shadertoy-style offscreen overlay adapter; NULL if water simulation is off
 	double physarumReadbackInterval; // Seconds between throttled elevation/water-level readbacks (cfg physarumWaterReadbackInterval); read once in the constructor, used every frame in frame()
+	double physarumSenseWeight; // Signed CPU steering weight for reaction V snapshot sensing
 	double physarumNodeDepthThreshold; // Elevation threshold for basin detection, already cm*sf-scaled to world units at construction time (raw cfg value is physarumNodeDepthThreshold-cm, local-only in the constructor)
 	double physarumNodeWaterAmplify; // Dimensionless node-strength water multiplier (cfg physarumNodeWaterAmplify; no unit scaling needed)
 	double physarumNextNodeScanTime; // Wall-clock time of the next basin re-scan (frame()-side throttle, separate from the GL-side readback throttle)

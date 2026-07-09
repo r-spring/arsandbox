@@ -236,6 +236,20 @@ float Sim::sampleWater(const float* waterDepth,int waterW,int waterH,double x,do
 	return waterDepth[std::size_t(iy)*std::size_t(waterW)+std::size_t(ix)];
 	}
 
+float Sim::sampleReaction(const float* reactionSnapshot,int reactionW,int reactionH,double x,double y) const
+	{
+	if(reactionSnapshot==0||reactionW<=0||reactionH<=0)
+		return 0.0f;
+
+	int ix=x<0?0:(x>=double(config.width)?config.width-1:int(x));
+	int iy=y<0?0:(y>=double(config.height)?config.height-1:int(y));
+	int rx=int((double(ix)+0.5)*double(reactionW)/double(config.width));
+	int ry=int((double(iy)+0.5)*double(reactionH)/double(config.height));
+	if(rx<0)rx=0; else if(rx>=reactionW)rx=reactionW-1;
+	if(ry<0)ry=0; else if(ry>=reactionH)ry=reactionH-1;
+	return reactionSnapshot[std::size_t(ry)*std::size_t(reactionW)+std::size_t(rx)];
+	}
+
 double Sim::senseNodeAttraction(double x,double y) const
 	{
 	double total=0.0;
@@ -287,7 +301,7 @@ void Sim::setNodes(const std::vector<Node>& newNodes)
 	nodes=capped;
 	}
 
-void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged)
+void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* reactionSnapshot,int reactionW,int reactionH,double reactionSenseWeight)
 	{
 	for(unsigned int i=0;i<config.numAgents;++i)
 		{
@@ -322,10 +336,11 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 			int iy=sy<0?0:(sy>=double(config.height)?config.height-1:int(sy));
 			double trail=double(density[std::size_t(iy)*std::size_t(config.width)+std::size_t(ix)]);
 			double attraction=senseNodeAttraction(sx,sy);
+			double reaction=0.6*reactionSenseWeight*double(sampleReaction(reactionSnapshot,reactionW,reactionH,sx,sy));
 			double hereElev=double(sampleElevation(elevation,elevW,elevH,pos.x,pos.y));
 			double thereElev=double(sampleElevation(elevation,elevW,elevH,sx,sy));
 			double slopeCost=config.slopeCostWeight*std::max(0.0,thereElev-hereElev);
-			return trail+attraction-slopeCost;
+			return trail+attraction+reaction-slopeCost;
 			};
 
 		double centerSense=senseAt(cx,cy);
