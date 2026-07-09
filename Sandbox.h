@@ -273,6 +273,12 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat abyssCreatureSize; // Creature render scale (water-grid cells per body unit)
 	std::string worldNextCommand; // Shell command run by the "Next World" key event (empty disables)
 	std::string worldPrevCommand; // Shell command run by the "Previous World" key event (empty disables)
+	bool worldAutoCycle; // Whether to automatically rotate to the next world on a timer
+	double worldCycleIntervalSec; // Seconds between automatic world switches (<=0 disables)
+	double lastWorldCycleTime; // Application time of the last (manual or automatic) world switch
+	bool worldCycleClockInitialized; // Whether lastWorldCycleTime has been primed from application time in the first frame()
+	float worldColorCycleMaxSpeed; // Upper clamp for scripted colorCycle start speed
+	float worldColorCycleDecaySec; // Default color-cycle decay duration when a world script omits it
 	bool kbCycleOn; // Shadow state: whether keyboard-controlled color cycling is on
 	float kbCycleSpeed; // Shadow state: current keyboard-controlled color cycle speed
 	GLfloat* abyssBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered) for the nav field
@@ -348,6 +354,10 @@ class Sandbox:public Vrui::Application,public GLObject
 	void addWater(GLContextData& contextData) const; // Function to render geometry that adds water to the water table
 	void addShockwaveWater(GLContextData& contextData) const; // Renders expanding water rings for active fistbump shockwaves
 	void addGlobalWater(GLContextData& contextData) const; // Renders a full-domain quad that adds or removes water uniformly at globalWaterRate
+	void runWorldCommand(const std::string& command); // Launches a world-switch script asynchronously and resets the auto-cycle clock
+	void runNextWorldCommand(void); // Runs the configured next-world command (empty disables)
+	void runPreviousWorldCommand(void); // Runs the configured previous-world command (empty disables)
+	void resetWorldCycleClock(double now); // Resets the auto-cycle timer to the given application time
 	void pauseUpdatesCallback(GLMotif::ToggleButton::ValueChangedCallbackData* cbData);
 	void loadGridPropertyFileCallback(GLMotif::FileSelectionDialog::OKCallbackData* cbData);
 	void saveGridPropertyFileCallback(GLMotif::FileSelectionDialog::OKCallbackData* cbData);

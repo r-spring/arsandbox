@@ -44,6 +44,12 @@ class ElevationColorMap:public GLColorMap,public GLTextureObject
 	bool colorCyclingEnabled; // Flag to enable/disable color cycling
 	float colorCycleSpeed; // Speed of color cycling in cycles per second
 	float colorCyclePhase; // Current phase of color cycling (0.0 to 1.0)
+	float colorCycleLastUpdateTime; // Animation time of the last color cycling update
+	bool colorCycleLastUpdateTimeValid; // Flag if the last update time has been initialized
+	bool colorCycleDecayActive; // Flag if color cycling speed is decaying
+	float colorCycleDecayStartTime; // Animation time at which color cycling decay started
+	float colorCycleDecayDuration; // Duration of color cycling speed decay in seconds
+	bool colorCycleColorsApplied; // Flag if the current cycle phase has already been baked into the colors/texture
 	GLfloat* originalColors; // Backup of original colors for restoration
 
 	/* Constructors and destructors: */
@@ -63,6 +69,7 @@ class ElevationColorMap:public GLColorMap,public GLTextureObject
 
 	/* Color cycling methods: */
 	void setColorCycling(bool enabled, float speed=1.0f); // Enable/disable color cycling with optional speed
+	void setColorCyclingDecay(float speed, float startTime, float durationSec); // Enable color cycling with linearly decaying speed
 	void updateColorCycle(float animationTime); // Update color cycling based on animation time
 	bool isColorCycling() const { return colorCyclingEnabled; } // Check if color cycling is enabled
 	};

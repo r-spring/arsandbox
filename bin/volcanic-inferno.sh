@@ -1,31 +1,18 @@
-#!/bin/bash
-# Volcanic Inferno world for the AR Sandbox.
-# Near-black basalt depths rising through molten reds to white-hot peaks,
-# fast-flowing glowing "lava" water. Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Volcanic Inferno world..."
+world_reset
 send "colorMap VolcanicInferno.cpt"
-send "physarumColor 0.10 0.73 1.00 0.22 0.08 0.55"
-send "waterColor 1.0 0.35 0.0"
-send "waterReflectionColor 1.0 0.6 0.1"
-send "useContourLines off"
-send "rainStrength 0.8"
-send "waterSpeed 1.5"
-send "waterAttenuation 0.5"
-send "colorCycle 0"
 send "worldLabel Volcanic Inferno"
-echo "Volcanic Inferno world applied."
-exit 0
+water_profile 0.92 0.16 0.02 1.00 0.40 0.05 1.30 0.955 0.82 0.36 0.26 0.65
+send "crust on"
+send "physarum off"
+send "abyss off"
+send "rd on"
+reaction_profile 0.05 0.78 0.88 0.72 0.90 1.00 0.20 0.88 0.18 "rdRegime custom 0.019 0.083 0.045 0.063 0.062 0.067" 8 0.035
+send "waveBurst 1.2"
+send "colorCycle 13 30"
+send "useContourLines off"
+send "physarumColor 0.10 0.73 1.00 0.22 0.08 0.55"

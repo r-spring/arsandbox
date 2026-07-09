@@ -1,31 +1,18 @@
-#!/bin/bash
-# Bioluminescence world for the AR Sandbox.
-# Midnight showpiece: near-black depths erupt in cyan, electric blue, and hot pink
-# at the surface — fast color cycling, minimal water. Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Bioluminescence world..."
+world_reset
 send "colorMap Bioluminescence.cpt"
-send "physarumColor 1.00 0.10 0.55 0.55 0.32 0.08"
-send "waterColor 0.00 0.12 0.11"
-send "waterReflectionColor 0.00 0.62 0.62"
+send "worldLabel Bioluminescence"
+water_profile 0.00 0.05 0.12 0.00 0.95 0.82 0.90 0.988 0.28 0.34 0.05 0.14
+send "crust off"
+send "physarum off"
+send "abyss on"
+send "rd on"
+reaction_profile 1.00 0.38 0.26 0.05 0.42 1.00 0.78 1.00 0.72 "rdRegime custom 0.020 0.080 0.046 0.062 0.064 0.066" 12 0.025
+send "colorCycle 14 30"
 send "useContourLines on"
 send "contourLineSpacing 6.0"
-send "colorCycle 1 12"
-send "waterSpeed 0.5"
-send "rainStrength 0.1"
-send "worldLabel Bioluminescence"
-echo "Bioluminescence world applied."
-exit 0
+send "physarumColor 1.00 0.10 0.55 0.55 0.32 0.08"

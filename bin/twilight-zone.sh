@@ -1,31 +1,18 @@
-#!/bin/bash
-# Twilight Zone world for the AR Sandbox.
-# Mesopelagic: midnight blues fading to steel at the surface, haunting slow drift,
-# no contour lines — all depth blur. Run directly or via next-world.sh / previous-world.sh.
+#!/usr/bin/env bash
 
-export PIPE="$(cd "$(dirname "$0")" && pwd)/pipe.fifo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/world-lib.sh"
 
-send() {
-	if [ ! -p "$PIPE" ]; then
-		echo "Control pipe not found: $PIPE"
-		echo "Start the sandbox first, e.g.:  cd $(dirname "$PIPE") && ./SARndbox -uhm -fpv -cp pipe.fifo"
-		exit 1
-	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
-}
-
-echo "Switching to Twilight Zone world..."
+world_reset
 send "colorMap TwilightZone.cpt"
-send "physarumColor 1.00 0.10 0.43 0.55 0.38 0.08"
-send "waterColor 0.16 0.25 0.45"
-send "waterReflectionColor 0.24 0.68 0.77"
+send "worldLabel Twilight Zone"
+water_profile 0.04 0.10 0.30 0.16 0.26 0.42 0.50 0.982 0.36 0.40 0.06 0.10
+send "crust off"
+send "physarum off"
+send "abyss on"
+send "rd on"
+reaction_profile 1.00 0.58 0.42 0.20 0.86 0.92 0.68 0.52 0.92 "rdRegime custom 0.010 0.090 0.034 0.066 0.050 0.070" 8 0.035
+send "colorCycle 6 30"
 send "useContourLines on"
 send "contourLineSpacing 5.0"
-send "colorCycle 1 4"
-send "waterSpeed 0.6"
-send "rainStrength 0.15"
-send "worldLabel Twilight Zone"
-echo "Twilight Zone world applied."
-exit 0
+send "physarumColor 1.00 0.10 0.43 0.55 0.38 0.08"

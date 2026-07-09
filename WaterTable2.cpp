@@ -214,6 +214,7 @@ WaterTable2::DataItem::DataItem(void)
 	 bathymetryVersion(0),
 	 snow(GL_TEXTURE_RECTANGLE_ARB),
 	 quantity(GL_TEXTURE_RECTANGLE_ARB),
+	 appliedClearVersion(0),
 	 derivativeTextureObject(0),
 	 maxStepSize(GL_TEXTURE_RECTANGLE_ARB),
 	 waterTextureObject(0),
@@ -405,7 +406,8 @@ WaterTable2::WaterTable2(const Size& sSize,const GLfloat sCellSize[2])
 	 baseTransform(ONTransform::identity),
 	 mode(Traditional),
 	 propertyGridCreator(0),
-	 dryBoundary(true)
+	 dryBoundary(true),
+	 clearVersion(0)
 	{
 	/* Initialize the water table cell size: */
 	for(int i=0;i<2;++i)
@@ -443,7 +445,8 @@ WaterTable2::WaterTable2(const Size& sSize,const DepthImageRenderer* sDepthImage
 	 depthImageRenderer(sDepthImageRenderer),
 	 mode(Traditional),
 	 propertyGridCreator(0),
-	 dryBoundary(true)
+	 dryBoundary(true),
+	 clearVersion(0)
 	{
 	/* Project the corner points to the base plane and calculate their centroid: */
 	const Plane& basePlane=depthImageRenderer->getBasePlane();
@@ -824,6 +827,57 @@ void WaterTable2::setDryBoundary(bool newDryBoundary)
 	dryBoundary=newDryBoundary;
 	}
 
+void WaterTable2::requestClearWater(void)
+	{
+	++clearVersion;
+	}
+
+void WaterTable2::applyPendingClear(GLContextData& contextData) const
+	{
+	/* Get the data item: */
+	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
+
+	/* Check if there is a pending water clear request for this context: */
+	if(dataItem->appliedClearVersion!=clearVersion)
+		{
+		/* Save relevant OpenGL state: */
+		glPushAttrib(GL_COLOR_BUFFER_BIT|GL_VIEWPORT_BIT);
+		GLint currentFrameBuffer;
+		glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT,&currentFrameBuffer);
+		GLfloat currentClearColor[4];
+		glGetFloatv(GL_COLOR_CLEAR_VALUE,currentClearColor);
+
+		/* Set up the integration frame buffer to clear all conserved quantity textures: */
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,dataItem->integrationFramebufferObject);
+		GLint maxDrawBuffers;
+		glGetIntegerv(GL_MAX_DRAW_BUFFERS_ARB,&maxDrawBuffers);
+		std::vector<GLenum> currentDrawBuffers(maxDrawBuffers);
+		for(int i=0;i<maxDrawBuffers;++i)
+			{
+			GLint currentDrawBuffer;
+			glGetIntegerv(GL_DRAW_BUFFER0_ARB+i,&currentDrawBuffer);
+			currentDrawBuffers[i]=GLenum(currentDrawBuffer);
+			}
+		glViewport(size);
+		glClearColor(GLfloat(domain.min[2]),0.0f,0.0f,0.0f);
+		for(int i=0;i<3;++i)
+			{
+			glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT+i);
+			glClear(GL_COLOR_BUFFER_BIT);
+			}
+		glDrawBuffersARB(maxDrawBuffers,&currentDrawBuffers[0]);
+
+		/* Reset the current quantity grid and remember the applied clear request: */
+		dataItem->quantity.current=0;
+		dataItem->appliedClearVersion=clearVersion;
+
+		/* Restore OpenGL state: */
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,currentFrameBuffer);
+		glClearColor(currentClearColor[0],currentClearColor[1],currentClearColor[2],currentClearColor[3]);
+		glPopAttrib();
+		}
+	}
+
 void WaterTable2::updateBathymetry(GLContextData& contextData,TextureTracker& textureTracker) const
 	{
 	/* Get the data item: */
@@ -982,6 +1036,9 @@ void WaterTable2::setWaterLevel(const GLfloat* waterGrid,GLContextData& contextD
 
 GLfloat WaterTable2::runSimulationStep(bool forceStepSize,GLContextData& contextData,TextureTracker& textureTracker) const
 	{
+	/* Apply pending water clears before running the simulation: */
+	applyPendingClear(contextData);
+
 	/* Get the data item: */
 	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
 	
@@ -1184,6 +1241,9 @@ GLint WaterTable2::bindSnowTexture(GLContextData& contextData,TextureTracker& te
 
 GLint WaterTable2::bindQuantityTexture(GLContextData& contextData,TextureTracker& textureTracker,bool linearSampling) const
 	{
+	/* Apply pending water clears before binding the quantity texture: */
+	applyPendingClear(contextData);
+
 	/* Get the data item: */
 	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
 	

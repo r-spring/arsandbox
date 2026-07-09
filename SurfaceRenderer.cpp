@@ -439,8 +439,8 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
-		   four abyss creature uniforms, reactionSampler, physarumSampler). */
-		shader.setNumUniforms(38);
+		   abyss creature uniforms, reactionSampler, three reaction color uniforms, physarumSampler, two physarum color uniforms). */
+		shader.setNumUniforms(41);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -501,7 +501,12 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 
 			/* Query the reaction-diffusion overlay uniform (registered inside the water block, after the abyss creature uniforms — order matches the uploads in renderSinglePass): */
 			if(reactionField!=0)
+				{
 				shader.setUniformLocation("reactionSampler");
+				shader.setUniformLocation("reactionBodyColor");
+				shader.setUniformLocation("reactionRimColor");
+				shader.setUniformLocation("reactionAccentColor");
+				}
 
 			/* Query the Physarum living-network overlay uniform (registered inside the water block, after the reaction-diffusion overlay — order matches the uploads in renderSinglePass): */
 			if(physarumField!=0)
@@ -660,6 +665,16 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	physarumMatureColor[0]=0.32f;
 	physarumMatureColor[1]=0.03f;
 	physarumMatureColor[2]=0.55f;
+	/* Initialize default reaction-diffusion overlay colors: */
+	reactionBodyColor[0]=0.5f;
+	reactionBodyColor[1]=0.45f;
+	reactionBodyColor[2]=0.6f;
+	reactionRimColor[0]=0.9f;
+	reactionRimColor[1]=0.8f;
+	reactionRimColor[2]=0.4f;
+	reactionAccentColor[0]=0.3f;
+	reactionAccentColor[1]=0.8f;
+	reactionAccentColor[2]=0.7f;
 
 	/* Check if the depth projection matrix retains right-handedness: */
 	const PTransform& depthProjection=depthImageRenderer->getDepthProjection();
@@ -787,6 +802,17 @@ void SurfaceRenderer::setReactionField(ReactionField* newReactionField)
 	{
 	reactionField=newReactionField;
 	++surfaceSettingsVersion;
+	}
+
+void SurfaceRenderer::setReactionColors(const GLfloat body[3],const GLfloat rim[3],const GLfloat accent[3])
+	{
+	/* Set the reaction-diffusion overlay colors: */
+	for(int i=0;i<3;++i)
+		{
+		reactionBodyColor[i]=body[i];
+		reactionRimColor[i]=rim[i];
+		reactionAccentColor[i]=accent[i];
+		}
 	}
 
 void SurfaceRenderer::setPhysarumField(PhysarumField* newPhysarumField)
@@ -1055,7 +1081,12 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 
 		/* Bind the reaction-diffusion state texture (matches the reactionSampler registration inside the water block, after the abyss creature uniforms): */
 		if(reactionField!=0)
+			{
 			dataItem->heightMapShader.uploadUniform(reactionField->bindStateTexture(contextData,textureTracker,true));
+			dataItem->heightMapShader.uploadUniform3v(1,reactionBodyColor);
+			dataItem->heightMapShader.uploadUniform3v(1,reactionRimColor);
+			dataItem->heightMapShader.uploadUniform3v(1,reactionAccentColor);
+			}
 
 		/* Bind the Physarum living-network state texture (matches the physarumSampler registration inside the water block, after the reaction-diffusion overlay): */
 		if(physarumField!=0)

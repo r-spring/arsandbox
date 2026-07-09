@@ -25,24 +25,22 @@ the Augmented Reality Sandbox (SARndbox).
 varying vec2 waterTexCoord;
 
 uniform sampler2DRect reactionSampler; // Reaction state (R=U, G=V)
+uniform vec3 reactionBodyColor; // Main reaction-diffusion fill color
+uniform vec3 reactionRimColor; // Growth-front/edge color
+uniform vec3 reactionAccentColor; // Highlight/sparkle color
 
-/* ---- Tunable palette (hot-reloads on the next app start; NO new uniforms) ----
-   An IQ cosine palette  col(t) = base + amp*cos(2pi*(freq*t + phase))  gives the
-   tissue a spectrum of colour as a function of density; the terrain colormap
-   underneath still shows through the grown-in tint. */
-const vec3  palBase    =vec3(0.50,0.45,0.60); // Palette midpoint (overall cast)
-const vec3  palAmp     =vec3(0.45,0.42,0.45); // Palette swing (colour richness)
-const vec3  palFreq    =vec3(1.00,0.95,0.85); // Cycles per unit t, per channel (hue spread)
-const vec3  palPhase   =vec3(0.15,0.35,0.62); // Per-channel phase (where the hues land)
-const float hueByEdge  =0.60;                 // Extra hue shift on the advancing front
-const float rimHue     =0.35;                 // Hue offset of the emissive rim vs the body
+/* ---- Runtime-settable palette ----
+   The reaction texture still drives density, rim strength, and highlights;
+   these uniforms provide the perceived body, rim, and accent hues. */
+const float hueByEdge  =0.60;                 // Extra value modulation on the advancing front
 const float glowStrength=1.7;                 // Brightness of the emissive rim/edge glow
 const float fillStrength =0.85;               // How strongly tissue colours the terrain (0..1)
 const float vividness    =0.45;               // 0 = fully grown-in tint, 1 = vivid overlay
 
-vec3 rdPalette(float t)
+vec3 rdModulate(vec3 color,float t)
 	{
-	return palBase+palAmp*cos(6.28318530718*(palFreq*t+palPhase));
+	float wave=0.5+0.5*cos(6.28318530718*t);
+	return color*(0.78+0.32*wave);
 	}
 
 void addReactionColor(in vec2 fragCoord,inout vec4 baseColor)
@@ -67,11 +65,12 @@ void addReactionColor(in vec2 fragCoord,inout vec4 baseColor)
 	float core=smoothstep(0.30,0.55,v);        // Dense center of a blob
 	float dens=clamp(v*1.8,0.0,1.0);           // Normalised tissue density
 
-	/* Tissue colour from the palette: hue advances with density and shifts on
-	   the growth front, so a filled blob reads as a graded, iridescent body: */
+	/* Tissue colour keeps its hue from the runtime palette while density and
+	   edge strength add subtle value variation across the pattern: */
 	float t=0.10+0.75*dens+hueByEdge*edge;
-	vec3 body  =rdPalette(t);
-	vec3 rimCol=rdPalette(t+rimHue);
+	vec3 body  =rdModulate(reactionBodyColor,t);
+	vec3 rimCol=rdModulate(reactionRimColor,t+0.35);
+	vec3 accent=rdModulate(reactionAccentColor,t+0.70);
 
 	/* Grow the tissue OUT of the terrain: mostly a grown-in tint (so terrain
 	   relief still shows through), partly a vivid overlay so the colours read: */
@@ -85,4 +84,8 @@ void addReactionColor(in vec2 fragCoord,inout vec4 baseColor)
 	   edge can't blow out to pure white: */
 	float rim=clamp(edge*glowStrength,0.0,1.0)*(0.35+0.65*fill);
 	baseColor.rgb+=rimCol*rim;
+
+	/* Small highlights ride steep, dense portions of the chemical field. */
+	float sparkle=pow(clamp(edge*2.2+core*0.35,0.0,1.0),3.0)*fill;
+	baseColor.rgb+=accent*sparkle*0.45;
 	}
