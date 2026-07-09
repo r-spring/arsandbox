@@ -80,7 +80,7 @@ ShockwaveManager::ShockwaveManager(const Config& cfg)
 	{
 	}
 
-void ShockwaveManager::spawn(const BumpEvent& e,double time)
+void ShockwaveManager::spawn(const BumpEvent& e,double time,bool waterless)
 	{
 	double s=e.strength;
 	if(s<0.0)
@@ -103,6 +103,7 @@ void ShockwaveManager::spawn(const BumpEvent& e,double time)
 	w.color[0]=config.color[0];
 	w.color[1]=config.color[1];
 	w.color[2]=config.color[2];
+	w.waterless=waterless;
 
 	if(active_.size()<config.maxActive)
 		{

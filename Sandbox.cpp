@@ -354,6 +354,9 @@ void Sandbox::addShockwaveWater(GLContextData& contextData) const
 	Vector y=bt.inverseTransform(Vector(0,1,0));
 	for(std::vector<FistBump::Shockwave>::const_iterator wIt=act.begin();wIt!=act.end();++wIt)
 		{
+		/* Visual-only rings (easter eggs) never inject water (product rule: the app never adds water by itself): */
+		if(wIt->waterless)
+			continue;
 		double amp=wIt->amplitudeAt(now);
 		if(amp<=0.0)
 			continue;
@@ -2014,7 +2017,7 @@ void Sandbox::dispatchEggPayoff(const Eggs::EggEvent& event)
 			/* Elev-grid egg (event.x/y are vertex-grid cells): eruption ring + an
 			   ember crust band at the crater rim elevation, reverting after 30 s. */
 			if(shockwaveManager!=0)
-				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,1.0f),now);
+				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,1.0f),now,true); // waterless: visual ring only
 			if(crustField!=0)
 				{
 				crustField->setBand(GLfloat(event.value2),2.0f); // Ember band at the crater rim elevation (world units)
@@ -2064,7 +2067,7 @@ void Sandbox::dispatchEggPayoff(const Eggs::EggEvent& event)
 					rsIt->elevationColorMap->setColorCycling(true,0.05f);
 			eggFlatRevertTime=now+60.0;
 			if(shockwaveManager!=0)
-				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.3f),now);
+				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.3f),now,true); // waterless: visual ring only
 			showLabel("Stillness");
 			break;
 			}
@@ -2074,7 +2077,7 @@ void Sandbox::dispatchEggPayoff(const Eggs::EggEvent& event)
 			   after 20 s. When the abyss game is off, fall back to a violet RD
 			   ring at the dig so there is still a visible payoff. */
 			if(shockwaveManager!=0)
-				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.8f),now);
+				shockwaveManager->spawn(makeEggBump(waterTable,event.x,event.y,gw,gh,0.8f),now,true); // waterless: visual ring only
 			if(abyssGame!=0)
 				{
 				eggPrevWhaleCount=abyssGame->getNumWhales(); // Cache the LIVE whale count (incl. manual spawnWhale) so the despawn restores it exactly
@@ -2829,7 +2832,7 @@ void Sandbox::frame(void)
 			int pgw=int(psz[0])-1,pgh=int(psz[1])-1;
 			bool a=(eggPulseCount%2)==0;
 			if(shockwaveManager!=0)
-				shockwaveManager->spawn(makeEggBump(waterTable,a?eggPulseAx:eggPulseBx,a?eggPulseAy:eggPulseBy,pgw,pgh,0.4f),now);
+				shockwaveManager->spawn(makeEggBump(waterTable,a?eggPulseAx:eggPulseBx,a?eggPulseAy:eggPulseBy,pgw,pgh,0.4f),now,true); // waterless: visual ring only
 			--eggPulseCount;
 			eggPulseNextTime=now+1.0;
 			}

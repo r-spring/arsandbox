@@ -43,6 +43,7 @@ struct Shockwave
 	double baseAmplitude; // Peak amplitude at spawn (already scaled by bump strength)
 	double lifetime;      // Seconds until fully faded
 	float color[3];       // Glow color RGB (0..1)
+	bool waterless;       // True for visual-only rings (easter eggs): the water-pulse render path skips them; the surface glow is unaffected
 
 	/* Current ring radius: speed*age, clamped to maxRadius. */
 	double radiusAt(double t) const;
@@ -79,8 +80,10 @@ class ShockwaveManager
 
 	/* Methods: */
 	/* Spawn a wave from a bump. The bump's strength (0..1) scales baseAmplitude.
-	   If the pool is full, the oldest wave is replaced. */
-	void spawn(const BumpEvent& e,double time);
+	   If the pool is full, the oldest wave is replaced. waterless=true marks the
+	   ring visual-only (no water pulse); the default preserves existing behavior
+	   for all fistbump/waveBurst call sites. */
+	void spawn(const BumpEvent& e,double time,bool waterless=false);
 	/* Retire expired waves. Call once per frame before reading active(). */
 	void update(double time);
 	const std::vector<Shockwave>& active(void) const {return active_;}
