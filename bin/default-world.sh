@@ -15,3 +15,4 @@ reaction_profile 0.54 0.20 0.78 1.00 0.72 0.16 0.00 0.74 0.70 "rdRegime custom 0
 send "colorCycle 8 30"
 send "useContourLines on"
 send "contourLineSpacing 0.75"
+send "physarumColor 0.10 1.00 0.45 0.08 0.37 0.55"

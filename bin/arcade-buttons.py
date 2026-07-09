@@ -4,7 +4,8 @@ arcade-buttons.py — DragonRise USB joystick → SARndbox control-pipe daemon.
 
 Maps physical arcade buttons (joydev /dev/input/js0) to sandbox actions:
   next_world, prev_world, add_water, reduce_water,
-  cycle_faster, cycle_slower, wave_burst
+  cycle_faster, cycle_slower, wave_burst,
+  reset, crust_disturb, physarum_preset, add_water_gentle
 
 Usage:
   arcade-buttons.py [--selftest] [--help]
@@ -125,13 +126,18 @@ DEFAULT_BUTTON_MAP = {
     4: "cycle_faster",
     5: "cycle_slower",
     6: "wave_burst",
+    7: "reset",
+    8: "crust_disturb",
+    9: "physarum_preset",
+    10: "add_water_gentle",
 }
 
 DEFAULT_PARAMS = {
-    "water_step":  0.5,
-    "cycle_min":   2.0,
-    "cycle_max":   30.0,
-    "cycle_step":  4.0,
+    "water_step":     0.5,
+    "crust_disturb":  0.3,
+    "cycle_min":      2.0,
+    "cycle_max":      30.0,
+    "cycle_step":     4.0,
 }
 
 # Whale joystick steering: which axes drive the whale, deadzone, orientation.
@@ -230,19 +236,21 @@ class ArcadeDaemon:
         # cancels exactly what the press added, mirroring the stock
         # GlobalWaterTool (hold to fill, let go to stop). This replaces the old
         # ratchet, where each press latched the addWater rate up with no off.
-        if action in ("add_water", "reduce_water"):
+        if action in ("add_water", "reduce_water", "add_water_gentle"):
             step = f"{p['water_step']:.3g}"
-            opening = "+" if action == "add_water" else "-"
-            closing = "-" if action == "add_water" else "+"
+            add_action = action in ("add_water", "add_water_gentle")
+            cmd = "addWaterGentle" if action == "add_water_gentle" else "addWater"
+            opening = "+" if add_action else "-"
+            closing = "-" if add_action else "+"
             if pressed:
                 self._water_held.add(number)
-                self._sender.send(f"addWater {opening}{step}")
+                self._sender.send(f"{cmd} {opening}{step}")
             elif number in self._water_held:
                 # Only cancel a press we actually saw, so a stray release (e.g.
                 # a press dropped during the reconnect settle window) can't leak
                 # an uncanceled drain/fill.
                 self._water_held.discard(number)
-                self._sender.send(f"addWater {closing}{step}")
+                self._sender.send(f"{cmd} {closing}{step}")
             return
 
         # All other actions fire on press only.
@@ -258,6 +266,12 @@ class ArcadeDaemon:
             self._cycle_speed_down()
         elif action == "wave_burst":
             self._sender.send("waveBurst 1.0")
+        elif action == "reset":
+            self._sender.send("worldReset")
+        elif action == "crust_disturb":
+            self._sender.send(f"crustDisturb {p['crust_disturb']:.3g}")
+        elif action == "physarum_preset":
+            self._sender.send("physarumPreset")
         else:
             log.warning("unknown action: %s", action)
 
@@ -272,6 +286,8 @@ class ArcadeDaemon:
                 self._sender.send(f"addWater -{step}")
             elif action == "reduce_water":
                 self._sender.send(f"addWater +{step}")
+            elif action == "add_water_gentle":
+                self._sender.send(f"addWaterGentle -{step}")
         self._water_held.clear()
 
     def poll_steer(self, now: float):
@@ -572,6 +588,14 @@ def run_selftest():
         f"reduce_water press+release fail: {mock.log}"
     print("PASS  reduce_water hold → -0.5 on press, +0.5 on release (nets zero)")
 
+    # --- add_water_gentle is spring-loaded too ---
+    mock.log.clear()
+    feed(BUTTON, 10, 1)
+    feed(BUTTON, 10, 0)
+    assert mock.log == ["addWaterGentle +0.5", "addWaterGentle -0.5"], \
+        f"add_water_gentle press+release fail: {mock.log}"
+    print("PASS  add_water_gentle hold → +0.5 on press, -0.5 on release (nets zero)")
+
     # --- release with no matching press is silent (no stray drain/fill) ---
     mock.log.clear()
     feed(BUTTON, 2, 0)   # button 2 is not currently held
@@ -588,11 +612,40 @@ def run_selftest():
     assert daemon._water_held == set(), "held set should be empty after release_all"
     print("PASS  reconnect cancels held faucet → addWater -0.5")
 
+    # --- reconnect cancels a still-held gentle faucet too ---
+    mock.log.clear()
+    feed(BUTTON, 10, 1)             # press and hold add_water_gentle
+    assert mock.log == ["addWaterGentle +0.5"], f"held gentle press fail: {mock.log}"
+    mock.log.clear()
+    daemon._release_all_water()    # simulate a disconnect while held
+    assert mock.log == ["addWaterGentle -0.5"], \
+        f"reconnect should cancel held gentle faucet: {mock.log}"
+    assert daemon._water_held == set(), "held set should be empty after gentle release_all"
+    print("PASS  reconnect cancels held gentle faucet → addWaterGentle -0.5")
+
     # --- wave_burst (button 6) ---
     mock.log.clear()
     feed(BUTTON, 6, 1)
     assert mock.log == ["waveBurst 1.0"], f"wave_burst fail: {mock.log}"
     print("PASS  wave_burst → waveBurst 1.0")
+
+    # --- reset (button 7) ---
+    mock.log.clear()
+    feed(BUTTON, 7, 1)
+    assert mock.log == ["worldReset"], f"reset fail: {mock.log}"
+    print("PASS  reset → worldReset")
+
+    # --- crust_disturb (button 8) ---
+    mock.log.clear()
+    feed(BUTTON, 8, 1)
+    assert mock.log == ["crustDisturb 0.3"], f"crust_disturb fail: {mock.log}"
+    print("PASS  crust_disturb → crustDisturb 0.3")
+
+    # --- physarum_preset (button 9) ---
+    mock.log.clear()
+    feed(BUTTON, 9, 1)
+    assert mock.log == ["physarumPreset"], f"physarum_preset fail: {mock.log}"
+    print("PASS  physarum_preset → physarumPreset")
 
     # --- cycle_faster: first press enables at cycle_min ---
     mock.log.clear()

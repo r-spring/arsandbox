@@ -30,6 +30,7 @@ General Public License for more details.
 
 #include "TextureTracker.h"
 #include "WaterTable2.h"
+#include "PhysarumField.h"
 #include "ShaderHelper.h"
 
 /**************************************
@@ -64,6 +65,8 @@ CrustField::CrustField(const Size& sSize,const WaterTable2* sWaterTable)
 	 bloomTime(4.0f),
 	 disturbThreshold(0.3f),
 	 emaAlpha(0.05f),
+	 physarumField(0),
+	 slimeSuppress(1.5f),
 	 numStepsPerFrame(1),
 	 enabled(true),
 	 resetVersion(1) // Starts ahead of DataItem's 0 so the state is cleared on the first step
@@ -136,7 +139,7 @@ void CrustField::initContext(GLContextData& contextData) const
 	dataItem->updateShader.addShader(compileVertexShader("CrustFieldShader"));
 	dataItem->updateShader.addShader(compileFragmentShader("CrustUpdateShader"));
 	dataItem->updateShader.link();
-	dataItem->updateShader.setNumUniforms(9);
+	dataItem->updateShader.setNumUniforms(11);
 	dataItem->updateShader.setUniformLocation("crustSampler");
 	dataItem->updateShader.setUniformLocation("bathymetrySampler");
 	dataItem->updateShader.setUniformLocation("quantitySampler");
@@ -146,6 +149,8 @@ void CrustField::initContext(GLContextData& contextData) const
 	dataItem->updateShader.setUniformLocation("emaAlpha");
 	dataItem->updateShader.setUniformLocation("bandCenter");
 	dataItem->updateShader.setUniformLocation("bandHalfWidth");
+	dataItem->updateShader.setUniformLocation("physarumSampler");
+	dataItem->updateShader.setUniformLocation("slimeSuppress");
 	}
 
 void CrustField::setElevationRange(GLfloat newMin,GLfloat newMax)
@@ -254,6 +259,17 @@ void CrustField::runSteps(GLContextData& contextData,TextureTracker& textureTrac
 		dataItem->updateShader.uploadUniform(emaAlpha);
 		dataItem->updateShader.uploadUniform(bandCenter);
 		dataItem->updateShader.uploadUniform(bandHalfWidth);
+		if(physarumField!=0)
+			{
+			dataItem->updateShader.uploadUniform(physarumField->bindStateTexture(contextData,textureTracker,false));
+			dataItem->updateShader.uploadUniform(slimeSuppress);
+			}
+		else
+			{
+			/* No slime field: bind a harmless texture and disable the coupling */
+			dataItem->updateShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->stateTextures[dataItem->current]));
+			dataItem->updateShader.uploadUniform(GLfloat(0.0f));
+			}
 
 		/* Draw a full-screen quad in normalized device coordinates: */
 		glBegin(GL_QUADS);

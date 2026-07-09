@@ -208,8 +208,6 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    GlobalWaterTool.cpp \
                    LocalWaterTool.cpp \
                    SandSculptTool.cpp \
-                   DEM.cpp \
-                   DEMTool.cpp \
                    Sandbox.cpp
 
 $(SARNDBOX_SOURCES:%.cpp=$(OBJDIR)/%.o): | $(DEPDIR)/config

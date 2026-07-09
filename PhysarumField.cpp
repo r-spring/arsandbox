@@ -88,16 +88,21 @@ void PhysarumField::setNodes(const std::vector<Physarum::Node>& nodes)
 	sim.setNodes(nodes);
 	}
 
+void PhysarumField::setLookParams(unsigned int numAgents,double sensorAngle,double sensorDist,double turnRatePerSecond,double speedPerSecond,double depositPerSecond,double decayPerSecond,double diffusePerSecond)
+	{
+	sim.setLookParams(numAgents,sensorAngle,sensorDist,turnRatePerSecond,speedPerSecond,depositPerSecond,decayPerSecond,diffusePerSecond);
+	}
+
 void PhysarumField::clear(void)
 	{
 	sim.clear();
 	}
 
-void PhysarumField::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged)
+void PhysarumField::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* crustBloom,double crustSuppress)
 	{
 	if(!enabled)
 		return;
-	sim.step(dt,elevation,elevW,elevH,waterDepth,waterW,waterH,terrainChanged);
+	sim.step(dt,elevation,elevW,elevH,waterDepth,waterW,waterH,terrainChanged,crustBloom,crustSuppress);
 	}
 
 void PhysarumField::updateTexture(GLContextData& contextData) const

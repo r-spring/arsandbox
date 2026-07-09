@@ -15,3 +15,4 @@ reaction_profile 0.05 0.78 0.88 0.72 0.90 1.00 0.20 0.88 0.18 "rdRegime custom 0
 send "waveBurst 1.2"
 send "colorCycle 13 30"
 send "useContourLines off"
+send "physarumColor 0.10 0.73 1.00 0.22 0.08 0.55"
