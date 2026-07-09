@@ -183,6 +183,7 @@ New control-pipe command `worldLabel <text…>` (remaining tokens joined; no arg
 | Geology | `dippingBed <a b c d>` · `foldedDippingBed <…>` · `dippingBedThickness <v>` |
 | CrustField | `crust on\|off` · `crustReset` · `crustBand <centerCm> <widthCm>` · `crustBloomTime <sec>` · `crustDisturb <cm>` |
 | Abyss game | `abyss on\|off` · `abyssReset` · `abyssSeaLevel <cm> [draftCm]` · `spawnWhale` · `spawnKraken` |
+| Easter eggs | `eggs on\|off` (enable/disable every egg predicate at once) · `eggStatus` (logs each egg's lifecycle state — armed/cooldown/waiting-clear/holding/disabled — for Volcano/TwinPeaks/Lagoon/Flat/DeepDig) · `eggFire <0-4>` (manually dispatches an egg's payoff by id, bypassing the predicate/lifecycle, for testing) — cfg knobs (`eggsEnabled eggScanInterval eggCraterRimRadius eggCraterMinDepth eggCraterMinRelief eggDeepDigThreshold eggFlatHold`) are documented commented-out in `etc/SARndbox.cfg`. |
 | Sculpting | `sculptAt <px> <py> <deltaCm> [radiusCm]` · `sculptReset` |
 | Reaction-diffusion | `rd <on\|off>` (freeze; last pattern stays — use `rdClear` to wipe) · `rdSeed [x y [r]]` (no args = random interior spot; **explicit coords are passed unchecked in this build** — the clamp+warn from `1a91887` is rd-tree only) · `rdClear` · `rdRange <lowCm> <highCm>` (rejects hi ≤ lo) · `rdSpeed <substeps>` (clamped 1–64). All rd\* verbs are silent no-ops when the water sim is off (`waterSpeed<=0` → `reactionField` never constructed). |
 
