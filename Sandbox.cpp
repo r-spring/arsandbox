@@ -3728,7 +3728,7 @@ void Sandbox::frame(void)
 							{
 							Eggs::EggEvent e;
 							e.id=Eggs::EggId(id);
-							e.x=320.0f; e.y=240.0f; e.x2=e.y2=0.0f; e.value=0.0f;
+							e.x=320.0f; e.y=240.0f; e.x2=e.y2=0.0f; e.value=e.value2=0.0f;
 							dispatchEggPayoff(e);
 							}
 						}

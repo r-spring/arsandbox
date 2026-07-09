@@ -96,10 +96,10 @@ enum EggId { EggVolcano=0,EggTwinPeaks,EggLagoon,EggFlat,EggDeepDig,NumEggs };
 struct EggEvent
 	{
 	EggId id;
-	float x,y;      /* primary location, grid cells (Flat: grid center) */
-	float x2,y2;    /* secondary location (TwinPeaks peak b), else 0 */
-	float value;    /* crater depth / lagoon area / min elev / 0 */
-	float value2;   /* Volcano only: rim elevation (crust band center), else 0 */
+	float x=0.0f,y=0.0f;      /* primary location, grid cells (Flat: grid center) */
+	float x2=0.0f,y2=0.0f;    /* secondary location (TwinPeaks peak b), else 0 */
+	float value=0.0f;    /* crater depth / lagoon area / min elev / 0 */
+	float value2=0.0f;   /* Volcano only: rim elevation (crust band center), else 0 */
 	std::vector<std::pair<int,int> > shore; /* Lagoon only */
 	};
 

@@ -43,7 +43,7 @@ struct Shockwave
 	double baseAmplitude; // Peak amplitude at spawn (already scaled by bump strength)
 	double lifetime;      // Seconds until fully faded
 	float color[3];       // Glow color RGB (0..1)
-	bool waterless;       // True for visual-only rings (easter eggs): the water-pulse render path skips them; the surface glow is unaffected
+	bool waterless=false; // True for visual-only rings (easter eggs): the water-pulse render path skips them; the surface glow is unaffected
 
 	/* Current ring radius: speed*age, clamped to maxRadius. */
 	double radiusAt(double t) const;
