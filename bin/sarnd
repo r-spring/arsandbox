@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+###############################################################################
+# sarnd — send a control-pipe command to the running SARndbox from anywhere.
+#
+# Usage:   sarnd <command...>          e.g.  sarnd waterColor 0 0 1
+#                                            sarnd eggStatus
+# Pipe resolution order:
+#   1. $SARNDBOX_PIPE (explicit override)
+#   2. ~/src/arsandbox-5.1/bin/pipe.fifo   (live rig checkout)
+#   3. ~/Dev Stuff/arsandbox/bin/pipe.fifo (dev checkout / synth runs)
+# The write is wrapped in a 2 s timeout: a FIFO with no reader blocks forever,
+# so a timeout means SARndbox is (probably) not running.
+###############################################################################
+set -euo pipefail
+
+PIPE="${SARNDBOX_PIPE:-}"
+if [ -z "$PIPE" ]; then
+	for c in "$HOME/src/arsandbox-5.1/bin/pipe.fifo" "$HOME/Dev Stuff/arsandbox/bin/pipe.fifo"; do
+		if [ -p "$c" ]; then
+			PIPE="$c"
+			break
+		fi
+	done
+fi
+
+if [ -z "$PIPE" ] || [ ! -p "$PIPE" ]; then
+	echo "sarnd: no pipe.fifo found (searched ~/src/arsandbox-5.1 and ~/Dev Stuff/arsandbox; set SARNDBOX_PIPE to override)" >&2
+	exit 1
+fi
+
+if [ $# -lt 1 ]; then
+	echo "usage: sarnd <command...>   (e.g. 'sarnd colorMap HeightColorMap.cpt', 'sarnd eggStatus')" >&2
+	exit 2
+fi
+
+if ! timeout 2 bash -c 'printf "%s\n" "$1" > "$2"' _ "$*" "$PIPE"; then
+	echo "sarnd: write timed out — is SARndbox running? (pipe: $PIPE)" >&2
+	exit 3
+fi
