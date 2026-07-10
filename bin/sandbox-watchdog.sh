@@ -15,6 +15,10 @@ APP_LOG_WAS_SET=0
 [ "${APP_LOG+x}" ] && APP_LOG_WAS_SET=1
 APP_LOG="${APP_LOG:-/tmp/sandbox-watchdog-app.log}"
 WATCHDOG_LOG="${WATCHDOG_LOG:-/tmp/sandbox-watchdog.log}"
+# Kinect stream health: N new "Error submitting USB transfer" lines in one
+# check cycle = camera dying inside a responsive app -> restart.
+KINECT_ERR_THRESHOLD="${KINECT_ERR_THRESHOLD:-3}"
+KINECT_ERR_PATTERN="Error submitting USB transfer"
 
 set -u
 set -o pipefail
@@ -424,6 +428,20 @@ one_cycle_dry_run() {
 	print_status
 }
 
+KINECT_ERR_SEEN=0
+KINECT_ERR_NEW=0
+
+check_kinect_health() {
+	# True (0) when the Kinect stream is failing: counts NEW error lines
+	# since the previous cycle. Self-heals across log truncation (relaunch).
+	local total
+	total="$(grep -c -- "$KINECT_ERR_PATTERN" "$APP_LOG" 2>/dev/null || echo 0)"
+	KINECT_ERR_NEW=$((total - KINECT_ERR_SEEN))
+	[ "$KINECT_ERR_NEW" -lt 0 ] && KINECT_ERR_NEW=0
+	KINECT_ERR_SEEN="$total"
+	[ "$KINECT_ERR_NEW" -ge "$KINECT_ERR_THRESHOLD" ]
+}
+
 main_loop() {
 	local pids pid count now launch_at boot_until consecutive_probe_fails consecutive_launch_fails restore_done first_start elapsed sleep_for
 
@@ -523,6 +541,16 @@ main_loop() {
 		write_state "$pid"
 
 		if [ "$LAST_PROBE_RESULT" = "ok" ]; then
+			if [ "$APP_LOG_KNOWN" -eq 1 ] && check_kinect_health; then
+				log_line "KINECT STREAM FAILING: $KINECT_ERR_NEW new USB transfer errors in one cycle (threshold $KINECT_ERR_THRESHOLD)"
+				log_postmortem "$pid"
+				restart_path "kinect stream failure"
+				launch_at="$(date +%s)"
+				boot_until=$((launch_at + BOOT_GRACE))
+				restore_done=0
+				KINECT_ERR_SEEN=0
+				continue
+			fi
 			consecutive_probe_fails=0
 			log_line "probe ok: $LAST_PROBE_DETAIL"
 			sleep "$CHECK_INTERVAL"
