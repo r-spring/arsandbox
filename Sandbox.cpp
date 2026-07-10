@@ -3751,6 +3751,23 @@ void Sandbox::frame(void)
 					if(tokens.size()==2&&eggEngine!=0)
 						for(int i=0;i<Eggs::NumEggs;++i)
 							eggEngine->setEnabled(Eggs::EggId(i),isToken(tokens[1],"on"));
+
+					/* eggs on|off <id> — enable/disable a single egg predicate */
+					else if(tokens.size()==3&&eggEngine!=0&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						{
+						int id=atoi(tokens[2].c_str());
+						if(id>=0&&id<Eggs::NumEggs)
+							eggEngine->setEnabled(Eggs::EggId(id),isToken(tokens[1],"on"));
+						}
+
+					/* eggs only <id> — enable exactly one egg predicate, disable the rest */
+					else if(tokens.size()==3&&eggEngine!=0&&isToken(tokens[1],"only"))
+						{
+						int id=atoi(tokens[2].c_str());
+						if(id>=0&&id<Eggs::NumEggs)
+							for(int i=0;i<Eggs::NumEggs;++i)
+								eggEngine->setEnabled(Eggs::EggId(i),i==id);
+						}
 					}
 				else if(isToken(tokens[0],"eggStatus"))
 					{
