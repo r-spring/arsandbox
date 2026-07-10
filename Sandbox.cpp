@@ -880,6 +880,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		toyCfg.renderEveryN=1U;
 	else if(toyCfg.renderEveryN>30U)
 		toyCfg.renderEveryN=30U;
+	toyCfg.elevMin=cfg.retrieveValue<float>("./shadertoyElevMin",-10.0f);
+	toyCfg.elevMax=cfg.retrieveValue<float>("./shadertoyElevMax",15.0f);
+	toyCfg.waterMaxDepth=cfg.retrieveValue<float>("./shadertoyWaterMaxDepth",1.0f);
+	toyCfg.waterFlowScale=cfg.retrieveValue<float>("./shadertoyWaterFlowScale",1.0f);
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
 	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
@@ -1324,6 +1328,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	snowMelt*=sf;
 	evaporationRate*=sf;
 	demDistScale*=sf;
+	toyCfg.elevMin*=GLfloat(sf);
+	toyCfg.elevMax*=GLfloat(sf);
+	toyCfg.waterMaxDepth*=GLfloat(sf);
+	toyCfg.waterFlowScale*=GLfloat(sf);
 
 	/* Geometric and speed fistbump/wave parameters live in world units and scale with the scale factor like rainStrength: */
 	fistHandMatchDist*=sf;

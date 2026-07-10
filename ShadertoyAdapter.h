@@ -77,6 +77,9 @@ class ShadertoyAdapter:public GLObject
 		MouseMode mouseMode; // How iMouse is populated
 		ChannelSource channels[4]; // Sources for iChannel0..3
 		unsigned int renderEveryN; // Frame skip interval
+		float elevMin,elevMax; // Elevation normalization range in world units
+		float waterMaxDepth; // Water depth normalization scale in world units
+		float waterFlowScale; // Water partial-discharge normalization scale
 		
 		/* Constructors and destructors: */
 		Config(void);
@@ -87,13 +90,14 @@ class ShadertoyAdapter:public GLObject
 		{
 		/* Elements: */
 		public:
-		GLuint outputTexture; // GL_TEXTURE_2D color output
+		GLuint outputTextures[2]; // Ping-pong GL_TEXTURE_2D color outputs
+		int currentOutput; // Index of most recently completed output texture
 		GLuint blackTexture; // Shared per-context 1x1 black GL_TEXTURE_2D
 		GLuint noiseTexture; // Shared per-context 256x256 RGBA8 noise GL_TEXTURE_2D
 		GLuint channelTextures[4]; // Bridge output textures for sandbox channels
 		GLuint boundChannelTextures[4]; // Textures currently bound to iChannel0..3
 		unsigned int channelWidths[4],channelHeights[4]; // Bound channel dimensions
-		GLuint framebufferObject; // Frame buffer targeting outputTexture or a channel texture
+		GLuint framebufferObject; // Frame buffer targeting an output texture or a channel texture
 		Shader toyShader; // Generated Shadertoy wrapper shader
 		Shader channelBridgeShader; // Rectangle/source -> normalized 2D bridge
 		unsigned int compiledVersion; // Source version most recently attempted in this context
@@ -101,7 +105,7 @@ class ShadertoyAdapter:public GLObject
 		bool shaderValid; // Flag whether toyShader contains a usable program
 		bool bridgeShaderValid; // Flag whether channelBridgeShader contains a usable program
 		bool framebufferComplete; // Flag whether output FBO setup succeeded
-		bool rendered; // Flag whether outputTexture contains a rendered toy frame
+		bool rendered; // Flag whether the current output texture contains a rendered toy frame
 		
 		/* Constructors and destructors: */
 		DataItem(void);

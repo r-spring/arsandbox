@@ -17,8 +17,9 @@ the Augmented Reality Sandbox (SARndbox).
 uniform sampler2DRect sourceRectSampler;
 uniform vec2 sourceSize;          // Rectangle texture size in texels
 uniform int sourceKind;           // 0=bathymetry, 1=water quantity, etc.
-uniform vec2 normalizationRange;  // min/max used for scalar normalization
+uniform vec2 normalizationRange;  // kind 0: min/max elevation; kind 1: x=flow scale, y=max depth
 uniform vec2 outputSize;          // Destination texture size in pixels
+uniform sampler2DRect bathymetryRectSampler;
 
 float normalizeScalar(float v)
 	{
@@ -45,11 +46,16 @@ void main()
 	else if(sourceKind==1)
 		{
 		/* Water quantity channel.
-		   R = water depth normalized
-		   G/B = flow or momentum normalized around 0.5
+		   source.r = water surface height w, source.gb = partial discharges hu,hv.
+		   R = water depth normalized by normalizationRange.y
+		   G/B = flow normalized by normalizationRange.x and centered around 0.5
 		   A = 1 */
-		float depth=normalizeScalar(raw.r);
-		gl_FragColor=vec4(depth,raw.g*0.5+0.5,raw.b*0.5+0.5,1.0);
+		float bathymetry=texture2DRect(bathymetryRectSampler,src-vec2(0.5,0.5)).r;
+		float maxDepth=max(normalizationRange.y,0.0001);
+		float flowScale=max(abs(normalizationRange.x),0.0001);
+		float depth=clamp((raw.r-bathymetry)/maxDepth,0.0,1.0);
+		vec2 flow=clamp(raw.gb*0.5/flowScale+vec2(0.5,0.5),vec2(0.0,0.0),vec2(1.0,1.0));
+		gl_FragColor=vec4(depth,flow,1.0);
 		}
 	else
 		{

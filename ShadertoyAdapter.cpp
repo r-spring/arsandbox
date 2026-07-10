@@ -254,7 +254,10 @@ ShadertoyAdapter::Config::Config(void)
 	 opacity(0.65f),
 	 blendMode(BLEND_SCREEN),
 	 mouseMode(MOUSE_FIXED_CENTER),
-	 renderEveryN(1)
+	 renderEveryN(1),
+	 elevMin(-10.0f),elevMax(15.0f),
+	 waterMaxDepth(1.0f),
+	 waterFlowScale(1.0f)
 	{
 	channels[0]=CHANNEL_NOISE;
 	channels[1]=CHANNEL_BATHYMETRY;
@@ -267,12 +270,15 @@ Methods of class ShadertoyAdapter::DataItem:
 ********************************************/
 
 ShadertoyAdapter::DataItem::DataItem(void)
-	:outputTexture(0),blackTexture(0),noiseTexture(0),
+	:currentOutput(0),
+	 blackTexture(0),noiseTexture(0),
 	 framebufferObject(0),
 	 compiledVersion(0),
 	 width(0),height(0),
 	 shaderValid(false),bridgeShaderValid(false),framebufferComplete(false),rendered(false)
 	{
+	outputTextures[0]=0;
+	outputTextures[1]=0;
 	for(int i=0;i<4;++i)
 		{
 		channelTextures[i]=0;
@@ -285,7 +291,7 @@ ShadertoyAdapter::DataItem::DataItem(void)
 ShadertoyAdapter::DataItem::~DataItem(void)
 	{
 	/* Release all allocated OpenGL resources: */
-	glDeleteTextures(1,&outputTexture);
+	glDeleteTextures(2,outputTextures);
 	glDeleteTextures(1,&blackTexture);
 	glDeleteTextures(1,&noiseTexture);
 	glDeleteTextures(4,channelTextures);
@@ -344,14 +350,21 @@ void ShadertoyAdapter::initContext(GLContextData& contextData) const
 	initBlackTexture(dataItem->blackTexture);
 	initNoiseTexture(dataItem->noiseTexture);
 	
-	/* Create the output texture: */
-	glGenTextures(1,&dataItem->outputTexture);
-	glBindTexture(GL_TEXTURE_2D,dataItem->outputTexture);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,dataItem->width,dataItem->height,0,GL_RGBA,GL_UNSIGNED_BYTE,0);
+	/* Create the ping-pong output textures, initialized to black for feedback bootstrapping. */
+	GLubyte* zeroPixels=new GLubyte[dataItem->width*dataItem->height*4];
+	for(unsigned int i=0;i<dataItem->width*dataItem->height*4;++i)
+		zeroPixels[i]=0;
+	glGenTextures(2,dataItem->outputTextures);
+	for(int i=0;i<2;++i)
+		{
+		glBindTexture(GL_TEXTURE_2D,dataItem->outputTextures[i]);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,dataItem->width,dataItem->height,0,GL_RGBA,GL_UNSIGNED_BYTE,zeroPixels);
+		}
+	delete[] zeroPixels;
 	
 	/* Create bridge textures for sandbox-backed iChannels: */
 	glGenTextures(4,dataItem->channelTextures);
@@ -376,7 +389,7 @@ void ShadertoyAdapter::initContext(GLContextData& contextData) const
 	/* Create the output frame buffer: */
 	glGenFramebuffersEXT(1,&dataItem->framebufferObject);
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,dataItem->framebufferObject);
-	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->outputTexture,0);
+	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->outputTextures[dataItem->currentOutput],0);
 	glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
 	glReadBuffer(GL_NONE);
 	
@@ -395,12 +408,13 @@ void ShadertoyAdapter::initContext(GLContextData& contextData) const
 		dataItem->channelBridgeShader.addShader(compileVertexShader("ShadertoyFullscreen"));
 		dataItem->channelBridgeShader.addShader(compileFragmentShader("ShadertoyChannelBridge"));
 		dataItem->channelBridgeShader.link();
-		dataItem->channelBridgeShader.setNumUniforms(5);
+		dataItem->channelBridgeShader.setNumUniforms(6);
 		dataItem->channelBridgeShader.setUniformLocation("sourceRectSampler");
 		dataItem->channelBridgeShader.setUniformLocation("sourceSize");
 		dataItem->channelBridgeShader.setUniformLocation("sourceKind");
 		dataItem->channelBridgeShader.setUniformLocation("normalizationRange");
 		dataItem->channelBridgeShader.setUniformLocation("outputSize");
+		dataItem->channelBridgeShader.setUniformLocation("bathymetryRectSampler");
 		dataItem->bridgeShaderValid=true;
 		}
 	catch(const std::exception& err)
@@ -599,6 +613,12 @@ void ShadertoyAdapter::updateChannelTextures(GLContextData& contextData,TextureT
 			dataItem->channelWidths[channel]=256;
 			dataItem->channelHeights[channel]=256;
 			}
+		else if(source==CHANNEL_PREVIOUS)
+			{
+			dataItem->boundChannelTextures[channel]=dataItem->outputTextures[dataItem->currentOutput];
+			dataItem->channelWidths[channel]=dataItem->width;
+			dataItem->channelHeights[channel]=dataItem->height;
+			}
 		else if(source==CHANNEL_BATHYMETRY&&waterTable!=0&&dataItem->bridgeShaderValid)
 			{
 			glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->channelTextures[channel],0);
@@ -610,8 +630,30 @@ void ShadertoyAdapter::updateChannelTextures(GLContextData& contextData,TextureT
 			dataItem->channelBridgeShader.uploadUniform(waterTable->bindBathymetryTexture(contextData,textureTracker,true));
 			dataItem->channelBridgeShader.uploadUniform(GLfloat(waterTable->getBathymetrySize(0)),GLfloat(waterTable->getBathymetrySize(1)));
 			dataItem->channelBridgeShader.uploadUniform(GLint(0));
-			dataItem->channelBridgeShader.uploadUniform(GLfloat(waterTable->getDomain().min[2]),GLfloat(waterTable->getDomain().max[2]));
+			dataItem->channelBridgeShader.uploadUniform(GLfloat(config.elevMin),GLfloat(config.elevMax));
 			dataItem->channelBridgeShader.uploadUniform(GLfloat(dataItem->width),GLfloat(dataItem->height));
+			dataItem->channelBridgeShader.uploadUniform(waterTable->bindBathymetryTexture(contextData,textureTracker,true));
+
+			drawFullscreenQuad();
+
+			dataItem->boundChannelTextures[channel]=dataItem->channelTextures[channel];
+			dataItem->channelWidths[channel]=dataItem->width;
+			dataItem->channelHeights[channel]=dataItem->height;
+			}
+		else if(source==CHANNEL_WATER&&waterTable!=0&&dataItem->bridgeShaderValid)
+			{
+			glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->channelTextures[channel],0);
+			glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
+
+			dataItem->channelBridgeShader.use();
+			textureTracker.reset();
+
+			dataItem->channelBridgeShader.uploadUniform(waterTable->bindQuantityTexture(contextData,textureTracker,true));
+			dataItem->channelBridgeShader.uploadUniform(GLfloat(waterTable->getSize()[0]),GLfloat(waterTable->getSize()[1]));
+			dataItem->channelBridgeShader.uploadUniform(GLint(1));
+			dataItem->channelBridgeShader.uploadUniform(GLfloat(config.waterFlowScale),GLfloat(config.waterMaxDepth));
+			dataItem->channelBridgeShader.uploadUniform(GLfloat(dataItem->width),GLfloat(dataItem->height));
+			dataItem->channelBridgeShader.uploadUniform(waterTable->bindBathymetryTexture(contextData,textureTracker,true));
 			
 			drawFullscreenQuad();
 			
@@ -633,7 +675,7 @@ void ShadertoyAdapter::updateChannelTextures(GLContextData& contextData,TextureT
 	Shader::unuse();
 	
 	/* Restore adapter output attachment and previous OpenGL state: */
-	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->outputTexture,0);
+	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->outputTextures[dataItem->currentOutput],0);
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,currentFrameBuffer);
 	glPopAttrib();
 	}
@@ -673,7 +715,8 @@ void ShadertoyAdapter::renderFrame(GLContextData& contextData,TextureTracker& te
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT,&currentFrameBuffer);
 	
 	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,dataItem->framebufferObject);
-	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->outputTexture,0);
+	int writeOutput=1-dataItem->currentOutput;
+	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT,GL_COLOR_ATTACHMENT0_EXT,GL_TEXTURE_2D,dataItem->outputTextures[writeOutput],0);
 	glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
 	glViewport(0,0,dataItem->width,dataItem->height);
 	glDisable(GL_DEPTH_TEST);
@@ -730,6 +773,7 @@ void ShadertoyAdapter::renderFrame(GLContextData& contextData,TextureTracker& te
 	
 	drawFullscreenQuad();
 	dataItem->rendered=true;
+	dataItem->currentOutput=writeOutput;
 	
 	/* Uninstall the shader and restore OpenGL state: */
 	Shader::unuse();
@@ -742,7 +786,7 @@ GLint ShadertoyAdapter::bindOutputTexture(GLContextData& contextData,TextureTrac
 	/* Get the data item: */
 	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
 	
-	GLuint texture=(!config.enabled||!dataItem->rendered)?dataItem->blackTexture:dataItem->outputTexture;
+	GLuint texture=(!config.enabled||!dataItem->rendered)?dataItem->blackTexture:dataItem->outputTextures[dataItem->currentOutput];
 	GLint textureUnit=textureTracker.bindTexture(GL_TEXTURE_2D,texture);
 	
 	GLint filter=linearSampling?GL_LINEAR:GL_NEAREST;
