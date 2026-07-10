@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap InvertedNeon.cpt"
 send "worldLabel Inverted Neon"
-water_profile 0.02 0.00 0.08 0.95 0.05 0.55 1.40 0.988 0.34 0.24 -0.12 0.24
+water_profile 0.02 0.00 0.08 0.95 0.05 0.55 1.40 0.988 0.34 0.24 -0.12 0.12
 send "crust off"
 send "toy off"
 send "physarum off"

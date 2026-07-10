@@ -29,7 +29,7 @@
     "p": "physarum_preset"
   },
   "params": {
-    "water_step": 0.5,
+    "water_step": 0.25,
     "drain_step": 2.0,
     "crust_disturb": 0.3,
     "cycle_min": 2.0,
