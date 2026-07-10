@@ -308,6 +308,9 @@ class Sandbox:public Vrui::Application,public GLObject
 	bool shadertoyWorldToToyPixels(double wx,double wy,GLfloat& tx,GLfloat& ty) const; // Maps world xy into Shadertoy output pixels
 	void noteShadertoyFistBump(const FistBump::BumpEvent& event) const; // Updates Shadertoy iMouse for accepted fist/wave events
 	void updateShadertoyMouseFromInputs(void) const; // Populates Shadertoy iMouse from the configured live input mode
+	void updateHeartsTrigger(double now); // Detects the four-fists-center celebration gesture
+	void fireHeartsPayoff(double wx,double wy,double now); // Starts the Hearts Shadertoy payoff at a world-space position
+	void restoreHeartsPayoff(double now); // Restores the cached Shadertoy state after the Hearts payoff expires
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);
 	static void eggReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Flags eggGridsFresh once the egg grids have been read back (mirrors physarumReadBackCallback)
@@ -321,6 +324,23 @@ class Sandbox:public Vrui::Application,public GLObject
 	const AddWaterFunction* addGlobalWaterFunction; // Full-domain faucet/drain render function
 	bool fistBumpEnabled; // Whether the fistbump energy-wave feature is active
 	bool handHalosEnabled; // Whether tracked hands get glowing halo rings (uses spare shockwave slots)
+	bool heartsEnabled; // Whether the four-fists-center Hearts Shadertoy celebration is active
+	int heartsMinFists; // Minimum qualifying fist tracks required for the Hearts trigger
+	double heartsFistConfidence; // Minimum fist confidence for a track to qualify
+	double heartsGroupRadius; // Max distance from every qualifying fist to the group centroid (world units)
+	double heartsCenterRadius; // Max distance from the group centroid to the water-domain center (world units)
+	double heartsHoldSec; // Seconds the group condition must hold before firing
+	double heartsCooldownSec; // Seconds between automatic Hearts payoffs
+	double heartsDurationSec; // Seconds before restoring the previous Shadertoy state
+	float heartsOpacity; // Shadertoy opacity applied while Hearts is active
+	double heartsHoldStartTime; // First frame time of the current qualifying hold; <0 means inactive
+	double heartsLastFireTime; // Last automatic Hearts trigger time
+	double heartsRestoreTime; // Deadline for restoring cached Shadertoy state; <=0 means inactive
+	bool heartsSavedEnabled; // Cached Shadertoy enabled state before Hearts payoff
+	float heartsSavedOpacity; // Cached Shadertoy opacity before Hearts payoff
+	std::string heartsSavedShaderName; // Cached Shadertoy shader before Hearts payoff
+	bool heartsMouseValid; // True while a Hearts payoff owns the Shadertoy iMouse origin
+	GLfloat heartsMouseX,heartsMouseY; // Cached Hearts payoff origin in Shadertoy pixels
 	GLfloat waveRingWidth; // Cached shockwave ring half-width for the shader/water push
 	GLfloat waveWaterStrength; // Decoupled, sf-scaled water-injection strength for shockwave rings
 	GLfloat globalWaterRate; // Persistent global add/remove rate for the addWater faucet/drain command

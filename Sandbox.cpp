@@ -792,7 +792,10 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
-	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
+	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),
+	 heartsEnabled(true),heartsMinFists(4),heartsFistConfidence(0.55),heartsGroupRadius(14.0),heartsCenterRadius(25.0),heartsHoldSec(0.4),heartsCooldownSec(15.0),heartsDurationSec(12.0),heartsOpacity(0.9f),
+	 heartsHoldStartTime(-1.0),heartsLastFireTime(-1.0e30),heartsRestoreTime(0.0),heartsSavedEnabled(false),heartsSavedOpacity(0.0f),
+	 heartsMouseValid(false),heartsMouseX(0.0f),heartsMouseY(0.0f),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),crustBloomCPU(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),crustBloomNextReadTime(0.0),crustBloomReady(false),
 	 eggEngine(0),eggScanInterval(0.75),eggBathymetry(0),eggWaterLevel(0),eggWaterDepth(0),eggNextScanTime(0.0),eggGridsFresh(false),
 	 eggVolcanoRevertTime(0.0),eggFlatRevertTime(0.0),eggKrakenDespawnTime(0.0),eggPulseNextTime(0.0),eggPulseCount(0),
@@ -869,6 +872,15 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
 	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
+	heartsEnabled=cfg.retrieveValue<bool>("./heartsEnabled",true);
+	heartsMinFists=cfg.retrieveValue<int>("./heartsMinFists",4);
+	heartsFistConfidence=cfg.retrieveValue<double>("./heartsFistConfidence",0.55);
+	heartsGroupRadius=cfg.retrieveValue<double>("./heartsGroupRadius",14.0);
+	heartsCenterRadius=cfg.retrieveValue<double>("./heartsCenterRadius",25.0);
+	heartsHoldSec=cfg.retrieveValue<double>("./heartsHoldSec",0.4);
+	heartsCooldownSec=cfg.retrieveValue<double>("./heartsCooldownSec",15.0);
+	heartsDurationSec=cfg.retrieveValue<double>("./heartsDurationSec",12.0);
+	heartsOpacity=cfg.retrieveValue<float>("./heartsOpacity",0.9f);
 	int fistMaxFingers=cfg.retrieveValue<int>("./fistMaxFingers",1);
 	double fistHandMatchDist=cfg.retrieveValue<double>("./fistHandMatchDist",8.0);
 	double fistMinConfidence=cfg.retrieveValue<double>("./fistMinConfidence",0.5);
@@ -1326,6 +1338,28 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	toyCfg.waterFlowScale*=GLfloat(sf);
 
 	/* Geometric and speed fistbump/wave parameters live in world units and scale with the scale factor like rainStrength: */
+	if(heartsMinFists<1)
+		heartsMinFists=1;
+	if(heartsFistConfidence<0.0)
+		heartsFistConfidence=0.0;
+	else if(heartsFistConfidence>1.0)
+		heartsFistConfidence=1.0;
+	if(heartsHoldSec<0.0)
+		heartsHoldSec=0.0;
+	if(heartsCooldownSec<0.0)
+		heartsCooldownSec=0.0;
+	if(heartsDurationSec<0.0)
+		heartsDurationSec=0.0;
+	if(heartsGroupRadius<0.0)
+		heartsGroupRadius=0.0;
+	if(heartsCenterRadius<0.0)
+		heartsCenterRadius=0.0;
+	if(heartsOpacity<0.0f)
+		heartsOpacity=0.0f;
+	else if(heartsOpacity>1.0f)
+		heartsOpacity=1.0f;
+	heartsGroupRadius*=sf;
+	heartsCenterRadius*=sf;
 	fistHandMatchDist*=sf;
 	fistMinClosingSpeed*=sf;
 	fistCooldownRadius*=sf;
@@ -2017,6 +2051,11 @@ void Sandbox::updateShadertoyMouseFromInputs(void) const
 	{
 	if(shadertoyAdapter==0)
 		return;
+	if(heartsMouseValid&&heartsRestoreTime>0.0&&shadertoyAdapter->getConfig().shaderName=="Hearts")
+		{
+		shadertoyAdapter->setMouse(heartsMouseX,heartsMouseY,heartsMouseX,heartsMouseY);
+		return;
+		}
 
 	switch(shadertoyAdapter->getConfig().mouseMode)
 		{
@@ -2056,6 +2095,112 @@ void Sandbox::updateShadertoyMouseFromInputs(void) const
 		case ShadertoyAdapter::MOUSE_CURSOR:
 			break;
 		}
+	}
+
+void Sandbox::fireHeartsPayoff(double wx,double wy,double now)
+	{
+	if(shadertoyAdapter==0)
+		return;
+	GLfloat tx,ty;
+	if(!shadertoyWorldToToyPixels(wx,wy,tx,ty))
+		return;
+
+	const ShadertoyAdapter::Config& toyCfg=shadertoyAdapter->getConfig();
+	if(heartsRestoreTime<=0.0||toyCfg.shaderName!="Hearts")
+		{
+		heartsSavedShaderName=toyCfg.shaderName;
+		heartsSavedEnabled=toyCfg.enabled;
+		heartsSavedOpacity=toyCfg.opacity;
+		}
+
+	shadertoyAdapter->setShaderName("Hearts");
+	shadertoyAdapter->setOpacity(heartsOpacity);
+	shadertoyAdapter->setEnabled(true);
+	shadertoyAdapter->setMouse(tx,ty,tx,ty);
+	shadertoyAdapter->noteClick(tx,ty);
+	heartsMouseValid=true;
+	heartsMouseX=tx;
+	heartsMouseY=ty;
+	heartsRestoreTime=now+heartsDurationSec;
+	}
+
+void Sandbox::restoreHeartsPayoff(double now)
+	{
+	if(heartsRestoreTime<=0.0||now<heartsRestoreTime)
+		return;
+
+	if(shadertoyAdapter!=0&&shadertoyAdapter->getConfig().shaderName=="Hearts")
+		{
+		shadertoyAdapter->setShaderName(heartsSavedShaderName);
+		shadertoyAdapter->setOpacity(heartsSavedOpacity);
+		shadertoyAdapter->setEnabled(heartsSavedEnabled);
+		}
+	heartsRestoreTime=0.0;
+	heartsSavedShaderName.clear();
+	heartsMouseValid=false;
+	}
+
+void Sandbox::updateHeartsTrigger(double now)
+	{
+	if(!heartsEnabled||handTracker==0||shadertoyAdapter==0||waterTable==0)
+		{
+		heartsHoldStartTime=-1.0;
+		return;
+		}
+
+	const std::vector<FistBump::TrackedHand>& hts=handTracker->tracks();
+	double sx=0.0;
+	double sy=0.0;
+	int count=0;
+	for(std::vector<FistBump::TrackedHand>::const_iterator hIt=hts.begin();hIt!=hts.end();++hIt)
+		{
+		if(hIt->lost||hIt->matchedFrames<3||hIt->fistConfidence<heartsFistConfidence)
+			continue;
+		sx+=hIt->center.x;
+		sy+=hIt->center.y;
+		++count;
+		}
+
+	bool condition=false;
+	FistBump::Vec2 centroid;
+	if(count>=heartsMinFists)
+		{
+		centroid=FistBump::Vec2(sx/double(count),sy/double(count));
+		double groupRadius2=heartsGroupRadius*heartsGroupRadius;
+		condition=true;
+		for(std::vector<FistBump::TrackedHand>::const_iterator hIt=hts.begin();hIt!=hts.end();++hIt)
+			{
+			if(hIt->lost||hIt->matchedFrames<3||hIt->fistConfidence<heartsFistConfidence)
+				continue;
+			if(FistBump::dist2(hIt->center,centroid)>groupRadius2)
+				{
+				condition=false;
+				break;
+				}
+			}
+		if(condition)
+			{
+			const WaterTable2::Box& dom=waterTable->getDomain();
+			FistBump::Vec2 domainCenter(0.5*(dom.min[0]+dom.max[0]),0.5*(dom.min[1]+dom.max[1]));
+			double centerRadius2=heartsCenterRadius*heartsCenterRadius;
+			if(FistBump::dist2(centroid,domainCenter)>centerRadius2)
+				condition=false;
+			}
+		}
+
+	if(condition)
+		{
+		if(heartsHoldStartTime<0.0)
+			heartsHoldStartTime=now;
+		if(now-heartsHoldStartTime>=heartsHoldSec&&now-heartsLastFireTime>=heartsCooldownSec)
+			{
+			fireHeartsPayoff(centroid.x,centroid.y,now);
+			heartsLastFireTime=now;
+			heartsHoldStartTime=now;
+			}
+		}
+	else
+		heartsHoldStartTime=-1.0;
 	}
 
 void Sandbox::resetWorldCycleClock(double now)
@@ -2250,11 +2395,13 @@ void Sandbox::frame(void)
 	/* Call the remote server's frame method: */
 	if(remoteServer!=0)
 		remoteServer->frame(Vrui::getApplicationTime());
+	double frameNow=Vrui::getApplicationTime();
+	restoreHeartsPayoff(frameNow);
 
 	/* Auto-cycle to the next world on a timer; runNextWorldCommand() resets the clock on
 	   dispatch (as do manual next/previous switches), so it never re-fires while a world
 	   command could still be in flight: */
-	double worldCycleNow=Vrui::getApplicationTime();
+	double worldCycleNow=frameNow;
 	if(!worldCycleClockInitialized)
 		resetWorldCycleClock(worldCycleNow);
 	else if(worldAutoCycle&&worldCycleIntervalSec>0.0&&worldCycleNow-lastWorldCycleTime>=worldCycleIntervalSec)
@@ -2322,11 +2469,10 @@ void Sandbox::frame(void)
 		{
 		/* Lock the most recent extracted hand list (advances the triple buffer every frame); remember if this frame brought new hands: */
 		bool fistBumpNewHands=handExtractor->lockNewExtractedHands();
+		double now=Vrui::getApplicationTime();
 
-		if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
+		if((fistBumpEnabled||heartsEnabled)&&handTracker!=0&&waterTable!=0)
 			{
-			double now=Vrui::getApplicationTime();
-
 			/* Only run the velocity-sensitive tracker+detector when the hand data is actually new, so speeds aren't measured on the render clock over stale frames: */
 			if(fistBumpNewHands)
 				{
@@ -2346,18 +2492,23 @@ void Sandbox::frame(void)
 					samples.push_back(s);
 					}
 				handTracker->update(samples,captureTime);
-				std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),captureTime);
-				for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
+				if(fistBumpEnabled&&fistBumpDetector!=0&&shockwaveManager!=0)
 					{
-					shockwaveManager->spawn(*bIt,now);
-					noteShadertoyFistBump(*bIt);
-					rdWipeAtWorld(bIt->position.x,bIt->position.y); // fistbump also wipes RD
+					std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),captureTime);
+					for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
+						{
+						shockwaveManager->spawn(*bIt,now);
+						noteShadertoyFistBump(*bIt);
+						rdWipeAtWorld(bIt->position.x,bIt->position.y); // fistbump also wipes RD
+						}
 					}
 				}
 
 			/* Advance shockwave animation every frame regardless of hand-data freshness: */
-			shockwaveManager->update(now);
+			if(fistBumpEnabled&&shockwaveManager!=0)
+				shockwaveManager->update(now);
 			}
+		updateHeartsTrigger(now);
 
 		#if 0
 		
@@ -3313,6 +3464,28 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"waveBurst control pipe command ignored: fistbump feature disabled or water simulation off"<<std::endl;
+					}
+				else if(isToken(tokens[0],"heartsBurst"))
+					{
+					if(tokens.size()==1||tokens.size()==3)
+						{
+						if(shadertoyAdapter!=0&&waterTable!=0)
+							{
+							const WaterTable2::Box& dom=waterTable->getDomain();
+							double wx=0.5*(dom.min[0]+dom.max[0]);
+							double wy=0.5*(dom.min[1]+dom.max[1]);
+							if(tokens.size()==3)
+								{
+								wx=atof(tokens[1].c_str());
+								wy=atof(tokens[2].c_str());
+								}
+							fireHeartsPayoff(wx,wy,Vrui::getApplicationTime());
+							}
+						else
+							std::cerr<<"heartsBurst control pipe command ignored: shadertoy adapter or water table not available"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for heartsBurst control pipe command (expected [<x> <y>])"<<std::endl;
 					}
 				else if(isToken(tokens[0],"addWater"))
 					{
