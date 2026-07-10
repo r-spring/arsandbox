@@ -84,6 +84,7 @@ class AbyssGame;
 class HandExtractor;
 typedef Misc::FunctionCall<GLContextData&> AddWaterFunction;
 namespace FistBump {
+struct BumpEvent;
 class HandTracker;
 class FistBumpDetector;
 class ShockwaveManager;
@@ -303,6 +304,9 @@ class Sandbox:public Vrui::Application,public GLObject
 	bool rdSquidAnchorValid; // True if the current RD worm has a usable land source
 	GLfloat rdSquidGrowthStrength; // 0..1 strength of the squid-local growth pocket
 	void rdWipeAtWorld(double wx,double wy); // Wipe the RD pattern at a world-space (elevation-map xy) position
+	bool shadertoyWorldToToyPixels(double wx,double wy,GLfloat& tx,GLfloat& ty) const; // Maps world xy into Shadertoy output pixels
+	void noteShadertoyFistBump(const FistBump::BumpEvent& event) const; // Updates Shadertoy iMouse for accepted fist/wave events
+	void updateShadertoyMouseFromInputs(void) const; // Populates Shadertoy iMouse from the configured live input mode
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain

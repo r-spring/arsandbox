@@ -1969,6 +1969,82 @@ void Sandbox::rdWipeAtWorld(double wx,double wy)
 	reactionField->wipe(GLfloat(fx*double(wts[0])),GLfloat(fy*double(wts[1])),rdWipeRadius);
 	}
 
+bool Sandbox::shadertoyWorldToToyPixels(double wx,double wy,GLfloat& tx,GLfloat& ty) const
+	{
+	/* Mirror rdWipeAtWorld's world -> domain fraction. Do not flip Y: water-grid
+	   rows, the Shadertoy bridge's UV.y, and gl_FragCoord.y all increase in the
+	   same direction, so iMouse rings land on the same row as bump/RD events. */
+	if(shadertoyAdapter==0||waterTable==0)
+		return false;
+	const WaterTable2::Box& dom=waterTable->getDomain();
+	double dx=dom.max[0]-dom.min[0];
+	double dy=dom.max[1]-dom.min[1];
+	if(dx<1.0e-9||dy<1.0e-9)
+		return false;
+	double fx=(wx-dom.min[0])/dx;
+	double fy=(wy-dom.min[1])/dy;
+	if(fx<0.0||fx>1.0||fy<0.0||fy>1.0)
+		return false;
+	const ShadertoyAdapter::Config& toyCfg=shadertoyAdapter->getConfig();
+	tx=GLfloat(fx*double(toyCfg.width));
+	ty=GLfloat(fy*double(toyCfg.height));
+	return true;
+	}
+
+void Sandbox::noteShadertoyFistBump(const FistBump::BumpEvent& event) const
+	{
+	if(shadertoyAdapter==0||shadertoyAdapter->getConfig().mouseMode!=ShadertoyAdapter::MOUSE_LAST_FISTBUMP)
+		return;
+	GLfloat tx,ty;
+	if(shadertoyWorldToToyPixels(event.position.x,event.position.y,tx,ty))
+		shadertoyAdapter->noteClick(tx,ty);
+	}
+
+void Sandbox::updateShadertoyMouseFromInputs(void) const
+	{
+	if(shadertoyAdapter==0)
+		return;
+
+	switch(shadertoyAdapter->getConfig().mouseMode)
+		{
+		case ShadertoyAdapter::MOUSE_HAND_CENTROID:
+			if(handTracker!=0)
+				{
+				const std::vector<FistBump::TrackedHand>& hts=handTracker->tracks();
+				double sx=0.0;
+				double sy=0.0;
+				int count=0;
+				for(std::vector<FistBump::TrackedHand>::const_iterator hIt=hts.begin();hIt!=hts.end();++hIt)
+					{
+					if(hIt->lost||hIt->matchedFrames<2)
+						continue;
+					sx+=hIt->center.x;
+					sy+=hIt->center.y;
+					++count;
+					}
+				if(count>0)
+					{
+					GLfloat tx,ty;
+					if(shadertoyWorldToToyPixels(sx/double(count),sy/double(count),tx,ty))
+						{
+						shadertoyAdapter->setMouse(tx,ty,tx,ty);
+						return;
+						}
+					}
+				}
+			shadertoyAdapter->holdPreviousMouse();
+			break;
+
+		case ShadertoyAdapter::MOUSE_LAST_FISTBUMP:
+			/* Event-driven: accepted bumps call noteShadertoyFistBump(). */
+			break;
+
+		case ShadertoyAdapter::MOUSE_FIXED_CENTER:
+		case ShadertoyAdapter::MOUSE_CURSOR:
+			break;
+		}
+	}
+
 void Sandbox::resetWorldCycleClock(double now)
 	{
 	/* Restart the auto-cycle timer so the next automatic switch is a full interval away: */
@@ -2119,6 +2195,7 @@ void Sandbox::frame(void)
 				for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
 					{
 					shockwaveManager->spawn(*bIt,now);
+					noteShadertoyFistBump(*bIt);
 					rdWipeAtWorld(bIt->position.x,bIt->position.y); // fistbump also wipes RD
 					}
 				}
@@ -3000,6 +3077,7 @@ void Sandbox::frame(void)
 						e.strength=str;
 						e.time=now;
 						shockwaveManager->spawn(e,now);
+						noteShadertoyFistBump(e);
 						rdWipeAtWorld(e.position.x,e.position.y); // waveBurst also wipes RD
 						}
 					else
@@ -3974,7 +4052,7 @@ void Sandbox::display(GLContextData& contextData) const
 
 		if(shadertoyAdapter!=0)
 			{
-			/* v1 mouse: MOUSE_FIXED_CENTER is handled inside the adapter; other modes TODO. */
+			updateShadertoyMouseFromInputs();
 			shadertoyAdapter->renderFrame(contextData,textureTracker,Vrui::getApplicationTime(),float(Vrui::getFrameTime()));
 			}
 		
@@ -4161,6 +4239,7 @@ void Sandbox::eventCallback(Vrui::Application::EventID eventId,Vrui::InputDevice
 					e.strength=1.0;
 					e.time=now;
 					shockwaveManager->spawn(e,now);
+					noteShadertoyFistBump(e);
 					rdWipeAtWorld(e.position.x,e.position.y); // waveBurst also wipes RD
 					}
 				break;
