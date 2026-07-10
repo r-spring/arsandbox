@@ -10,14 +10,21 @@ const int kRingSamples=16;
 const double kPi=3.14159265358979323846;
 }
 
-std::vector<Peak> findPeaks(const GridView& g,float minProminence,int minSeparationCells)
+std::vector<Peak> findPeaks(const GridView& g,float minProminence,int minSeparationCells,int borderMarginCells)
 	{
 	std::vector<Peak> result;
 	int r=minSeparationCells/2;
 	if(r<1) r=1;
+	int m=borderMarginCells;
 	for(int y=0;y<g.height;++y)
 		for(int x=0;x<g.width;++x)
 			{
+			/* Border-margin reject: sand piled against the physical box walls
+			   reads as a false "peak" right at the grid edge (observed live at
+			   x=4 on a 639-wide grid). Border cells still contribute to other
+			   candidates' isMax/prominence checks below; only their own
+			   candidacy is suppressed. */
+			if(x<m||x>=g.width-m||y<m||y>=g.height-m) continue;
 			float c=g.at(x,y);
 			bool isMax=true;
 			for(int dy=-r;dy<=r&&isMax;++dy)
@@ -113,7 +120,7 @@ bool detectCrater(const GridView& g,const CraterParams& p,CraterHit& out)
 
 bool detectTwinPeaks(const GridView& g,const TwinPeaksParams& p,TwinPeaksHit& out)
 	{
-	std::vector<Peak> ps=findPeaks(g,p.minProminence,p.minSeparationCells);
+	std::vector<Peak> ps=findPeaks(g,p.minProminence,p.minSeparationCells,p.peakBorderMarginCells);
 	for(size_t i=0;i<ps.size();++i)
 		for(size_t j=i+1;j<ps.size();++j)
 			{
@@ -237,6 +244,7 @@ EggEngineConfig::EggEngineConfig(void)
 	crater.rimRadiusCells=6; crater.minDepth=1.5f; crater.minRelief=2.0f;
 	twins.minProminence=2.5f; twins.maxElevDiff=1.0f;
 	twins.minSeparationCells=60; twins.maxSeparationCells=300;
+	twins.peakBorderMarginCells=12;
 	lagoon.minDepth=0.3f; lagoon.minAreaCells=400; lagoon.maxAreaCells=40000;
 	flat.maxRange=1.0f; flat.borderMarginCells=40;
 	deepDigThreshold=-8.0f;

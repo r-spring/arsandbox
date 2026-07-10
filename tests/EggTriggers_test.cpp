@@ -55,6 +55,26 @@ static void testFindPeaks(void)
 	CHECK(findPeaks(vf,0.5f,8).empty());
 	}
 
+static void testFindPeaksBorderMargin(void)
+	{
+	int W=64,H=48;
+	/* True summit 4 cells from the left edge — mirrors the observed live
+	   false trigger (TwinPeaks fired at grid x=4 on a 639-wide grid; sand
+	   piled against the box wall). */
+	std::vector<float> g=flat(W,H,0.0f);
+	stampCone(g,W,H,4,24,12.0f,10.0f);
+	GridView v; v.width=W; v.height=H; v.data=g.data();
+	CHECK(findPeaks(v,4.0f,8,0).size()==1);   /* no margin: still a real peak */
+	CHECK(findPeaks(v,4.0f,8,12).empty());    /* margin=12: x=4 rejected */
+	/* Same peak shape, safely clear of every edge: accepted under the same margin. */
+	std::vector<float> g2=flat(W,H,0.0f);
+	stampCone(g2,W,H,40,24,12.0f,10.0f);
+	GridView v2; v2.width=W; v2.height=H; v2.data=g2.data();
+	std::vector<Peak> ps=findPeaks(v2,4.0f,8,12);
+	CHECK(ps.size()==1);
+	if(ps.size()==1) CHECK(ps[0].x==40&&ps[0].y==24);
+	}
+
 static void testGridView(void)
 	{
 	std::vector<float> g=flat(8,6,1.0f);
@@ -144,6 +164,7 @@ static void testDetectTwinPeaks(void)
 	int W=64,H=48;
 	TwinPeaksParams tp; tp.minProminence=3.0f; tp.maxElevDiff=1.5f;
 	tp.minSeparationCells=10; tp.maxSeparationCells=40;
+	tp.peakBorderMarginCells=0; /* not under test here */
 	TwinPeaksHit hit;
 	std::vector<float> g=flat(W,H,0.0f);
 	stampCone(g,W,H,20,24,10.0f,9.0f);
@@ -293,6 +314,7 @@ int main(void)
 	{
 	testGridView();
 	testFindPeaks();
+	testFindPeaksBorderMargin();
 	testDetectCrater();
 	testDetectCraterPicksDeepest();
 	testDetectTwinPeaks();

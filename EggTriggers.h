@@ -29,7 +29,7 @@ struct Peak
 	float prominence;
 	};
 
-std::vector<Peak> findPeaks(const GridView& elev,float minProminence,int minSeparationCells);
+std::vector<Peak> findPeaks(const GridView& elev,float minProminence,int minSeparationCells,int borderMarginCells=0);
 
 struct CraterParams
 	{
@@ -51,6 +51,7 @@ struct TwinPeaksParams
 	float minProminence;
 	float maxElevDiff;
 	int minSeparationCells,maxSeparationCells;
+	int peakBorderMarginCells;      /* exclude peak candidates within N cells of any grid edge; default 12 */
 	};
 
 struct TwinPeaksHit
@@ -110,7 +111,7 @@ struct EggEngineConfig
 	double rearmClear[NumEggs];     /* sec predicate must be FALSE to re-arm; default 10 */
 	double flatHold;                /* sec flatness must persist to fire; default 8 */
 	CraterParams crater;            /* defaults: {6,1.5f,2.0f} */
-	TwinPeaksParams twins;          /* defaults: {2.5f,1.0f,60,300} */
+	TwinPeaksParams twins;          /* defaults: {2.5f,1.0f,60,300,12} */
 	LagoonParams lagoon;            /* defaults: {0.3f,400,40000} */
 	FlatParams flat;                /* defaults: {1.0f,40} */
 	float deepDigThreshold;         /* elevation units; default -8.0f */

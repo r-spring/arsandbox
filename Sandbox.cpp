@@ -907,6 +907,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	eggCfg.crater.minRelief=GLfloat(cfg.retrieveValue<double>("./eggCraterMinRelief",2.0));
 	eggCfg.deepDigThreshold=GLfloat(cfg.retrieveValue<double>("./eggDeepDigThreshold",-8.0));
 	eggCfg.flatHold=cfg.retrieveValue<double>("./eggFlatHold",8.0);
+	eggCfg.twins.peakBorderMarginCells=cfg.retrieveValue<int>("./eggPeakBorderMargin",12);
 	/* Auto-seeding so an unattended festival loop never sits blank: drop a
 	   handful of seeds at startup, then add one ambient seed every interval so
 	   long loops keep regenerating as the pattern settles/decays. This seeds
