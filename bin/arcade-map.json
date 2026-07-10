@@ -1,16 +1,16 @@
 {
   "buttons": {
-    "0": "next_world",
-    "1": "toy_cycle",
-    "2": "add_water",
+    "1": "next_world",
+    "2": "toy_cycle",
+    "0": "add_water",
     "3": "drain_water",
     "4": "ecosystem_cycle",
     "5": "wave_burst",
     "6": "color_cycle_toggle",
-    "7": "reset",
+    "7": "physarum_preset",
     "8": "crust_disturb",
-    "9": "physarum_preset",
-    "10": "add_water_gentle"
+    "9": "add_water_gentle",
+    "10": "reset"
   },
   "keys": {
     "1": "next_world",
@@ -83,8 +83,8 @@
     "x_axis": 0,
     "y_axis": 1,
     "deadzone": 0.22,
-    "invert_x": true,
-    "invert_y": false,
+    "invert_x": false,
+    "invert_y": true,
     "swap_xy": false,
     "send_interval": 0.12
   }
