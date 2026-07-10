@@ -48,6 +48,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <Kinect/FrameSource.h>
 
 #include "Types.h"
+#include "EggTriggers.h"
 
 /* Forward declarations: */
 namespace Misc {
@@ -71,7 +72,6 @@ class GLLabel;
 class FrameFilter;
 class DepthImageRenderer;
 class ElevationColorMap;
-class DEM;
 class SurfaceRenderer;
 class WaterTable2;
 class PropertyGridCreator;
@@ -208,7 +208,6 @@ class Sandbox:public Vrui::Application,public GLObject
 	
 	friend class GlobalWaterTool;
 	friend class LocalWaterTool;
-	friend class DEMTool;
 	friend class RemoteServer;
 	friend class SandSculptTool;
 	
@@ -260,11 +259,13 @@ class Sandbox:public Vrui::Application,public GLObject
 	ReactionField* reactionField; // Gray-Scott reaction-diffusion overlay; NULL if water simulation is off
 	PhysarumField* physarumField; // Physarum living-network overlay; NULL if water simulation is off
 	ShadertoyAdapter* shadertoyAdapter; // Shadertoy-style offscreen overlay adapter; NULL if water simulation is off
+	int physarumPresetIndex; // Current Physarum look preset (-1 = none applied); cycled by the physarumPreset pipe command
 	double physarumReadbackInterval; // Seconds between throttled elevation/water-level readbacks (cfg physarumWaterReadbackInterval); read once in the constructor, used every frame in frame()
 	double physarumSenseWeight; // Signed CPU steering weight for reaction V snapshot sensing
 	double physarumNodeDepthThreshold; // Elevation threshold for basin detection, already cm*sf-scaled to world units at construction time (raw cfg value is physarumNodeDepthThreshold-cm, local-only in the constructor)
 	double physarumNodeWaterAmplify; // Dimensionless node-strength water multiplier (cfg physarumNodeWaterAmplify; no unit scaling needed)
 	double physarumNextNodeScanTime; // Wall-clock time of the next basin re-scan (frame()-side throttle, separate from the GL-side readback throttle)
+	double physarumCrustSuppress; // Crust->slime suppression strength (cfg physarumCrustSuppress)
 	double rdCmScale; // Scale factor from cm to world units for reaction control-pipe commands
 	bool rdAutoSeed; // Whether to auto-seed the reaction field at startup and at a slow ambient interval (keeps an unattended loop alive)
 	double rdAutoSeedIntervalSec; // Seconds between ambient reaction seeds (0 or less disables the periodic reseed)
@@ -309,6 +310,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	void updateShadertoyMouseFromInputs(void) const; // Populates Shadertoy iMouse from the configured live input mode
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);
+	static void eggReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Flags eggGridsFresh once the egg grids have been read back (mirrors physarumReadBackCallback)
 	HandExtractor* handExtractor; // Object to detect splayed hands above the sand surface to make rain
 	const AddWaterFunction* addWaterFunction; // Render function registered with the water table
 	bool addWaterFunctionRegistered; // Flag if the water adding function is currently registered with the water table
@@ -328,12 +330,41 @@ class Sandbox:public Vrui::Application,public GLObject
 	GLfloat* physarumBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered), for Physarum's elevation gating
 	GLfloat* physarumWaterLevel; // CPU copy of the water level grid (wxh, cell-centered) - this is the raw water SURFACE height (bathymetry+depth), as read back from the R channel; do not consume directly, see physarumWaterDepth
 	GLfloat* physarumWaterDepth; // Derived wxh, cell-centered water DEPTH grid (physarumWaterLevel minus the interpolated bathymetry at each cell), recomputed once per readback in display(); this is what Physarum's wet-block test and node water-amplification actually consume
+	GLfloat* crustBloomCPU; // w*h CPU copy of crust bloom, for crust->slime suppression
 	bool physarumBathymetryReady; // Set true by physarumReadBackCallback once both buffers hold valid data
 	double physarumNextReadbackTime; // Wall-clock time of the next throttled readback request
 	mutable bool physarumTerrainChanged; // True for the one step() following a fresh Physarum readback, so Sim can rebuild its cached walkability mask only when terrain actually changed; mutable because display() (const) is where a fresh readback is detected and this flag gets set
+	mutable double crustBloomNextReadTime; // Wall-clock time of the next throttled crust bloom readback
+	mutable bool crustBloomReady; // True once crustBloomCPU holds valid data
+	/* Easter-egg trigger watcher (pure-logic engine in EggTriggers.h; real visual payoffs -
+	   waterless shockwave ring, crust ember band, reaction-diffusion seeds, slow color-cycle,
+	   kraken cameo - all auto-reverting on a cached-state timer; no path ever adds water): */
+	Eggs::EggEngine* eggEngine; // Egg trigger engine; null when disabled or the water simulation is off
+	double eggScanInterval; // Seconds between throttled egg readback/evaluations
+	mutable GridRequest eggGridRequest; // One-in-flight readback for the egg grids (own instance, like physarumGridRequest)
+	GLfloat* eggBathymetry; // CPU copy of the bathymetry grid ((w-1)x(h-1), vertex-centered) for the egg predicates
+	GLfloat* eggWaterLevel; // CPU copy of the water level grid (wxh, cell-centered) - raw water SURFACE height (bathymetry+depth); do not consume directly, see eggWaterDepth
+	GLfloat* eggWaterDepth; // Derived wxh, cell-centered water DEPTH grid (eggWaterLevel minus the interpolated bathymetry), recomputed once per readback in display(); consumed by the Lagoon predicate
+	double eggNextScanTime; // Wall-clock time of the next throttled egg readback request
+	bool eggGridsFresh; // Set true by eggReadBackCallback when a completed readback awaits evaluation; cleared in frame() after evaluating
+	void dispatchEggPayoff(const Eggs::EggEvent& event); // Fire an egg's visual payoff (real payoffs with cached-state reverts)
+	/* Egg-payoff revert/schedule state. All *Time members use 0.0 = inactive; reverts
+	   restore CACHED live values (below), never hardcoded defaults. Only ever written
+	   when eggEngine!=0 (dispatchEggPayoff/frame() are guarded on it), so the frame()
+	   pulse scheduler can never run without an engine: */
+	double eggVolcanoRevertTime; // Wall-clock time to restore the crust band after a Volcano payoff (0.0=inactive)
+	double eggFlatRevertTime; // Wall-clock time to restore color cycling after a Flat payoff (0.0=inactive)
+	double eggKrakenDespawnTime; // Wall-clock time to end the DeepDig kraken cameo (0.0=inactive)
+	double eggPulseNextTime; // Wall-clock time of the next TwinPeaks alternating pulse
+	int eggPulseCount; // Remaining TwinPeaks pulses (0=inactive)
+	float eggPulseAx,eggPulseAy; // TwinPeaks peak-A elev-grid cell coords for the pulse schedule
+	float eggPulseBx,eggPulseBy; // TwinPeaks peak-B elev-grid cell coords for the pulse schedule
+	float lastCrustBandCenter,lastCrustBandWidth; // Cached live crust band (world units) a Volcano payoff reverts to
+	bool lastColorCycleOn; float lastColorCycleSpeed; // Cached live color-cycling state (last colorCycle command) a Flat payoff reverts to
+	bool lastColorCycleOnBeforeEgg; float lastColorCycleSpeedBeforeEgg; // Snapshot of the above taken when a Flat payoff starts forced cycling
+	int eggPrevWhaleCount; // LIVE whale count cached when the DeepDig kraken cameo starts; restored (with 0 krakens) at despawn so the cameo never clobbers user-spawned whales
 	std::vector<RenderSettings> renderSettings; // List of per-window rendering settings
 	Vrui::Lightsource* sun; // An external fixed light source
-	DEM* activeDem; // The currently active DEM
 	GLMotif::PopupMenu* mainMenu;
 	GLMotif::ToggleButton* pauseUpdatesToggle;
 	GLMotif::FileSelectionHelper gridPropertyFileHelper; // Helper object to load/save grid property from/to files
@@ -355,7 +386,6 @@ class Sandbox:public Vrui::Application,public GLObject
 	void receiveFilteredFrame(const Kinect::FrameBuffer& frameBuffer); // Callback receiving filtered depth frames from the filter object
 	void applyBrush(double px,double py,double radiusPx,double deltaRaw); // Adds a Gaussian dab to the sculpt offset layer around the given depth-image pixel
 	void sculpt(const Geometry::Ray<Scalar,3>& ray,double dt,int sign); // Sculpts sand where the (camera-space) ray hits the base plane; sign +1 raises, -1 excavates
-	void toggleDEM(DEM* dem); // Sets or toggles the currently active DEM
 	void renderRainDisk(const Point& center,Scalar radius,GLfloat strength) const; // Renders a disk of rain, during rain processing
 	void addWater(GLContextData& contextData) const; // Function to render geometry that adds water to the water table
 	void addShockwaveWater(GLContextData& contextData) const; // Renders expanding water rings for active fistbump shockwaves

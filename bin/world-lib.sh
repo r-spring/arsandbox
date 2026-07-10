@@ -26,7 +26,10 @@ water_profile() {
 	send "waterAttenuation $8"
 	send "waterRoughness $9"
 	send "waterAbsorption ${10}"
-	send "evaporationRate ${11}"
+	# Arg 11 is an evaporation MAGNITUDE. The pipe's evaporationRate is a signed
+	# water deposit (positive ADDS water every step), so always send it negated —
+	# the app must never add water by itself:
+	send "evaporationRate -${11#-}"
 	send "rainStrength ${12}"
 }
 

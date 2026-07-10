@@ -25,6 +25,8 @@ uniform float disturbThreshold;          // Terrain change (world units) that kn
 uniform float emaAlpha;                  // Blend factor for the terrain-disturbance baseline EMA
 uniform float bandCenter;                // Elevation (world units) at the center of the bloom band
 uniform float bandHalfWidth;             // Half-width of the bloom band (world units)
+uniform sampler2DRect physarumSampler;   // Slime trail state (.r = density)
+uniform float slimeSuppress;             // Strength of slime->crust suppression (0 = off)
 
 void main()
 	{
@@ -55,6 +57,8 @@ void main()
 
 	/* Rate at which the stability timer accrues (undisturbed) toward a full bloom: */
 	float rate=frameTime/max(bloomTime,0.001);
+	float slime=texture2DRect(physarumSampler,p).r;
+	float slimeInhibit=clamp(slimeSuppress*slime,0.0,1.0);
 
 	if(disturbance>disturbThreshold)
 		{
@@ -69,10 +73,12 @@ void main()
 		}
 
 	/* Target bloom: only where we are inside the band and the timer has matured: */
-	float target=bandGate*smoothstep(0.25,1.0,timer);
+	float target=bandGate*smoothstep(0.25,1.0,timer)*(1.0-slimeInhibit);
 
 	/* Relax the bloom toward its target at roughly the bloom-time rate: */
 	bloom+=(target-bloom)*min(rate,1.0);
+	bloom-=bloom*slimeInhibit*min(rate,1.0);
+	timer=min(timer,1.0-slimeInhibit);
 
 	/* Keep bloom and timer in a sane range: */
 	bloom=clamp(bloom,0.0,1.0);

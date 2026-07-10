@@ -49,6 +49,7 @@ struct Config
 	double turnRatePerSecond; // Max heading change per second (radians)
 	double speedPerSecond; // Cells moved per second when unobstructed
 	double slopeCostWeight; // Steering penalty scale for uphill slope
+	double crustSuppress; // Default crust->slime suppression strength for callers that opt into coupling
 	double elevMin,elevMax; // Walkable elevation band (world units, e.g. cm*sf)
 	double wetDepthThreshold; // Water depth (world units) at/above which a cell is blocked
 	double ageGrowPerSecond; // Age channel growth rate while density stays above settledThreshold
@@ -63,7 +64,7 @@ struct Config
 		:width(1),height(1),numAgents(0),
 		 decayPerSecond(0.5),diffusePerSecond(0.6),depositPerSecond(1.0),
 		 sensorAngle(0.5),sensorDist(6.0),turnRatePerSecond(2.0),speedPerSecond(6.0),
-		 slopeCostWeight(4.0),elevMin(0.0),elevMax(1.0),wetDepthThreshold(2.0),
+		 slopeCostWeight(4.0),crustSuppress(1.0),elevMin(0.0),elevMax(1.0),wetDepthThreshold(2.0),
 		 ageGrowPerSecond(0.5),ageDecayPerSecond(0.25),settledThreshold(0.15),
 		 maxNodes(16),bloomThreshold(0.5),bloomDuration(3.0),rngSeed(1)
 		{
@@ -146,7 +147,10 @@ class Sim
 
 	/* Methods: */
 	void setNodes(const std::vector<Node>& newNodes); // Replaces the active node list (caller pre-caps via capNodes, or Sim caps internally to config.maxNodes)
-	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* reactionSnapshot=0,int reactionW=0,int reactionH=0,double reactionSenseWeight=0.0); // Advances agents + trail field by dt seconds
+	void setLookParams(unsigned int numAgents,double sensorAngle,double sensorDist,
+	                   double turnRatePerSecond,double speedPerSecond,double depositPerSecond,
+	                   double decayPerSecond,double diffusePerSecond); // Live-swap the visual params (terrain band untouched); resizes agents if count changes
+	void step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* crustBloom=0,double crustSuppress=0.0,const float* reactionSnapshot=0,int reactionW=0,int reactionH=0,double reactionSenseWeight=0.0); // Advances agents + trail field by dt seconds
 	const float* getDensity(void) const { return &density[0]; }
 	const float* getAge(void) const { return &age[0]; }
 	int getWidth(void) const { return config.width; }

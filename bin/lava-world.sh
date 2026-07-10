@@ -17,3 +17,4 @@ send "waveBurst 0.9"
 # color cycling is button-triggered, not a world default (2026-07-09):
 #send "colorCycle 12 30"
 send "useContourLines off"
+send "physarumColor 0.10 0.73 1.00 0.22 0.08 0.55"

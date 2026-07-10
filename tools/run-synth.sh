@@ -33,7 +33,9 @@ REGEN=0
 if [ "${1:-}" = "regen" ]; then REGEN=1; shift; fi
 SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
 
-# Scene selection: SYNTH_SCENE=islands (default), ramp, abyss, or islandmorph.
+# Scene selection: SYNTH_SCENE=islands (default), ramp, abyss, islandmorph,
+# or the easter-egg test scenes crater/twinpeaks/flat/deeppit (EGG-1/2/4/5;
+# EGG-3 Lagoon needs poured water -- use crater + the rain tool).
 # Each scene keeps its own stream files.
 SCENE="${SYNTH_SCENE:-islands}"
 if [ "$SCENE" = "ramp" ]; then PFX=tools/synth; else PFX="tools/synth-$SCENE"; fi

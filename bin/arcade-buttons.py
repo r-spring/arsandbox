@@ -5,7 +5,8 @@ arcade-buttons.py — DragonRise USB joystick → SARndbox control-pipe daemon.
 Maps physical arcade buttons (joydev /dev/input/js0) to sandbox actions:
   next_world, prev_world, add_water, reduce_water, drain_water,
   cycle_faster, cycle_slower, wave_burst,
-  toy_cycle, color_cycle_toggle, ecosystem_cycle
+  toy_cycle, color_cycle_toggle, ecosystem_cycle,
+  reset, crust_disturb, physarum_preset, add_water_gentle
 
 Usage:
   arcade-buttons.py [--keyboard] [--selftest] [--help]
@@ -129,6 +130,10 @@ DEFAULT_BUTTON_MAP = {
     4: "ecosystem_cycle",
     5: "wave_burst",
     6: "color_cycle_toggle",
+    7: "reset",
+    8: "crust_disturb",
+    9: "physarum_preset",
+    10: "add_water_gentle",
 }
 
 DEFAULT_KEY_MAP = {
@@ -142,11 +147,16 @@ DEFAULT_KEY_MAP = {
     "w": "wave_burst",
     "t": "toy_cycle",
     "c": "color_cycle_toggle",
+    "r": "reset",
+    "g": "add_water_gentle",
+    "d": "crust_disturb",
+    "p": "physarum_preset",
 }
 
 DEFAULT_PARAMS = {
     "water_step":  0.5,
     "drain_step":  2.0,
+    "crust_disturb": 0.3,
     "cycle_min":   2.0,
     "cycle_max":   30.0,
     "cycle_step":  4.0,
@@ -271,7 +281,7 @@ class ArcadeDaemon:
             return
 
         self.dispatch(action, number=key, pressed=True)
-        if action in ("add_water", "reduce_water", "drain_water"):
+        if action in ("add_water", "reduce_water", "drain_water", "add_water_gentle"):
             self.dispatch(action, number=key, pressed=False)
 
     def dispatch(self, action: str, number: int = None, pressed: bool = True):
@@ -282,19 +292,21 @@ class ArcadeDaemon:
         # cancels exactly what the press added, mirroring the stock
         # GlobalWaterTool (hold to fill, let go to stop). This replaces the old
         # ratchet, where each press latched the addWater rate up with no off.
-        if action in ("add_water", "reduce_water", "drain_water"):
+        if action in ("add_water", "reduce_water", "drain_water", "add_water_gentle"):
             step = self._water_step_for(action)
-            opening = "+" if action == "add_water" else "-"
-            closing = "-" if action == "add_water" else "+"
+            cmd = "addWaterGentle" if action == "add_water_gentle" else "addWater"
+            add_action = action in ("add_water", "add_water_gentle")
+            opening = "+" if add_action else "-"
+            closing = "-" if add_action else "+"
             if pressed:
                 self._water_held.add(number)
-                self._sender.send(f"addWater {opening}{step}")
+                self._sender.send(f"{cmd} {opening}{step}")
             elif number in self._water_held:
                 # Only cancel a press we actually saw, so a stray release (e.g.
                 # a press dropped during the reconnect settle window) can't leak
                 # an uncanceled drain/fill.
                 self._water_held.discard(number)
-                self._sender.send(f"addWater {closing}{step}")
+                self._sender.send(f"{cmd} {closing}{step}")
             return
 
         # All other actions fire on press only.
@@ -316,6 +328,12 @@ class ArcadeDaemon:
             self._color_cycle_toggle()
         elif action == "ecosystem_cycle":
             self._ecosystem_cycle()
+        elif action == "reset":
+            self._sender.send("worldReset")
+        elif action == "crust_disturb":
+            self._sender.send(f"crustDisturb {p['crust_disturb']:.3g}")
+        elif action == "physarum_preset":
+            self._sender.send("physarumPreset")
         else:
             log.warning("unknown action: %s", action)
 
@@ -329,6 +347,8 @@ class ArcadeDaemon:
                 self._sender.send(f"addWater -{self._water_step_for(action)}")
             elif action in ("reduce_water", "drain_water"):
                 self._sender.send(f"addWater +{self._water_step_for(action)}")
+            elif action == "add_water_gentle":
+                self._sender.send(f"addWaterGentle -{self._water_step_for(action)}")
         self._water_held.clear()
 
     def _water_step_for(self, action: str):
@@ -607,6 +627,18 @@ def _make_event(etype: int, number: int, value: int) -> bytes:
 
 def run_selftest():
     """Feed synthetic events through ArcadeDaemon with a MockSender, assert outcomes."""
+    import builtins
+
+    pass_count = 0
+
+    def report(*args, **kwargs):
+        nonlocal pass_count
+        if args and isinstance(args[0], str) and args[0].startswith("PASS  "):
+            pass_count += 1
+        builtins.print(*args, **kwargs)
+
+    print = report
+
     print("=== arcade-buttons.py --selftest ===")
     failures = []
 
@@ -749,6 +781,14 @@ def run_selftest():
         f"drain_water press+release fail: {mock.log}"
     print("PASS  drain_water hold → -2 on press, +2 on release (drain rate stops)")
 
+    # --- add_water_gentle is spring-loaded too ---
+    mock.log.clear()
+    feed(BUTTON, 10, 1)
+    feed(BUTTON, 10, 0)
+    assert mock.log == ["addWaterGentle +0.5", "addWaterGentle -0.5"], \
+        f"add_water_gentle press+release fail: {mock.log}"
+    print("PASS  add_water_gentle hold → +0.5 on press, -0.5 on release (nets zero)")
+
     # --- release with no matching press is silent (no stray drain/fill) ---
     mock.log.clear()
     feed(BUTTON, 2, 0)   # button 2 is not currently held
@@ -766,10 +806,39 @@ def run_selftest():
     print("PASS  reconnect cancels held faucet → addWater -0.5")
 
     # --- wave_burst (button 5) ---
+    # --- reconnect cancels a still-held gentle faucet too ---
+    mock.log.clear()
+    feed(BUTTON, 10, 1)             # press and hold add_water_gentle
+    assert mock.log == ["addWaterGentle +0.5"], f"held gentle press fail: {mock.log}"
+    mock.log.clear()
+    daemon._release_all_water()    # simulate a disconnect while held
+    assert mock.log == ["addWaterGentle -0.5"], \
+        f"reconnect should cancel held gentle faucet: {mock.log}"
+    assert daemon._water_held == set(), "held set should be empty after gentle release_all"
+    print("PASS  reconnect cancels held gentle faucet → addWaterGentle -0.5")
+
     mock.log.clear()
     feed(BUTTON, 5, 1)
     assert mock.log == ["waveBurst 1.0"], f"wave_burst fail: {mock.log}"
     print("PASS  wave_burst → waveBurst 1.0")
+
+    # --- reset (button 7) ---
+    mock.log.clear()
+    feed(BUTTON, 7, 1)
+    assert mock.log == ["worldReset"], f"reset fail: {mock.log}"
+    print("PASS  reset → worldReset")
+
+    # --- crust_disturb (button 8) ---
+    mock.log.clear()
+    feed(BUTTON, 8, 1)
+    assert mock.log == ["crustDisturb 0.3"], f"crust_disturb fail: {mock.log}"
+    print("PASS  crust_disturb → crustDisturb 0.3")
+
+    # --- physarum_preset (button 9) ---
+    mock.log.clear()
+    feed(BUTTON, 9, 1)
+    assert mock.log == ["physarumPreset"], f"physarum_preset fail: {mock.log}"
+    print("PASS  physarum_preset → physarumPreset")
 
     # --- cycle_faster: first press enables at cycle_min ---
     mock.log.clear()
@@ -914,10 +983,10 @@ def run_selftest():
     if failures:
         for f in failures:
             print(f"FAIL  {f}")
-        print(f"\nResult: {len(failures)} FAILURE(S)")
+        print(f"\nResult: {pass_count} PASS, {len(failures)} FAIL")
         sys.exit(1)
     else:
-        print(f"All tests PASSED.")
+        print(f"Result: {pass_count} PASS, 0 FAIL")
 
 
 # ---------------------------------------------------------------------------

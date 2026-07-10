@@ -6,7 +6,11 @@
     "3": "drain_water",
     "4": "ecosystem_cycle",
     "5": "wave_burst",
-    "6": "color_cycle_toggle"
+    "6": "color_cycle_toggle",
+    "7": "reset",
+    "8": "crust_disturb",
+    "9": "physarum_preset",
+    "10": "add_water_gentle"
   },
   "keys": {
     "1": "next_world",
@@ -18,11 +22,16 @@
     "7": "color_cycle_toggle",
     "w": "wave_burst",
     "t": "toy_cycle",
-    "c": "color_cycle_toggle"
+    "c": "color_cycle_toggle",
+    "r": "reset",
+    "g": "add_water_gentle",
+    "d": "crust_disturb",
+    "p": "physarum_preset"
   },
   "params": {
     "water_step": 0.5,
     "drain_step": 2.0,
+    "crust_disturb": 0.3,
     "cycle_min": 2.0,
     "cycle_max": 30.0,
     "cycle_step": 4.0,

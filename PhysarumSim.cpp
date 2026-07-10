@@ -301,8 +301,31 @@ void Sim::setNodes(const std::vector<Node>& newNodes)
 	nodes=capped;
 	}
 
-void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* reactionSnapshot,int reactionW,int reactionH,double reactionSenseWeight)
+void Sim::setLookParams(unsigned int numAgents,double sensorAngle,double sensorDist,
+	double turnRatePerSecond,double speedPerSecond,double depositPerSecond,
+	double decayPerSecond,double diffusePerSecond)
 	{
+	config.sensorAngle=sensorAngle; config.sensorDist=sensorDist;
+	config.turnRatePerSecond=turnRatePerSecond; config.speedPerSecond=speedPerSecond;
+	config.depositPerSecond=depositPerSecond; config.decayPerSecond=decayPerSecond;
+	config.diffusePerSecond=diffusePerSecond;
+	if(numAgents!=config.numAgents)
+		{
+		unsigned int old=config.numAgents;
+		agentPos.resize(numAgents); agentHeading.resize(numAgents);
+		for(unsigned int i=old;i<numAgents;++i)
+			{
+			agentPos[i]=Vec2{nextRandom()*double(config.width),nextRandom()*double(config.height)};
+			agentHeading[i]=nextRandom()*2.0*M_PI;
+			}
+		config.numAgents=numAgents;
+		}
+	}
+
+void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* crustBloom,double crustSuppress,const float* reactionSnapshot,int reactionW,int reactionH,double reactionSenseWeight)
+	{
+	double activeCrustSuppress=crustBloom!=0&&crustSuppress>0.0?crustSuppress:0.0;
+
 	for(unsigned int i=0;i<config.numAgents;++i)
 		{
 		Vec2& pos=agentPos[i];
@@ -314,7 +337,14 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 		   deposit trail in blocked terrain. */
 		float curElev=sampleElevation(elevation,elevW,elevH,pos.x,pos.y);
 		float curWater=sampleWater(waterDepth,waterW,waterH,pos.x,pos.y);
-		if(!isWalkable(curElev,curWater,config.elevMin,config.elevMax,config.wetDepthThreshold))
+		int cix=pos.x<0?0:(pos.x>=double(config.width)?config.width-1:int(pos.x));
+		int ciy=pos.y<0?0:(pos.y>=double(config.height)?config.height-1:int(pos.y));
+		std::size_t cidx=std::size_t(ciy)*std::size_t(config.width)+std::size_t(cix);
+		double crustHere=crustBloom?double(crustBloom[cidx]):0.0;
+		if(crustHere<0.0) crustHere=0.0;
+		if(crustHere>1.0) crustHere=1.0;
+		if(!isWalkable(curElev,curWater,config.elevMin,config.elevMax,config.wetDepthThreshold)||
+		   (activeCrustSuppress>0.0&&crustHere>0.6))
 			{
 			pos=Vec2{nextRandom()*double(config.width),nextRandom()*double(config.height)};
 			heading=nextRandom()*2.0*M_PI;
@@ -334,13 +364,19 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 			{
 			int ix=sx<0?0:(sx>=double(config.width)?config.width-1:int(sx));
 			int iy=sy<0?0:(sy>=double(config.height)?config.height-1:int(sy));
-			double trail=double(density[std::size_t(iy)*std::size_t(config.width)+std::size_t(ix)]);
+			std::size_t sidx=std::size_t(iy)*std::size_t(config.width)+std::size_t(ix);
+			double trail=double(density[sidx]);
 			double attraction=senseNodeAttraction(sx,sy);
 			double reaction=0.6*reactionSenseWeight*double(sampleReaction(reactionSnapshot,reactionW,reactionH,sx,sy));
 			double hereElev=double(sampleElevation(elevation,elevW,elevH,pos.x,pos.y));
 			double thereElev=double(sampleElevation(elevation,elevW,elevH,sx,sy));
 			double slopeCost=config.slopeCostWeight*std::max(0.0,thereElev-hereElev);
-			return trail+attraction+reaction-slopeCost;
+			double crustThere=crustBloom?double(crustBloom[sidx]):0.0;
+			if(crustThere<0.0) crustThere=0.0;
+			if(crustThere>1.0) crustThere=1.0;
+			/* Union of both coupling streams: reaction attraction (prey) and
+			   crust-bloom avoidance, on top of trail/node/slope sensing. */
+			return trail+attraction+reaction-slopeCost-activeCrustSuppress*crustThere;
 			};
 
 		double centerSense=senseAt(cx,cy);
@@ -375,7 +411,10 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 		int dix=pos.x<0?0:(pos.x>=double(config.width)?config.width-1:int(pos.x));
 		int diy=pos.y<0?0:(pos.y>=double(config.height)?config.height-1:int(pos.y));
 		std::size_t didx=std::size_t(diy)*std::size_t(config.width)+std::size_t(dix);
-		density[didx]=float(double(density[didx])+config.depositPerSecond*dt);
+		double inhib=crustBloom?activeCrustSuppress*double(crustBloom[didx]):0.0;
+		if(inhib<0.0) inhib=0.0;
+		if(inhib>1.0) inhib=1.0;
+		density[didx]=float(double(density[didx])+config.depositPerSecond*dt*(1.0-inhib));
 		}
 
 	diffuseAndDecay(&density[0],&diffuseScratch[0],config.width,config.height,config.diffusePerSecond,config.decayPerSecond,dt);

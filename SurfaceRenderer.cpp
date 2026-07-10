@@ -43,7 +43,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "TextureTracker.h"
 #include "DepthImageRenderer.h"
 #include "ElevationColorMap.h"
-#include "DEM.h"
 #include "WaterTable2.h"
 #include "CrustField.h"
 #include "ReactionField.h"
@@ -170,76 +169,53 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				\n";
 		vertexMain+="\t\t\t\tshockwaveCc=vertexCc.xyz;\n\t\t\t\t\n";
 
-		if(dem!=0)
+		if(elevationColorMap!=0)
 			{
-			/* Add declarations for DEM matching: */
+			/* Add declarations for height mapping: */
 			vertexUniforms+="\
-				uniform mat4 demTransform; // Transformation from camera space to DEM space\n\
-				uniform sampler2DRect demSampler; // Sampler for the DEM texture\n\
-				uniform float demDistScale; // Distance from surface to DEM at which the color map saturates\n";
+				uniform vec4 heightColorMapPlaneEq; // Plane equation of the base plane in camera space, scaled for height map textures\n";
 			
 			vertexVaryings+="\
-				varying float demDist; // Scaled signed distance from surface to DEM\n";
-			
-			/* Add DEM matching code to vertex shader's main function: */
+				varying float heightColorMapTexCoord; // Texture coordinate for the height color map\n";
+
+			/* Add height mapping code to vertex shader's main function: */
 			vertexMain+="\
-				/* Transform the camera-space vertex to scaled DEM space: */\n\
-				vec4 vertexDem=demTransform*vertexCc;\n\
-				\n\
-				/* Calculate scaled DEM-surface distance: */\n\
-				demDist=(vertexDem.z-texture2DRect(demSampler,vertexDem.xy).r)*demDistScale;\n\
+				/* Plug camera-space vertex into the scaled and offset base plane equation: */\n\
+				heightColorMapTexCoord=dot(heightColorMapPlaneEq,vertexCc);\n\
 				\n";
 			}
-		else
+
+		if(drawDippingBed)
 			{
-			if(elevationColorMap!=0)
+			/* Add declarations for dipping bed rendering: */
+			if(dippingBedFolded)
 				{
-				/* Add declarations for height mapping: */
 				vertexUniforms+="\
-					uniform vec4 heightColorMapPlaneEq; // Plane equation of the base plane in camera space, scaled for height map textures\n";
-				
-				vertexVaryings+="\
-					varying float heightColorMapTexCoord; // Texture coordinate for the height color map\n";
-				
-				/* Add height mapping code to vertex shader's main function: */
+					uniform float dbc[5]; // Dipping bed coefficients\n";
+				}
+			else
+				{
+				vertexUniforms+="\
+					uniform vec4 dippingBedPlaneEq; // Plane equation of the dipping bed\n";
+				}
+
+			vertexVaryings+="\
+				varying float dippingBedDistance; // Vertex distance to dipping bed\n";
+
+			/* Add dipping bed code to vertex shader's main function: */
+			if(dippingBedFolded)
+				{
 				vertexMain+="\
-					/* Plug camera-space vertex into the scaled and offset base plane equation: */\n\
-					heightColorMapTexCoord=dot(heightColorMapPlaneEq,vertexCc);\n\
+					/* Calculate distance from camera-space vertex to dipping bed equation: */\n\
+					dippingBedDistance=vertexCc.z-(((1.0-dbc[3])+cos(dbc[0]*vertexCc.x)*dbc[3])*sin(dbc[1]*vertexCc.y)*dbc[2]+dbc[4]);\n\
 					\n";
 				}
-			
-			if(drawDippingBed)
+			else
 				{
-				/* Add declarations for dipping bed rendering: */
-				if(dippingBedFolded)
-					{
-					vertexUniforms+="\
-						uniform float dbc[5]; // Dipping bed coefficients\n";
-					}
-				else
-					{
-					vertexUniforms+="\
-						uniform vec4 dippingBedPlaneEq; // Plane equation of the dipping bed\n";
-					}
-				
-				vertexVaryings+="\
-					varying float dippingBedDistance; // Vertex distance to dipping bed\n";
-				
-				/* Add dipping bed code to vertex shader's main function: */
-				if(dippingBedFolded)
-					{
-					vertexMain+="\
-						/* Calculate distance from camera-space vertex to dipping bed equation: */\n\
-						dippingBedDistance=vertexCc.z-(((1.0-dbc[3])+cos(dbc[0]*vertexCc.x)*dbc[3])*sin(dbc[1]*vertexCc.y)*dbc[2]+dbc[4]);\n\
-						\n";
-					}
-				else
-					{
-					vertexMain+="\
-						/* Plug camera-space vertex into the dipping bed equation: */\n\
-						dippingBedDistance=dot(dippingBedPlaneEq,vertexCc);\n\
-						\n";
-					}
+				vertexMain+="\
+					/* Plug camera-space vertex into the dipping bed equation: */\n\
+					dippingBedDistance=dot(dippingBedPlaneEq,vertexCc);\n\
+					\n";
 				}
 			}
 		
@@ -299,7 +275,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					\n";
 			}
 		
-		if(waterTable!=0&&dem==0)
+		if(waterTable!=0)
 			{
 			/* Add declarations for water handling: */
 			vertexUniforms+="\
@@ -348,66 +324,53 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			void main()\n\
 				{\n";
 		
-		if(dem!=0)
+		if(elevationColorMap!=0)
 			{
-			/* Add declarations for DEM matching: */
+			/* Add declarations for height mapping: */
+			fragmentUniforms+="\
+				uniform sampler1D heightColorMapSampler;\n";
 			fragmentVaryings+="\
-				varying float demDist; // Scaled signed distance from surface to DEM\n";
+				varying float heightColorMapTexCoord; // Texture coordinate for the height color map\n";
 			
-			/* Add DEM matching code to the fragment shader's main function: */
+			/* Add height mapping code to the fragment shader's main function: */
 			fragmentMain+="\
-				/* Calculate the fragment's color from a double-ramp function: */\n\
-				vec4 baseColor;\n\
-				if(demDist<0.0)\n\
-					baseColor=mix(vec4(1.0,1.0,1.0,1.0),vec4(1.0,0.0,0.0,1.0),min(-demDist,1.0));\n\
-				else\n\
-					baseColor=mix(vec4(1.0,1.0,1.0,1.0),vec4(0.0,0.0,1.0,1.0),min(demDist,1.0));\n\
+				/* Get the fragment's color from the height color map: */\n\
+				float hcmTC=heightColorMapTexCoord+shockwaveWarp(shockwaveCc);\n\
+				vec4 baseColor=texture1D(heightColorMapSampler,hcmTC);\n\
 				\n";
 			}
 		else
 			{
+			fragmentMain+="\
+				/* Set the surface's base color to white: */\n\
+				vec4 baseColor=vec4(1.0,1.0,1.0,1.0);\n\
+				\n";
+			}
+
+		if(drawDippingBed)
+			{
+			/* Add declarations for dipping bed rendering: */
+			fragmentUniforms+="\
+				uniform float dippingBedThickness; // Thickness of dipping bed in camera-space units\n";
+
+			fragmentVaryings+="\
+				varying float dippingBedDistance; // Vertex distance to dipping bed plane\n";
+
+			/* Add dipping bed code to fragment shader's main function: */
 			if(elevationColorMap!=0)
-				{
-				/* Add declarations for height mapping: */
-				fragmentUniforms+="\
-					uniform sampler1D heightColorMapSampler;\n";
-				fragmentVaryings+="\
-					varying float heightColorMapTexCoord; // Texture coordinate for the height color map\n";
-				
-				/* Add height mapping code to the fragment shader's main function: */
 				fragmentMain+="\
-					/* Get the fragment's color from the height color map: */\n\
-					float hcmTC=heightColorMapTexCoord+shockwaveWarp(shockwaveCc);\n\
-					vec4 baseColor=texture1D(heightColorMapSampler,hcmTC);\n\
-					\n";
-				}
+					vec4 strataColor=texture1D(heightColorMapSampler,0.85);\n";
 			else
-				{
 				fragmentMain+="\
-					/* Set the surface's base color to white: */\n\
-					vec4 baseColor=vec4(1.0,1.0,1.0,1.0);\n\
-					\n";
-				}
-			
-			if(drawDippingBed)
-				{
-				/* Add declarations for dipping bed rendering: */
-				fragmentUniforms+="\
-					uniform float dippingBedThickness; // Thickness of dipping bed in camera-space units\n";
-				
-				fragmentVaryings+="\
-					varying float dippingBedDistance; // Vertex distance to dipping bed plane\n";
-				
-				/* Add dipping bed code to fragment shader's main function: */
-				fragmentMain+="\
-					/* Check fragment's dipping plane distance against dipping bed thickness: */\n\
-					float w=fwidth(dippingBedDistance)*1.0;\n\
-					if(dippingBedDistance<0.0)\n\
-						baseColor=mix(baseColor,vec4(1.0,0.0,0.0,1.0),smoothstep(-dippingBedThickness*0.5-w,-dippingBedThickness*0.5+w,dippingBedDistance));\n\
-					else\n\
-						baseColor=mix(vec4(1.0,0.0,0.0,1.0),baseColor,smoothstep(dippingBedThickness*0.5-w,dippingBedThickness*0.5+w,dippingBedDistance));\n\
-					\n";
-				}
+					vec4 strataColor=vec4(1.0,0.0,0.0,1.0);\n";
+			fragmentMain+="\
+				/* Check fragment's dipping plane distance against dipping bed thickness: */\n\
+				float w=fwidth(dippingBedDistance)*1.0;\n\
+				if(dippingBedDistance<0.0)\n\
+					baseColor=mix(baseColor,strataColor,smoothstep(-dippingBedThickness*0.5-w,-dippingBedThickness*0.5+w,dippingBedDistance));\n\
+				else\n\
+					baseColor=mix(strataColor,baseColor,smoothstep(dippingBedThickness*0.5-w,dippingBedThickness*0.5+w,dippingBedDistance));\n\
+				\n";
 			}
 		
 		if(drawContourLines)
@@ -442,7 +405,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				\n";
 			}
 		
-		if(waterTable!=0&&dem==0)
+		if(waterTable!=0)
 			{
 			/* Declare the water handling functions: */
 			fragmentDeclarations+="\
@@ -542,20 +505,13 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
-		   5 Shadertoy uniforms, abyss creature uniforms, reactionSampler, three reaction color uniforms, physarumSampler). */
-		shader.setNumUniforms(44);
+		   5 Shadertoy uniforms, abyss creature uniforms, reactionSampler, three reaction color uniforms, physarumSampler, two physarum color uniforms). */
+		shader.setNumUniforms(46);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
 		shader.setUniformLocation("depthProjection");
-		if(dem!=0)
-			{
-			/* Query DEM matching uniform variables: */
-			shader.setUniformLocation("demTransform");
-			shader.setUniformLocation("demSampler");
-			shader.setUniformLocation("demDistScale");
-			}
-		else if(elevationColorMap!=0)
+		if(elevationColorMap!=0)
 			{
 			/* Query height color mapping uniform variables: */
 			shader.setUniformLocation("heightColorMapPlaneEq");
@@ -580,7 +536,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			shader.setUniformLocation("modelview");
 			shader.setUniformLocation("tangentModelviewDepthProjection");
 			}
-		if(waterTable!=0&&dem==0)
+		if(waterTable!=0)
 			{
 			/* Query water handling uniform variables: */
 			shader.setUniformLocation("waterTransform");
@@ -630,7 +586,11 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 
 			/* Query the Physarum living-network overlay uniform (registered inside the water block, after the reaction-diffusion overlay — order matches the uploads in renderSinglePass): */
 			if(physarumField!=0)
+				{
 				shader.setUniformLocation("physarumSampler");
+				shader.setUniformLocation("physarumYoungColor");
+				shader.setUniformLocation("physarumMatureColor");
+				}
 			}
 		shader.setUniformLocation("shockwaveCount");
 		shader.setUniformLocation("shockwaves");
@@ -735,7 +695,6 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 elevationColorMap(0),
 	 drawDippingBed(false),dippingBedFolded(false),
 	 dippingBedPlane(Plane::Vector(0,0,1),0.0f),dippingBedThickness(1),
-	 dem(0),demDistScale(1.0f),
 	 illuminate(false),
 	 waterTable(0),crustField(0),reactionField(0),physarumField(0),shadertoyAdapter(0),waterOpacity(2.0f),
 	 surfaceSettingsVersion(1),
@@ -775,6 +734,13 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	waterReflectionColor[1]=1.0f;
 	waterReflectionColor[2]=1.0f;
 
+	/* Initialize default physarum overlay colors to the original shader palette: */
+	physarumYoungColor[0]=0.65f;
+	physarumYoungColor[1]=1.00f;
+	physarumYoungColor[2]=0.16f;
+	physarumMatureColor[0]=0.32f;
+	physarumMatureColor[1]=0.03f;
+	physarumMatureColor[2]=0.55f;
 	/* Initialize default reaction-diffusion overlay colors: */
 	reactionBodyColor[0]=0.5f;
 	reactionBodyColor[1]=0.45f;
@@ -846,7 +812,7 @@ void SurfaceRenderer::setContourLineDistance(GLfloat newContourLineDistance)
 void SurfaceRenderer::setElevationColorMap(ElevationColorMap* newElevationColorMap)
 	{
 	/* Check if setting this elevation color map invalidates the shader: */
-	if(dem==0&&((newElevationColorMap!=0&&elevationColorMap==0)||(newElevationColorMap==0&&elevationColorMap!=0)))
+	if((newElevationColorMap!=0&&elevationColorMap==0)||(newElevationColorMap==0&&elevationColorMap!=0))
 		++surfaceSettingsVersion;
 	
 	/* Set the elevation color map: */
@@ -889,21 +855,6 @@ void SurfaceRenderer::setDippingBedCoeffs(const GLfloat newDippingBedCoeffs[5])
 void SurfaceRenderer::setDippingBedThickness(GLfloat newDippingBedThickness)
 	{
 	dippingBedThickness=newDippingBedThickness;
-	}
-
-void SurfaceRenderer::setDem(DEM* newDem)
-	{
-	/* Check if setting this DEM invalidates the shader: */
-	if((newDem!=0&&dem==0)||(newDem==0&&dem!=0))
-		++surfaceSettingsVersion;
-	
-	/* Set the new DEM: */
-	dem=newDem;
-	}
-
-void SurfaceRenderer::setDemDistScale(GLfloat newDemDistScale)
-	{
-	demDistScale=newDemDistScale;
 	}
 
 void SurfaceRenderer::setIlluminate(bool newIlluminate)
@@ -953,6 +904,15 @@ void SurfaceRenderer::setShadertoyAdapter(ShadertoyAdapter* newShadertoyAdapter)
 		{
 		shadertoyAdapter=newShadertoyAdapter;
 		++surfaceSettingsVersion;
+		}
+	}
+
+void SurfaceRenderer::setPhysarumColors(const GLfloat young[3],const GLfloat mature[3])
+	{
+	for(int i=0;i<3;++i)
+		{
+		physarumYoungColor[i]=young[i];
+		physarumMatureColor[i]=mature[i];
 		}
 	}
 
@@ -1105,18 +1065,7 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 	/* Upload the depth projection matrix: */
 	depthImageRenderer->uploadDepthProjection(dataItem->heightMapShader);
 	
-	if(dem!=0)
-		{
-		/* Upload the DEM transformation: */
-		dem->uploadDemTransform(dataItem->heightMapShader);
-		
-		/* Bind the DEM texture: */
-		dataItem->heightMapShader.uploadUniform(dem->bindTexture(contextData,textureTracker));
-		
-		/* Upload the DEM distance scale factor: */
-		dataItem->heightMapShader.uploadUniform(GLfloat(Scalar(1)/(demDistScale*dem->getVerticalScale())));
-		}
-	else if(elevationColorMap!=0)
+	if(elevationColorMap!=0)
 		{
 		/* Upload the texture mapping plane equation: */
 		elevationColorMap->uploadTexturePlane(dataItem->heightMapShader);
@@ -1171,7 +1120,7 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		dataItem->heightMapShader.uploadUniformMatrix4(1,GL_FALSE,matrix);
 		}
 	
-	if(waterTable!=0&&dem==0)
+	if(waterTable!=0)
 		{
 		/* Upload the water table texture coordinate matrix: */
 		waterTable->uploadWaterTextureTransform(dataItem->heightMapShader);
@@ -1259,7 +1208,11 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 
 		/* Bind the Physarum living-network state texture (matches the physarumSampler registration inside the water block, after the reaction-diffusion overlay): */
 		if(physarumField!=0)
+			{
 			dataItem->heightMapShader.uploadUniform(physarumField->bindStateTexture(contextData,textureTracker,true));
+			dataItem->heightMapShader.uploadUniform3v(1,physarumYoungColor);
+			dataItem->heightMapShader.uploadUniform3v(1,physarumMatureColor);
+			}
 		}
 
 	/* Upload the fistbump energy-wave shockwaves: */
