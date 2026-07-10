@@ -224,6 +224,144 @@ SARNDBOX_WATER_OVERRUN=1 tools/run-synth.sh
 
 ---
 
+## 5a. 2026-07 feature wave reference (Shadertoy toys · ecosystem couplings · worlds · buttons)
+
+Documented 2026-07-10 from the merged code (branch `feat/shadertoy-adapter` unified with the eggs/auto-cycle stream at `8376d8c`). Source of truth is code and shipped scripts, not handoff notes.
+
+### ShadertoyAdapter overlay
+
+`ShadertoyAdapter.{h,cpp}` renders local Shadertoy-style fragment files into an offscreen `GL_TEXTURE_2D`, default `640x480`, then `SurfaceAddShadertoy.fs` composites that texture in `SurfaceRenderer.cpp` after water coloring and before crust/abyss/reaction/physarum overlays. The surface composite samples by water-grid coordinates, keys mostly-black toy output by luminance (`smoothstep(0.02,0.20,luminance)`), then applies opacity and blend mode.
+
+Architecture:
+
+- Offscreen pass: `share/Shaders/ShadertoyFullscreen.vs` + generated wrapper around `share/Shaders/Shadertoys/<stem>.fs`.
+- Output storage: two RGBA8 2D textures, ping-ponged; `iChannel3 previous` samples the previous completed output.
+- Surface pass: `share/Shaders/SurfaceAddShadertoy.fs`; UV = `waterTexCoord / waterTable->getSize()`.
+- Compile failure semantics: a failed `toyLoad`/`toyReload` logs the compile/load error and keeps the previous valid shader program in that GL context. If there was no prior valid shader, rendering is skipped and the surface sampler binds black.
+
+Shadertoy uniforms provided by the wrapper:
+
+```text
+iResolution, iTime, iTimeDelta, iFrameRate, iFrame, iMouse, iDate, iSampleRate=44100
+iChannelTime[4], iChannelResolution[4], iChannel0..3, sandboxParams0
+```
+
+Channel sources: `none` (black 1x1), `noise` (256x256 repeat RGBA8 hash), `bathymetry` (elevation normalized over `shadertoyElevMin..Max`), `water` (R = depth / `shadertoyWaterMaxDepth`; G/B = flow centered 0.5, scaled by `shadertoyWaterFlowScale`), `previous` (prior toy frame), `reaction`/`physarum` (parsed, not bridged in v1 — warn once, bind black).
+
+Default channel contract used by shipped presets:
+
+```text
+iChannel0 = noise · iChannel1 = elevation · iChannel2 = water depth+flow · iChannel3 = previous/feedback
+```
+
+Config keys read in `Sandbox.cpp`:
+
+```text
+shadertoyEnabled false
+shadertoyShader Template
+shadertoyWidth 640          # 0 coerced to 640
+shadertoyHeight 480         # 0 coerced to 480
+shadertoyOpacity 0.65       # runtime setter clamps 0..1
+shadertoyBlend screen       # add|screen|mix|multiply|portal; unknown -> screen
+shadertoyMouse center       # center|cursor|hand|fist; unknown -> center
+shadertoyChannel0 noise
+shadertoyChannel1 bathymetry
+shadertoyChannel2 none      # curated cfg uses water
+shadertoyChannel3 none      # curated cfg uses previous
+shadertoyMaskLow 0.0        # read and discarded; no adapter state
+shadertoyMaskHigh 1.0       # read and discarded
+shadertoyEvery 1            # clamp 1..30
+shadertoyElevMin -10.0      # cm, scaled by sandbox sf
+shadertoyElevMax 15.0       # cm, scaled by sandbox sf
+shadertoyWaterMaxDepth 1.0  # cm, scaled by sandbox sf
+shadertoyWaterFlowScale 1.0 # scaled by sandbox sf
+```
+
+Control-pipe commands:
+
+```text
+toy on|off
+toyLoad <stem>                 # stem: [A-Za-z0-9_.-]+, no leading ".."; resolves share/Shaders/Shadertoys/<stem>.fs
+toyReload
+toyOpacity <0..1>
+toyBlend add|screen|mix|multiply|portal
+toyMouse center|cursor|hand|fist
+toyChannel <0..3> none|noise|bathymetry|water|reaction|physarum|previous
+toyMask <low> <high>           # exists but prints "not supported in v1"
+toyEvery <1..30>
+```
+
+Mouse modes:
+
+- `center`: live; `iMouse` pinned to the render-target center.
+- `hand`: live with hand tracking; averages non-lost tracks (`matchedFrames>=2`) to toy pixels each frame; no hands = hold previous.
+- `fist`: event-driven; accepted fistbump/waveBurst/keyboard-wave events write the impact position into `iMouse` (requires `fistBumpEnabled` + water table).
+- `cursor`: parsed but stubbed.
+
+Writing new toys: `share/Shaders/Shadertoys/<stem>.fs`, define ONLY `mainImage(out vec4, in vec2)`, GLSL 1.20 style (`texture2D`, no `main()`, no `precision` — the preprocessor strips precision lines), normalized channel UVs, attribution header for adapted work.
+
+Shipped toys: `Template` (iMouse rings), `ContourFlow` (terrain iso-bands + steep-face rim), `HexCrystal` (elevation/slope hex lattice), `WarpMarble` (terrain-bent warped veins), `OrbitTrap` (iterated filaments), `GalaxyBasin` (basins become galaxies), `AuroraCrown` (ridgeline aurora), `VoidPortal` (deep-dig portals), `EmberStorm` (feedback embers off peaks), `StormLattice` (ridge lightning + afterglow), `MercuryFlow` (flow-advected liquid-metal water).
+
+### Physarum, reaction, and crust couplings
+
+The living ecosystem joins the GPU Gray-Scott reaction field, the CPU Physarum agent field, and the GPU crust bloom; all couplings are opt-in runtime weights.
+
+```text
+rdTrailFeed <w>            # Physarum trail -> Gray-Scott feed F (signed); clamp -0.05..0.05, default 0
+rdGraze <r>                # trail suppresses activator V: v=max(v-r*trail*v,0); clamp 0..0.25, default 0
+rdSnapshotEvery <n>        # CPU V-snapshot cadence (runSteps calls); clamp 1..60, default 8
+physarumSense <w>          # reaction V steers agents: senseAt += 0.6*w*V; clamp -4..4, default 0
+physarumCrustSuppress <w>  # alias crustSuppress; default 1.0 — agents avoid/flee crust bloom, deposit scaled by 1-clamp(w*bloom,0,1)
+crustSlimeSuppress <w>     # reverse coupling: slime texture suppresses crust growth; cfg default 1.5
+physarumPreset [<0-3>]     # cycle/jump slime personality: {agents, sensorAngle/Dist, turn, speed, deposit, decay, diffuse}
+                           #  0: 120k 0.50/5.0  3.0  5.0 1.4 0.30 0.90    1: 50k 0.35/9.0 1.2 7.0 0.7 0.90 0.20
+                           #  2:  80k 0.90/3.0  3.5  3.0 1.6 0.35 1.20    3: 100k 1.20/12 5.0 10  0.5 1.40 0.25
+physarumColor|slimeColor <yR yG yB mR mG mB>   # young/mature trail colors, clamped 0..1
+```
+
+The reaction shader samples the trail texture only when a weight is non-zero (bit-identical sim at zeros). `ReactionField` reads back RGBA32F state every `snapshotEvery` runs, downsampled 4x, for CPU sensing. Crust bloom R is read back on `physarumWaterReadbackInterval` (0.25 s) cadence; agents standing on bloom > 0.6 relocate when suppression is active.
+
+### Worlds and rotation
+
+World scripts (`bin/*.sh`) send pipe commands through `bin/world-lib.sh`; each starts with `world_reset`. The curated rotation (`etc/worlds.list`, state in `/tmp/arsandbox-current-world`, relative entries resolved under the repo root):
+
+```text
+1 vanilla-default (Classic: everything off)   5 lava-world
+2 abyss                                       6 bioluminescence
+3 alist-1-mercury-default (Liquid Mercury)    7 arctic-crystal-world
+4 coral-lagoon                                8 twilight-zone
+```
+
+- `water_profile` arg 11 is an evaporation MAGNITUDE: world-lib always sends `evaporationRate -<magnitude>` (positive evaporationRate is a water deposit; scripts must never add water — product rule).
+- `reaction_profile` = 9 body/rim/accent channels + an `rdRegime` command string + `rdRestart <count> <radius>`; `rdRestart` radius < 1 is a fraction of the smaller grid dimension.
+- Color cycling is button-owned: world scripts have their former `colorCycle` defaults commented out (2026-07-09); reset paths send `colorCycle 0`.
+- Abyss-stretched palettes (`tools/make-palettes.py`): `Abyss`, `Bioluminescence`, `TwilightZone` use `ABYSS_ANCHORS` — the underwater gradient spans ~2/3 of the ramp (−10..+1 cm), land compresses into the top third (+1..+15). Standard anchors: −10..+15.
+- Whale cap: `AbyssGame::spawnWhale()` allows at most 2 whales (over cap it wakes a respawning whale instead); `maxCreatures` is 7.
+
+### Arcade buttons and keyboard
+
+`bin/arcade-buttons.py` maps `/dev/input/js0` (DragonRise) to pipe commands/world scripts; `--keyboard` mode reads terminal keys; `--selftest` runs hardware-free.
+
+```text
+buttons: 0 next_world · 1 toy_cycle · 2 add_water · 3 drain_water · 4 ecosystem_cycle
+         5 wave_burst · 6 color_cycle_toggle · 7 reset · 8 crust_disturb · 9 physarum_preset · 10 add_water_gentle
+keys:    1-7 mirror buttons 0-6 · w wave · t toy · c colorCycle · r reset · g gentle water · d crust · p preset · q quits
+```
+
+- Water actions are spring-loaded faucets: press opens (`addWater +/-step`), release cancels with the opposite sign; `drain_step` (default 2.0) vs `water_step` (0.5); `add_water_gentle` uses `addWaterGentle`. On encoder reconnect any held faucet is auto-canceled so water can't latch after a USB drop.
+- `toy_cycle` walks off -> `toy_list` (all 11 toys, JSON) -> off, applying `toy_opacity` (JSON 0.85) on first enable.
+- `ecosystem_cycle` walks `ecosystem_presets`: off -> predation(1.5/0.06/0) -> aggressive(3.0/0.12/0) -> mutualism(1.0/0/0.01).
+- Joystick steering: outside `deadzone` 0.22 sends `whaleControl <dx> <dy>` every 0.12 s (`invert_x true` on this rig); centered = autonomous whale.
+- Daemon self-heals: 2 s device retry, 1 s post-connect settle window, non-blocking FIFO writes (never fatal).
+
+### Ping liveness command
+
+```text
+ping [token]   ->   pong [token]     # response on stderr; token echoed unchanged
+```
+
+A wedged main loop stops answering while the process still exists — usable for scripted liveness checks.
+
 ## 6. Reaction-diffusion features
 
 ### (a) Height-coupled Gray-Scott overlay (`~/src/arsandbox-rd` → ported to 5.1) — built, tuned, committed
