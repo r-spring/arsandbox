@@ -6,16 +6,29 @@
 #                                            sarnd eggStatus
 # Pipe resolution order:
 #   1. $SARNDBOX_PIPE (explicit override)
-#   2. ~/src/arsandbox-5.1/bin/pipe.fifo   (live rig checkout)
-#   3. ~/Dev Stuff/arsandbox/bin/pipe.fifo (dev checkout / synth runs)
+#   2. the first candidate fifo with an ACTIVE READER (a running SARndbox),
+#      so switching instances needs no reconfiguration
+#   3. else the first existing candidate
+# Candidates: live rig (~/src/arsandbox-5.1), egg instance (~/src/arsandbox-eggs),
+# dev checkout (~/Dev Stuff/arsandbox).
 # The write is wrapped in a 2 s timeout: a FIFO with no reader blocks forever,
 # so a timeout means SARndbox is (probably) not running.
 ###############################################################################
 set -euo pipefail
 
+CANDIDATES=("$HOME/src/arsandbox-5.1/bin/pipe.fifo" "$HOME/src/arsandbox-eggs/bin/pipe.fifo" "$HOME/Dev Stuff/arsandbox/bin/pipe.fifo")
+
 PIPE="${SARNDBOX_PIPE:-}"
+if [ -z "$PIPE" ] && command -v fuser >/dev/null 2>&1; then
+	for c in "${CANDIDATES[@]}"; do
+		if [ -p "$c" ] && fuser -s "$c" 2>/dev/null; then
+			PIPE="$c"
+			break
+		fi
+	done
+fi
 if [ -z "$PIPE" ]; then
-	for c in "$HOME/src/arsandbox-5.1/bin/pipe.fifo" "$HOME/Dev Stuff/arsandbox/bin/pipe.fifo"; do
+	for c in "${CANDIDATES[@]}"; do
 		if [ -p "$c" ]; then
 			PIPE="$c"
 			break
