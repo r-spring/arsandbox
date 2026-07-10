@@ -87,6 +87,36 @@ re-plugged; it never exits on its own.
 
 ---
 
+## Keyboard mode
+
+To run without the USB encoder, start the daemon from a controlling terminal:
+
+```bash
+cd ~/src/arsandbox-5.1
+python3 bin/arcade-buttons.py --keyboard
+```
+
+Keyboard mode skips `/dev/input/js0`, reads single keypresses from the terminal,
+and exits cleanly on `q`. It uses the same action handlers, params, toy state,
+water behavior, and world scripts as button mode.
+
+Default keys:
+
+| Key | Action               |
+|-----|----------------------|
+| `1` | `next_world`         |
+| `2` | `toy_cycle`          |
+| `3` | `add_water`          |
+| `4` | `reduce_water`       |
+| `5` | `color_cycle_toggle` |
+| `6` | `ecosystem_cycle`    |
+| `7` | `wave_burst`         |
+| `w` | `wave_burst`         |
+| `t` | `toy_cycle`          |
+| `c` | `color_cycle_toggle` |
+
+---
+
 ## Button actions
 
 | Action                 | Effect                                                                  |

@@ -8,9 +8,10 @@ Maps physical arcade buttons (joydev /dev/input/js0) to sandbox actions:
   toy_cycle, color_cycle_toggle, ecosystem_cycle
 
 Usage:
-  arcade-buttons.py [--selftest] [--help]
+  arcade-buttons.py [--keyboard] [--selftest] [--help]
 
   Normal mode: connects to /dev/input/js0, runs until killed (Ctrl-C or SIGTERM).
+  --keyboard:  reads single keypresses from the controlling terminal; q exits.
   --selftest:  runs with a mock sender (no hardware, no FIFO), prints PASS/FAIL.
 """
 
@@ -22,7 +23,9 @@ import select
 import struct
 import subprocess
 import sys
+import termios
 import time
+import tty
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -128,6 +131,19 @@ DEFAULT_BUTTON_MAP = {
     6: "wave_burst",
 }
 
+DEFAULT_KEY_MAP = {
+    "1": "next_world",
+    "2": "toy_cycle",
+    "3": "add_water",
+    "4": "reduce_water",
+    "5": "color_cycle_toggle",
+    "6": "ecosystem_cycle",
+    "7": "wave_burst",
+    "w": "wave_burst",
+    "t": "toy_cycle",
+    "c": "color_cycle_toggle",
+}
+
 DEFAULT_PARAMS = {
     "water_step":  0.5,
     "cycle_min":   2.0,
@@ -172,10 +188,11 @@ RECONNECT_SETTLE = 1.0    # seconds after (re)connect during which all input is
 # ---------------------------------------------------------------------------
 
 class ArcadeDaemon:
-    def __init__(self, sender, button_map: dict, params: dict, steer: dict = None):
+    def __init__(self, sender, button_map: dict, params: dict, steer: dict = None, key_map: dict = None):
         self._sender = sender
         # button_map keys may be strings (from JSON) — normalise to int
         self._button_map: dict[int, str] = {int(k): v for k, v in button_map.items()}
+        self._key_map: dict[str, str] = dict(key_map or DEFAULT_KEY_MAP)
         self._params = dict(DEFAULT_PARAMS)
         if params:
             self._params.update(params)
@@ -244,6 +261,17 @@ class ArcadeDaemon:
                 self.dispatch(action, number=number, pressed=True)
             elif value == 0:
                 self.dispatch(action, number=number, pressed=False)
+
+    def handle_key(self, key: str):
+        """Process one keyboard character from the controlling terminal."""
+        action = self._key_map.get(key)
+        if action is None:
+            log.debug("unmapped key %r", key)
+            return
+
+        self.dispatch(action, number=key, pressed=True)
+        if action in ("add_water", "reduce_water"):
+            self.dispatch(action, number=key, pressed=False)
 
     def dispatch(self, action: str, number: int = None, pressed: bool = True):
         """Execute a named action. `pressed` is True on button-down, False on
@@ -485,6 +513,36 @@ class ArcadeDaemon:
                 except OSError:
                     pass
 
+    def run_keyboard(self):
+        """Block forever, reading single keypresses from the controlling tty."""
+        log.info("arcade-buttons daemon starting (keyboard mode)")
+        print("Keyboard mode active. Press q to quit.")
+        print("Active key map:")
+        for key, action in sorted(self._key_map.items()):
+            print(f"  {key!r} -> {action}")
+        sys.stdout.flush()
+
+        fd = os.open("/dev/tty", os.O_RDONLY)
+        old_attrs = termios.tcgetattr(fd)
+        new_attrs = termios.tcgetattr(fd)
+        new_attrs[3] &= ~termios.ECHO
+        try:
+            termios.tcsetattr(fd, termios.TCSANOW, new_attrs)
+            tty.setcbreak(fd)
+            while True:
+                key = os.read(fd, 1).decode(errors="ignore")
+                if not key:
+                    continue
+                if key == "q":
+                    log.info("keyboard quit, exiting")
+                    return
+                self.handle_key(key)
+        except KeyboardInterrupt:
+            log.info("interrupted, exiting")
+        finally:
+            termios.tcsetattr(fd, termios.TCSANOW, old_attrs)
+            os.close(fd)
+
     @staticmethod
     def _open_device(device: str):
         """Try to open the joystick device; return fd or None on failure."""
@@ -508,11 +566,11 @@ class ArcadeDaemon:
 # ---------------------------------------------------------------------------
 
 def load_config(bin_dir: str):
-    """Load arcade-map.json if present; return (button_map, params, steer)."""
+    """Load arcade-map.json if present; return (button_map, params, steer, key_map)."""
     cfg_path = os.path.join(bin_dir, "arcade-map.json")
     if not os.path.isfile(cfg_path):
         log.info("no arcade-map.json found, using built-in defaults")
-        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS), dict(DEFAULT_STEER)
+        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS), dict(DEFAULT_STEER), dict(DEFAULT_KEY_MAP)
 
     try:
         with open(cfg_path) as f:
@@ -522,11 +580,12 @@ def load_config(bin_dir: str):
         params.update(cfg.get("params", {}))
         steer = dict(DEFAULT_STEER)
         steer.update(cfg.get("steer", {}))
+        key_map = dict(cfg.get("keys", DEFAULT_KEY_MAP))
         log.info("loaded config from %s", cfg_path)
-        return button_map, params, steer
+        return button_map, params, steer, key_map
     except (json.JSONDecodeError, OSError, ValueError) as exc:
         log.warning("cannot parse %s (%s), using defaults", cfg_path, exc)
-        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS), dict(DEFAULT_STEER)
+        return dict(DEFAULT_BUTTON_MAP), dict(DEFAULT_PARAMS), dict(DEFAULT_STEER), dict(DEFAULT_KEY_MAP)
 
 
 # ---------------------------------------------------------------------------
@@ -800,6 +859,21 @@ def run_selftest():
         f"default param fallback fail: {fallback_mock.log}"
     print("PASS  missing/unknown params → built-in defaults")
 
+    # --- keyboard dispatch: mapped key fires, unknown key is a no-op ---
+    key_mock = MockSender()
+    key_daemon = ArcadeDaemon(
+        key_mock,
+        bmap,
+        params,
+        key_map={"w": "wave_burst", "x": "toy_cycle"},
+    )
+    key_daemon.handle_key("w")
+    assert key_mock.log == ["waveBurst 1.0"], f"mapped key dispatch fail: {key_mock.log}"
+    key_mock.log.clear()
+    key_daemon.handle_key("?")
+    assert key_mock.log == [], f"unknown key should produce no output: {key_mock.log}"
+    print("PASS  keyboard dispatch → mapped key fires, unknown key no-op")
+
     # --- unmapped button: no crash ---
     mock.log.clear()
     feed(BUTTON, 99, 1)
@@ -831,6 +905,11 @@ def main():
         action="store_true",
         help="Run built-in self-test with mock sender (no hardware required).",
     )
+    parser.add_argument(
+        "--keyboard",
+        action="store_true",
+        help="Read single keypresses from the controlling terminal instead of /dev/input/js0.",
+    )
     args = parser.parse_args()
 
     if args.selftest:
@@ -838,10 +917,13 @@ def main():
         return
 
     bin_dir = os.path.dirname(os.path.abspath(__file__))
-    button_map, params, steer = load_config(bin_dir)
+    button_map, params, steer, key_map = load_config(bin_dir)
     sender = Sender(bin_dir)
-    daemon = ArcadeDaemon(sender, button_map, params, steer)
-    daemon.run(JS_DEVICE)
+    daemon = ArcadeDaemon(sender, button_map, params, steer, key_map)
+    if args.keyboard:
+        daemon.run_keyboard()
+    else:
+        daemon.run(JS_DEVICE)
 
 
 if __name__ == "__main__":
