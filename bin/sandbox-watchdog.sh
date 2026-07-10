@@ -435,7 +435,10 @@ check_kinect_health() {
 	# True (0) when the Kinect stream is failing: counts NEW error lines
 	# since the previous cycle. Self-heals across log truncation (relaunch).
 	local total
-	total="$(grep -c -- "$KINECT_ERR_PATTERN" "$APP_LOG" 2>/dev/null || echo 0)"
+	# NB: grep -c prints the count even when it exits 1 (zero matches) —
+	# no || fallback, just default an empty result (missing file) to 0.
+	total="$(grep -c -- "$KINECT_ERR_PATTERN" "$APP_LOG" 2>/dev/null)"
+	[ -n "$total" ] || total=0
 	KINECT_ERR_NEW=$((total - KINECT_ERR_SEEN))
 	[ "$KINECT_ERR_NEW" -lt 0 ] && KINECT_ERR_NEW=0
 	KINECT_ERR_SEEN="$total"
