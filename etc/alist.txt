@@ -1,0 +1,4 @@
+# A-LIST — user-certified world + feature combinations
+# Each entry has a replay script in bin/. Add new entries as they're certified.
+
+1  Liquid Mercury     bin/alist-1-mercury-default.sh   default-world + MercuryFlow 0.85 screen; wants standing water; certified 2026-07-09

@@ -8,6 +8,18 @@
     "5": "ecosystem_cycle",
     "6": "wave_burst"
   },
+  "keys": {
+    "1": "next_world",
+    "2": "toy_cycle",
+    "3": "add_water",
+    "4": "reduce_water",
+    "5": "color_cycle_toggle",
+    "6": "ecosystem_cycle",
+    "7": "wave_burst",
+    "w": "wave_burst",
+    "t": "toy_cycle",
+    "c": "color_cycle_toggle"
+  },
   "params": {
     "water_step": 0.5,
     "cycle_min": 2.0,
@@ -18,9 +30,15 @@
       "ContourFlow",
       "HexCrystal",
       "WarpMarble",
-      "OrbitTrap"
+      "OrbitTrap",
+      "GalaxyBasin",
+      "AuroraCrown",
+      "VoidPortal",
+      "EmberStorm",
+      "StormLattice",
+      "MercuryFlow"
     ],
-    "toy_opacity": 0.65,
+    "toy_opacity": 0.85,
     "cycle_toggle_amount": 10,
     "cycle_toggle_speed": 30,
     "ecosystem_presets": [
