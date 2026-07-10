@@ -324,6 +324,10 @@ class ArcadeDaemon:
             self._sender.send("waveBurst 1.0")
         elif action == "toy_cycle":
             self._toy_cycle()
+        elif action == "toy_next":
+            self._toy_next()
+        elif action == "toy_off":
+            self._toy_off()
         elif action == "color_cycle_toggle":
             self._color_cycle_toggle()
         elif action == "ecosystem_cycle":
@@ -441,6 +445,26 @@ class ArcadeDaemon:
             self._sender.send("toy on")
         else:
             self._sender.send(f"toyLoad {name}")
+
+    def _toy_next(self):
+        """Cycle toys without the off stop (a dedicated toy_off button exists)."""
+        p = self._params
+        toy_list = p.get("toy_list") or DEFAULT_PARAMS["toy_list"]
+        first = self._toy_index < 0
+        self._toy_index = (self._toy_index + 1) % len(toy_list)
+        name = toy_list[self._toy_index]
+        log.info("toy_next: %s", name)
+        if first:
+            self._sender.send(f"toyOpacity {p.get('toy_opacity', DEFAULT_PARAMS['toy_opacity']):.3g}")
+            self._sender.send(f"toyLoad {name}")
+            self._sender.send("toy on")
+        else:
+            self._sender.send(f"toyLoad {name}")
+
+    def _toy_off(self):
+        self._toy_index = -1
+        log.info("toy_off")
+        self._sender.send("toy off")
 
     def _color_cycle_toggle(self):
         p = self._params

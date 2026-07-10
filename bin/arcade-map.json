@@ -1,15 +1,15 @@
 {
   "buttons": {
-    "1": "next_world",
-    "2": "toy_cycle",
-    "0": "add_water",
-    "3": "drain_water",
-    "4": "ecosystem_cycle",
-    "5": "wave_burst",
-    "6": "color_cycle_toggle",
-    "7": "physarum_preset",
-    "8": "crust_disturb",
-    "9": "add_water_gentle",
+    "0": "next_world",
+    "1": "prev_world",
+    "2": "wave_burst",
+    "3": "toy_next",
+    "4": "toy_off",
+    "5": "add_water",
+    "6": "drain_water",
+    "7": "ecosystem_cycle",
+    "8": "physarum_preset",
+    "9": "color_cycle_toggle",
     "10": "reset"
   },
   "keys": {
