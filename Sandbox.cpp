@@ -3614,6 +3614,15 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for rdSnapshotEvery control pipe command (expected <n>)"<<std::endl;
 					}
+				else if(isToken(tokens[0],"ping"))
+					{
+					/* Liveness probe (bin/sandbox-watchdog.sh): reply quietly on stderr
+					   so the heartbeat doesn't read as an error in the app log. */
+					if(tokens.size()==2)
+						std::cerr<<"pong "<<tokens[1]<<std::endl;
+					else
+						std::cerr<<"pong"<<std::endl;
+					}
 				else if(isToken(tokens[0],"physarum"))
 					{
 					/* physarum on|off */
