@@ -8,6 +8,7 @@ send "colorMap VolcanicInferno.cpt"
 send "worldLabel Lava World"
 water_profile 0.95 0.24 0.04 1.00 0.72 0.16 0.95 0.965 0.88 0.40 -0.20 0.48
 send "crust on"
+send "toy off"
 send "physarum off"
 send "abyss off"
 send "rd on"

@@ -2329,7 +2329,9 @@ void AbyssGame::spawnWhale(void)
 	/* If we are under the whale cap, increment count and append;
 	   otherwise find the first respawning whale and kick its timer. */
 	int total=numWhales+numKrakens;
-	if(total<maxCreatures)
+	/* Hard cap: at most 2 whales (user spec 2026-07-10); over cap falls
+	   through to the respawn-timer kick below. */
+	if(numWhales<2&&total<maxCreatures)
 		{
 		++numWhales;
 		/* The creature will be initialised on the next update() call
@@ -2347,7 +2349,9 @@ void AbyssGame::spawnWhale(void)
 void AbyssGame::spawnKraken(void)
 	{
 	int total=numWhales+numKrakens;
-	if(total<maxCreatures)
+	/* Hard cap: at most 2 whales (user spec 2026-07-10); over cap falls
+	   through to the respawn-timer kick below. */
+	if(numWhales<2&&total<maxCreatures)
 		{
 		++numKrakens;
 		navDirty=true;

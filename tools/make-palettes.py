@@ -167,6 +167,13 @@ def oklch_to_rgb255(L, C, H_deg):
 #   peak .......... +12
 ANCHORS = [-10.0, -6.67, -5.0, -2.67, -1.67, -0.33, 0.0, 1.2, 4.8, 9.0, 15.0]
 
+# Abyss-game worlds: the underwater gradient is stretched across 2/3 of the
+# ramp (elev -10..+1) and land (+1..+15) is compressed into the top 1/3, so
+# depth detail dominates where the creatures swim (user spec 2026-07-10).
+# Same 11 color stops; only the elevation keys move.
+ABYSS_ANCHORS = [-10.0, -8.35, -6.7, -5.05, -3.4, -1.75, -0.1, 2.4, 6.6, 10.8, 15.0]
+ABYSS_STRETCH_WORLDS = {"Abyss", "Bioluminescence", "TwilightZone"}
+
 # Normalized position 0..1 along the ramp for each anchor (by index, so
 # the perceptual spine is evenly staged rather than proportional to cm --
 # this gives the deep band enough dark steps and the accent band its own
@@ -387,7 +394,8 @@ def _hue_for_index(p, idx):
 def build_world(name):
     p = WORLDS[name]
     rows = []
-    for idx, elev in enumerate(ANCHORS):
+    anchors = ABYSS_ANCHORS if name in ABYSS_STRETCH_WORLDS else ANCHORS
+    for idx, elev in enumerate(anchors):
         L = SPINE_L[idx]
         if idx <= 2:                       # deep band gets the darkener
             L = L * p["l_deep_mul"]

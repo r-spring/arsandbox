@@ -8,6 +8,7 @@ send "colorMap TwilightZone.cpt"
 send "worldLabel Twilight Zone"
 water_profile 0.04 0.10 0.30 0.16 0.26 0.42 0.50 0.982 0.36 0.40 -0.06 0.10
 send "crust off"
+send "toy off"
 send "physarum off"
 send "abyss on"
 send "rd on"

@@ -8,6 +8,7 @@ send "colorMap ArcticCrystal.cpt"
 send "worldLabel Arctic Crystal"
 water_profile 0.58 0.86 1.00 0.82 0.96 1.00 0.45 0.996 0.12 0.10 -0.02 0.12
 send "crust on"
+send "toy off"
 send "physarum off"
 send "abyss off"
 send "rd on"

@@ -8,6 +8,7 @@ send "colorMap Bioluminescence.cpt"
 send "worldLabel Bioluminescence"
 water_profile 0.00 0.05 0.12 0.00 0.95 0.82 0.90 0.988 0.28 0.34 -0.05 0.14
 send "crust off"
+send "toy off"
 send "physarum off"
 send "abyss on"
 send "rd on"
