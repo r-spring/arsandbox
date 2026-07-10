@@ -10,7 +10,7 @@ Physical arcade buttons wired to a DragonRise USB encoder (appears as
 Plug in the DragonRise encoder, then run:
 
 ```bash
-cd ~/src/arsandbox-5.1
+cd ~/src/arsandbox-shadertoy
 python3 bin/capture-buttons.py
 ```
 
@@ -27,24 +27,24 @@ Note which physical button maps to which number.  Press **Ctrl-C** when done.
 
 ## Step 2 — Edit arcade-map.json
 
-Open `bin/arcade-map.json` and replace the placeholder numbers (0–6) with
-the real button numbers you recorded:
+The exhibit map is curated as:
 
 ```json
 {
   "buttons": {
-    "3":  "next_world",
-    "7":  "toy_cycle",
-    "0":  "add_water",
-    "1":  "reduce_water",
-    "4":  "color_cycle_toggle",
-    "5":  "ecosystem_cycle",
-    "2":  "wave_burst"
+    "0": "next_world",
+    "1": "toy_cycle",
+    "2": "add_water",
+    "3": "drain_water",
+    "4": "ecosystem_cycle",
+    "5": "wave_burst",
+    "6": "color_cycle_toggle"
   },
   "params": {
     "water_step": 0.5,
-    "cycle_min":  2.0,
-    "cycle_max":  30.0,
+    "drain_step": 2.0,
+    "cycle_min": 2.0,
+    "cycle_max": 30.0,
     "cycle_step": 4.0,
     "toy_list": ["Template", "ContourFlow", "HexCrystal", "WarpMarble", "OrbitTrap"],
     "toy_opacity": 0.65,
@@ -60,8 +60,7 @@ the real button numbers you recorded:
 }
 ```
 
-Multiple buttons can share the same action; each button number may only
-appear once as a key.
+Each button number may only appear once as a key.
 
 ---
 
@@ -72,13 +71,13 @@ SARndbox must already be running with `-cp bin/pipe.fifo` so the FIFO exists:
 ```bash
 LD_LIBRARY_PATH=/usr/local/lib DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 \
   XAUTHORITY="$(ls /run/user/1000/.mutter-Xwaylandauth.* | head -1)" \
-  ~/src/arsandbox-5.1/bin/SARndbox -uhm -cp bin/pipe.fifo &
+  ~/src/arsandbox-shadertoy/bin/SARndbox -uhm -cp bin/pipe.fifo &
 ```
 
 Then start the button daemon:
 
 ```bash
-cd ~/src/arsandbox-5.1
+cd ~/src/arsandbox-shadertoy
 nohup python3 bin/arcade-buttons.py >> /tmp/arcade-buttons.log 2>&1 &
 ```
 
@@ -92,7 +91,7 @@ re-plugged; it never exits on its own.
 To run without the USB encoder, start the daemon from a controlling terminal:
 
 ```bash
-cd ~/src/arsandbox-5.1
+cd ~/src/arsandbox-shadertoy
 python3 bin/arcade-buttons.py --keyboard
 ```
 
@@ -107,10 +106,10 @@ Default keys:
 | `1` | `next_world`         |
 | `2` | `toy_cycle`          |
 | `3` | `add_water`          |
-| `4` | `reduce_water`       |
-| `5` | `color_cycle_toggle` |
-| `6` | `ecosystem_cycle`    |
-| `7` | `wave_burst`         |
+| `4` | `drain_water`        |
+| `5` | `ecosystem_cycle`    |
+| `6` | `wave_burst`         |
+| `7` | `color_cycle_toggle` |
 | `w` | `wave_burst`         |
 | `t` | `toy_cycle`          |
 | `c` | `color_cycle_toggle` |
@@ -125,6 +124,7 @@ Default keys:
 | `prev_world`           | Go back to the previous world preset (wraps around)                     |
 | `add_water`            | Raise the water level while held (`addWater +0.5`, then `-0.5`)         |
 | `reduce_water`         | Lower the water level while held (`addWater -0.5`, then `+0.5`)         |
+| `drain_water`          | Aggressively lower water while held (`addWater -2`, then `+2`)          |
 | `cycle_faster`         | Enable color-cycling (first press) or increase speed each press         |
 | `cycle_slower`         | Decrease color-cycle speed; one step below minimum disables it entirely |
 | `wave_burst`           | Fire a sonar-ping energy wave (`waveBurst 1.0`)                         |
@@ -137,6 +137,7 @@ Default keys:
 | Key                   | Default                                                     | Meaning                                      |
 |-----------------------|-------------------------------------------------------------|----------------------------------------------|
 | `water_step`          | 0.5                                                         | `addWater` delta per press/release           |
+| `drain_step`          | 2.0                                                         | Positive drain delta; sent negative on press |
 | `cycle_min`           | 2.0                                                         | Minimum color-cycle speed (enables here)     |
 | `cycle_max`           | 30.0                                                        | Maximum color-cycle speed (cap)              |
 | `cycle_step`          | 4.0                                                         | Speed increment/decrement per press          |
@@ -158,7 +159,7 @@ Description=AR Sandbox arcade button daemon
 After=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/python3 ~/src/arsandbox-5.1/bin/arcade-buttons.py
+ExecStart=/usr/bin/python3 ~/src/arsandbox-shadertoy/bin/arcade-buttons.py
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
@@ -187,3 +188,19 @@ python3 bin/arcade-buttons.py --selftest
 Feeds synthetic events through the daemon with a mock sender and prints
 PASS/FAIL for every action including color-cycle ramp-up cap and ramp-down
 floor behaviour.
+
+---
+
+## Exhibit rotation
+
+`bin/next-world.sh` reads `etc/worlds.list`, resolves relative entries from the
+repo root, and advances through this curated rotation:
+
+1. `bin/vanilla-default.sh`
+2. `bin/abyss.sh`
+3. `bin/alist-1-mercury-default.sh`
+4. `bin/coral-lagoon.sh`
+5. `bin/lava-world.sh`
+6. `bin/bioluminescence.sh`
+7. `bin/arctic-crystal-world.sh`
+8. `bin/twilight-zone.sh`

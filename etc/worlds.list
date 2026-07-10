@@ -1,13 +1,9 @@
-bin/default-world.sh
-bin/coral-lagoon.sh
-bin/kelp-forest.sh
-bin/twilight-zone.sh
-bin/bioluminescence.sh
-bin/hydrothermal-vents.sh
+# Hand-curated exhibit rotation 2026-07-09.
+bin/vanilla-default.sh
 bin/abyss.sh
-bin/neon.sh
-bin/arctic-crystal-world.sh
-bin/alien-toxic-world.sh
-bin/volcanic-inferno.sh
-bin/inverted-neon-world.sh
+bin/alist-1-mercury-default.sh
+bin/coral-lagoon.sh
 bin/lava-world.sh
+bin/bioluminescence.sh
+bin/arctic-crystal-world.sh
+bin/twilight-zone.sh

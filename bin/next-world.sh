@@ -28,6 +28,7 @@ if [ -f "$STATE_FILE" ]; then
 		CURRENT_INDEX=0
 	fi
 fi
+CURRENT_INDEX=$(( CURRENT_INDEX % ${#WORLDS[@]} ))
 
 NEXT_INDEX=$(( (CURRENT_INDEX + 1) % ${#WORLDS[@]} ))
 echo "$NEXT_INDEX" > "$STATE_FILE"

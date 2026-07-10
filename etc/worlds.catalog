@@ -5,16 +5,18 @@
 # To change the active rotation use:  bin/curate-worlds.sh use <playlist|file>
 #                                  or bin/curate-worlds.sh set <id> [id...]
 
-default|/home/robert/src/arsandbox-5.1/bin/default-world.sh|classic|Default
-coral-lagoon|/home/robert/src/arsandbox-5.1/bin/coral-lagoon.sh|nautical|Coral Lagoon
-kelp-forest|/home/robert/src/arsandbox-5.1/bin/kelp-forest.sh|nautical|Kelp Forest
-twilight-zone|/home/robert/src/arsandbox-5.1/bin/twilight-zone.sh|nautical|Twilight Zone
-bioluminescence|/home/robert/src/arsandbox-5.1/bin/bioluminescence.sh|nautical|Bioluminescence
-hydrothermal-vents|/home/robert/src/arsandbox-5.1/bin/hydrothermal-vents.sh|nautical|Hydrothermal Vents
-abyss|/home/robert/src/arsandbox-5.1/bin/abyss.sh|nautical|The Abyss
-lava-world|/home/robert/src/arsandbox-5.1/bin/lava-world.sh|fantasy|Lava World
-neon|/home/robert/src/arsandbox-5.1/bin/neon.sh|fantasy|Neon
-arctic-crystal|/home/robert/src/arsandbox-5.1/bin/arctic-crystal-world.sh|fantasy|Arctic Crystal
-alien-toxic|/home/robert/src/arsandbox-5.1/bin/alien-toxic-world.sh|fantasy|Alien Toxic
-volcanic-inferno|/home/robert/src/arsandbox-5.1/bin/volcanic-inferno.sh|fantasy|Volcanic Inferno
-inverted-neon|/home/robert/src/arsandbox-5.1/bin/inverted-neon-world.sh|fantasy|Inverted Neon
+vanilla-default|bin/vanilla-default.sh|classic|Classic
+default|bin/default-world.sh|classic|Default
+alist-1-mercury-default|bin/alist-1-mercury-default.sh|showcase|Liquid Mercury
+coral-lagoon|bin/coral-lagoon.sh|nautical|Coral Lagoon
+kelp-forest|bin/kelp-forest.sh|nautical|Kelp Forest
+twilight-zone|bin/twilight-zone.sh|nautical|Twilight Zone
+bioluminescence|bin/bioluminescence.sh|nautical|Bioluminescence
+hydrothermal-vents|bin/hydrothermal-vents.sh|nautical|Hydrothermal Vents
+abyss|bin/abyss.sh|nautical|The Abyss
+lava-world|bin/lava-world.sh|fantasy|Lava World
+neon|bin/neon.sh|fantasy|Neon
+arctic-crystal|bin/arctic-crystal-world.sh|fantasy|Arctic Crystal
+alien-toxic|bin/alien-toxic-world.sh|fantasy|Alien Toxic
+volcanic-inferno|bin/volcanic-inferno.sh|fantasy|Volcanic Inferno
+inverted-neon|bin/inverted-neon-world.sh|fantasy|Inverted Neon
