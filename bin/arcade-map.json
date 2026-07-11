@@ -1,16 +1,15 @@
 {
   "buttons": {
-    "0": "next_world",
-    "1": "prev_world",
-    "2": "wave_burst",
-    "3": "toy_next",
+    "2": "prev_world",
+    "3": "next_world",
     "4": "toy_off",
-    "5": "add_water",
+    "5": "toy_next",
     "6": "drain_water",
-    "7": "ecosystem_cycle",
-    "8": "physarum_preset",
-    "9": "color_cycle_toggle",
-    "10": "reset"
+    "7": "add_water",
+    "8": "ecosystem_cycle",
+    "9": "wave_burst",
+    "10": "color_cycle_toggle",
+    "11": "physarum_preset"
   },
   "keys": {
     "1": "next_world",
@@ -36,9 +35,7 @@
     "cycle_max": 30.0,
     "cycle_step": 4.0,
     "toy_list": [
-      "Template",
       "ContourFlow",
-      "HexCrystal",
       "WarpMarble",
       "OrbitTrap",
       "GalaxyBasin",
@@ -80,10 +77,10 @@
   },
   "steer": {
     "enabled": true,
-    "x_axis": 0,
-    "y_axis": 1,
+    "x_axis": 1,
+    "y_axis": 0,
     "deadzone": 0.22,
-    "invert_x": false,
+    "invert_x": true,
     "invert_y": true,
     "swap_xy": false,
     "send_interval": 0.12
