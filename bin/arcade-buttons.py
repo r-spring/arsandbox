@@ -328,13 +328,13 @@ class ArcadeDaemon:
         elif action == "toy_cycle":
             self._toy_cycle()
         elif action == "toy_next":
-            self._toy_next()
+            self._sender.run_script("toy-next.sh")
         elif action == "toy_off":
-            self._toy_off()
+            self._sender.run_script("toy-off.sh")
         elif action == "color_cycle_toggle":
             self._color_cycle_toggle()
         elif action == "ecosystem_cycle":
-            self._ecosystem_cycle()
+            self._sender.run_script("ecosystem-cycle.sh")
         elif action == "reset":
             self._sender.send("worldReset")
         elif action == "crust_disturb":
@@ -342,7 +342,7 @@ class ArcadeDaemon:
         elif action == "physarum_preset":
             self._sender.send("physarumPreset")
         elif action == "reaction_cycle":
-            self._reaction_cycle()
+            self._sender.run_script("reaction-cycle.sh")
         else:
             log.warning("unknown action: %s", action)
 
@@ -976,16 +976,11 @@ def run_selftest():
     feed(BUTTON, 4, 1)
     feed(BUTTON, 4, 1)
     feed(BUTTON, 4, 1)
-    # First press engages predation (index starts at 0 = "off" startup state):
-    expected_eco = [
-        "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
-        "physarumSense 3", "rdGraze 0.12", "rdTrailFeed 0",
-        "physarumSense 1", "rdGraze 0", "rdTrailFeed 0.01",
-        "physarumSense 0", "rdGraze 0", "rdTrailFeed 0",
-        "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
-    ]
+    # Preset stepping lives in bin/ecosystem-cycle.sh (shared with the
+    # in-window Vrui key); the daemon just runs it once per press:
+    expected_eco = ["RUN:ecosystem-cycle.sh"] * 5
     assert mock.log == expected_eco, f"ecosystem_cycle wrap fail: {mock.log}"
-    print("PASS  ecosystem_cycle wrap → preset command triplets")
+    print("PASS  ecosystem_cycle → runs shared script per press")
 
     # --- missing/unknown params fall back to defaults ---
     fallback_mock = MockSender()
@@ -1002,9 +997,7 @@ def run_selftest():
         "toyLoad Template",
         "toy on",
         "colorCycle 10 30",
-        "physarumSense 1.5",
-        "rdGraze 0.06",
-        "rdTrailFeed 0",
+        "RUN:ecosystem-cycle.sh",
     ]
     assert fallback_mock.log == expected_fallback, \
         f"default param fallback fail: {fallback_mock.log}"
@@ -1031,18 +1024,16 @@ def run_selftest():
     assert mock.log == [], f"unmapped button should produce no output: {mock.log}"
     print("PASS  unmapped button → no output (no crash)")
 
-    # --- reaction_cycle: on -> invert -> random -> off, then wraps ---
+    # --- reaction_cycle: state machine lives in bin/reaction-cycle.sh ---
     rc_mock = MockSender()
     rc_daemon = ArcadeDaemon(rc_mock, {"9": "reaction_cycle"}, params)
     rc_daemon._settle_until = 0.0
-    for _ in range(4):
+    for _ in range(2):
         rc_daemon.handle_event(ev(BUTTON, 9, 1))
         rc_daemon.handle_event(ev(BUTTON, 9, 0))
-    expected_rc = ["rd on", "rdInvert", "rdRestart 10 0.03", "rd off", "rdClear"]
-    assert rc_mock.log == expected_rc, f"reaction_cycle sequence fail: {rc_mock.log}"
-    rc_daemon.handle_event(ev(BUTTON, 9, 1))
-    assert rc_mock.log[-1] == "rd on", f"reaction_cycle wrap fail: {rc_mock.log[-1]}"
-    print("PASS  reaction_cycle → on/invert/random/off, wraps to on")
+    expected_rc = ["RUN:reaction-cycle.sh"] * 2
+    assert rc_mock.log == expected_rc, f"reaction_cycle dispatch fail: {rc_mock.log}"
+    print("PASS  reaction_cycle → runs shared script per press")
 
     # --- Summary ---
     print()
