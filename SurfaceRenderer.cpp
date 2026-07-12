@@ -892,6 +892,17 @@ void SurfaceRenderer::setReactionColors(const GLfloat body[3],const GLfloat rim[
 		}
 	}
 
+void SurfaceRenderer::invertReactionColors(void)
+	{
+	/* Invert the reaction-diffusion overlay colors: */
+	for(int i=0;i<3;++i)
+		{
+		reactionBodyColor[i]=1.0f-reactionBodyColor[i];
+		reactionRimColor[i]=1.0f-reactionRimColor[i];
+		reactionAccentColor[i]=1.0f-reactionAccentColor[i];
+		}
+	}
+
 void SurfaceRenderer::setPhysarumField(PhysarumField* newPhysarumField)
 	{
 	physarumField=newPhysarumField;

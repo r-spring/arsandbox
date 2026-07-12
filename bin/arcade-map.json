@@ -7,9 +7,9 @@
     "6": "drain_water",
     "7": "add_water",
     "8": "ecosystem_cycle",
-    "9": "wave_burst",
-    "10": "color_cycle_toggle",
-    "11": "physarum_preset"
+    "9": "reaction_cycle",
+    "10": "cycle_slower",
+    "11": "cycle_faster"
   },
   "keys": {
     "1": "next_world",

@@ -220,6 +220,9 @@ class ArcadeDaemon:
         # Shadertoy overlay state: -1 means off, otherwise index into toy_list.
         self._toy_index = -1
 
+        # reaction_cycle button state: 0 off, 1 on, 2 inverted, 3 random-reseed.
+        self._reaction_state = 0
+
         # Ecosystem preset state. Start at 0 ("off" = the app's actual startup
         # state) so the FIRST press engages presets[1] (predation) instead of
         # re-sending "off".
@@ -338,6 +341,8 @@ class ArcadeDaemon:
             self._sender.send(f"crustDisturb {p['crust_disturb']:.3g}")
         elif action == "physarum_preset":
             self._sender.send("physarumPreset")
+        elif action == "reaction_cycle":
+            self._reaction_cycle()
         else:
             log.warning("unknown action: %s", action)
 
@@ -468,6 +473,25 @@ class ArcadeDaemon:
         self._toy_index = -1
         log.info("toy_off")
         self._sender.send("toy off")
+
+    def _reaction_cycle(self):
+        """Four-state reaction-diffusion button: on -> invert -> random -> off.
+        World scripts also switch rd on/off underneath; each press just applies
+        its state, so the cycle stays predictable for the operator."""
+        self._reaction_state = (self._reaction_state + 1) % 4
+        if self._reaction_state == 0:
+            log.info("reaction_cycle: off")
+            self._sender.send("rd off")
+            self._sender.send("rdClear")
+        elif self._reaction_state == 1:
+            log.info("reaction_cycle: on")
+            self._sender.send("rd on")
+        elif self._reaction_state == 2:
+            log.info("reaction_cycle: invert")
+            self._sender.send("rdInvert")
+        else:
+            log.info("reaction_cycle: random")
+            self._sender.send("rdRestart 10 0.03")
 
     def _color_cycle_toggle(self):
         p = self._params
@@ -1004,6 +1028,19 @@ def run_selftest():
     feed(BUTTON, 99, 1)
     assert mock.log == [], f"unmapped button should produce no output: {mock.log}"
     print("PASS  unmapped button → no output (no crash)")
+
+    # --- reaction_cycle: on -> invert -> random -> off, then wraps ---
+    rc_mock = MockSender()
+    rc_daemon = ArcadeDaemon(rc_mock, {"9": "reaction_cycle"}, params)
+    rc_daemon._settle_until = 0.0
+    for _ in range(4):
+        rc_daemon.handle_event(ev(BUTTON, 9, 1))
+        rc_daemon.handle_event(ev(BUTTON, 9, 0))
+    expected_rc = ["rd on", "rdInvert", "rdRestart 10 0.03", "rd off", "rdClear"]
+    assert rc_mock.log == expected_rc, f"reaction_cycle sequence fail: {rc_mock.log}"
+    rc_daemon.handle_event(ev(BUTTON, 9, 1))
+    assert rc_mock.log[-1] == "rd on", f"reaction_cycle wrap fail: {rc_mock.log[-1]}"
+    print("PASS  reaction_cycle → on/invert/random/off, wraps to on")
 
     # --- Summary ---
     print()

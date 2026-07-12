@@ -4041,6 +4041,19 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for rdColor control pipe command (expected 9 RGB values)"<<std::endl;
 					}
+				else if(isToken(tokens[0],"rdInvert"))
+					{
+					/* rdInvert — invert the reaction overlay's body/rim/accent colors
+					   (1-c per channel) on every surface renderer: */
+					if(tokens.size()==1)
+						{
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->invertReactionColors();
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdInvert control pipe command (expected none)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"rdRange"))
 					{
 					/* rdRange <lowCm> <highCm> — remap the pattern regimes across

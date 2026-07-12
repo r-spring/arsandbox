@@ -148,6 +148,7 @@ class SurfaceRenderer:public GLObject
 	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
 	void setReactionColors(const GLfloat body[3],const GLfloat rim[3],const GLfloat accent[3]); // Sets reaction-diffusion overlay colors
+	void invertReactionColors(void); // Inverts the reaction-diffusion overlay colors (1-c per channel)
 	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
 	void setShadertoyAdapter(ShadertoyAdapter* newShadertoyAdapter); // Sets the pointer to the Shadertoy offscreen overlay adapter; NULL disables it
 	void setPhysarumColors(const GLfloat young[3],const GLfloat mature[3]); // Sets physarum overlay accent colors
