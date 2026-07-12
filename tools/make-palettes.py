@@ -40,7 +40,8 @@
 # CREATURE GATE (functional constraint, verified at generation time):
 #   The abyss-game creature overlay (SurfaceAddAbyss.fs) gates rendering
 #   on the luma of the base map, so for the ABYSS_STRETCH_WORLDS (Abyss,
-#   Bioluminescence, TwilightZone):
+#   Bioluminescence, TwilightZone, plus -- promoted 2026-07-11 --
+#   ElectricStorm and EmeraldCircuit):
 #     * every stop below -3 cm keeps Rec.601 luma <= 0.35, and
 #     * stops in -3..0 cm keep luma <= 0.50,
 #   so creatures stay visible over dug water. Dark != desaturated: the
@@ -60,6 +61,14 @@
 #   (ArcticCrystal, VolcanicInferno, AlienToxic, InvertedNeon,
 #   NeonRainbow) -- all now generated here with the same vivid >=5-hue
 #   treatment, on the standard ANCHORS keys (none are abyss-stretched).
+#   2026-07-11 adds five EXTREME-CONTRAST worlds (ObsidianGold,
+#   ElectricStorm, CrimsonEclipse, EmeraldCircuit, PrismShock) -- see the
+#   EXTREME_CONTRAST_WORLDS section of the stop tables; those five also
+#   self-verify a mean |adjacent luma step| >= 0.25 slam invariant.
+#   Same-day follow-up (exhibit owner): ElectricStorm and EmeraldCircuit
+#   were PROMOTED to abyss worlds (the whale/squid game runs there) --
+#   stretched anchors + dark gated water ramp; their slam invariant is
+#   asserted over the land-side pairs only (see verify() check (e)).
 #   NOT generated here: VanillaTopo, HeightColorMap, ClassicRainbow,
 #   PastelRainbow, NebulaRealm.
 #
@@ -98,7 +107,14 @@ ANCHORS = [-10.0, -6.67, -5.0, -2.67, -1.67, -0.33, 0.0, 2.0, 8.0, 15.0, 25.0]
 # keys match the physical dig range; land keys x(25/15) for the added sand.
 # Same 11 color stops; only the elevation keys move.
 ABYSS_ANCHORS = [-10.0, -8.35, -6.7, -5.05, -3.4, -1.75, -0.1, 4.0, 11.0, 18.0, 25.0]
-ABYSS_STRETCH_WORLDS = {"Abyss", "Bioluminescence", "TwilightZone"}
+ABYSS_STRETCH_WORLDS = {
+    "Abyss", "Bioluminescence", "TwilightZone",
+    # Promoted 2026-07-11 (exhibit owner): the two extreme-contrast worlds
+    # that also host the whale/squid game. Their water side follows the
+    # creature gate like the other abyss worlds; their extreme-contrast
+    # slam invariant applies to the land side only.
+    "ElectricStorm", "EmeraldCircuit",
+}
 
 # ----------------------------------------------------------------------
 # PER-WORLD STOP TABLES
@@ -306,6 +322,136 @@ WORLDS = {
         (255, 20, 0),     # red
         (255, 0, 180),    # hot magenta summit (spectral end)
     ],
+    # ------------------------------------------------------------------
+    # EXTREME-CONTRAST worlds added 2026-07-11 (exhibit-owner direction:
+    # "extremely high contrast"). Identity: adjacent stops SLAM between
+    # dark and very bright AND between complementary/clashing hue
+    # families -- hard steps, not gradients -- so on sand every elevation
+    # band reads as a distinct stripe. Deepest stop stays the darkest
+    # (contrast anchor + water readability), saturation is maxed on the
+    # colorful stops, and the land brightness floor (idx 6-10 mean luma
+    # >= 0.5) is kept by alternating the dark slam stops with very
+    # bright ones. Self-verified (these five only): mean |adjacent-stop
+    # luma step| >= EXTREME_MIN_MEAN_STEP (0.25).
+    #
+    # SAME-DAY SPLIT (exhibit-owner follow-up): ElectricStorm and
+    # EmeraldCircuit were PROMOTED to abyss worlds (whale/squid game
+    # runs there), so they moved to ABYSS_ANCHORS and their WATER side
+    # (idx 0-6) now obeys the creature gate -- dark, rich, saturated
+    # deeps, no bright water slams. Their extreme-contrast slam is kept
+    # on the LAND side (idx 7-10) and verify() asserts their mean-step
+    # floor over the land-side pairs (idx 6-10) only; the other three
+    # (ObsidianGold, CrimsonEclipse, PrismShock) stay non-abyss on the
+    # standard ANCHORS keys with the full-ramp assertion.
+    #
+    # NOTE the waterColor hint mechanism (idx 1 / idx 7) is unchanged,
+    # so the hinted waterColor on the three non-abyss extreme worlds is
+    # a BRIGHT stop -- intentional (molten-gold / bone-white / yellow
+    # water suits the themes). The two abyss-promoted worlds get dark
+    # idx-1 stops, so their hints come out dark like the other abyss
+    # worlds' waterColor.
+    # ------------------------------------------------------------------
+    # -- Obsidian gold: volcanic glass, black <-> molten gold <-> white --
+    #    near-black obsidian -> molten gold -> obsidian-blue sheen ->
+    #    white-hot -> deep crimson -> molten orange -> white-gold shore ->
+    #    deep crimson SLAM band -> molten gold -> dark teal glass sheen ->
+    #    white-hot summit.
+    "ObsidianGold": [
+        (10, 5, 15),      # near-black obsidian   luma 0.03
+        (255, 234, 0),    # molten gold           luma 0.84
+        (10, 15, 60),     # obsidian-blue sheen   luma 0.07
+        (255, 250, 235),  # white-hot             luma 0.98
+        (120, 0, 10),     # deep crimson          luma 0.15
+        (255, 94, 0),     # molten orange         luma 0.52
+        (255, 240, 180),  # white-gold shoreline  luma 0.93
+        (120, 0, 10),     # deep crimson SLAM     luma 0.15
+        (255, 234, 0),    # molten gold           luma 0.84
+        (0, 70, 60),      # dark teal glass sheen luma 0.19
+        (255, 255, 245),  # white-hot summit      luma 1.00
+    ],
+    # -- Electric storm: lightning strikes over a gated storm sea ---------
+    #    (abyss anchors + creature gate since the 2026-07-11 promotion)
+    #    Water: dark storm navies/violets with dark electric-cyan
+    #    accents, rising within the gate. Land keeps the lightning
+    #    slam: storm violet SLAM band -> lightning yellow -> hot
+    #    magenta -> blinding white summit.
+    "ElectricStorm": [
+        (5, 8, 30),       # black-navy            luma 0.04
+        (40, 0, 95),      # dark storm violet     luma 0.09
+        (10, 25, 120),    # deep navy             luma 0.12
+        (0, 75, 95),      # dark electric-cyan    luma 0.22
+        (110, 20, 220),   # storm violet          luma 0.27
+        (0, 130, 150),    # dark electric cyan    luma 0.37
+        (0, 175, 170),    # storm teal-cyan       luma 0.48
+        (110, 0, 230),    # storm violet SLAM     luma 0.23
+        (255, 255, 0),    # lightning yellow      luma 0.89
+        (255, 0, 200),    # hot magenta           luma 0.39
+        (255, 255, 255),  # blinding white summit luma 1.00
+    ],
+    # -- Crimson eclipse: pitch black <-> blood crimson <-> bone white ----
+    #    pitch black -> bone white -> blood crimson -> bone white ->
+    #    eclipse violet -> chromosphere magenta -> bone-white shore ->
+    #    solar-flare orange band (the one) -> corona gold -> blood
+    #    crimson -> bone-white summit.
+    "CrimsonEclipse": [
+        (5, 0, 8),        # pitch black           luma 0.01
+        (255, 245, 225),  # bone white            luma 0.96
+        (140, 0, 20),     # blood crimson         luma 0.17
+        (250, 240, 220),  # bone white            luma 0.94
+        (75, 0, 130),     # eclipse violet        luma 0.15
+        (255, 0, 190),    # chromosphere magenta  luma 0.38
+        (255, 250, 235),  # bone-white shoreline  luma 0.98
+        (255, 100, 0),    # solar-flare orange    luma 0.53
+        (255, 215, 0),    # corona gold           luma 0.79
+        (170, 0, 25),     # blood crimson         luma 0.21
+        (255, 252, 240),  # bone-white summit     luma 0.99
+    ],
+    # -- Emerald circuit: PCB over a gated emerald sea ---------------------
+    #    (abyss anchors + creature gate since the 2026-07-11 promotion)
+    #    Water: near-black board greens / dark emerald / dark solder
+    #    blue / dark teal trace, rising within the gate. Land keeps the
+    #    slam: hot-magenta SLAM band -> gold contact -> dark emerald ->
+    #    white summit.
+    "EmeraldCircuit": [
+        (0, 12, 6),       # near-black board      luma 0.03
+        (0, 45, 20),      # dark emerald          luma 0.11
+        (15, 35, 110),    # dark solder-mask blue luma 0.15
+        (0, 90, 35),      # dark emerald          luma 0.22
+        (0, 85, 100),     # dark teal trace       luma 0.24
+        (0, 150, 55),     # emerald               luma 0.37
+        (0, 190, 70),     # neon-emerald glow     luma 0.47
+        (255, 0, 220),    # hot-magenta SLAM      luma 0.40
+        (255, 200, 0),    # gold contact          luma 0.76
+        (0, 90, 35),      # dark emerald          luma 0.22
+        (255, 255, 255),  # white summit          luma 1.00
+    ],
+    # -- Prism shock: stacked complementary pairs -------------------------
+    #    violet<->yellow low, cyan<->orange mid, green<->magenta high;
+    #    white flash at the shoreline and a white summit for maximum
+    #    simultaneous-contrast pop.
+    "PrismShock": [
+        (25, 0, 60),      # dark violet           luma 0.06
+        (255, 255, 0),    # pure yellow           luma 0.89
+        (60, 0, 130),     # deep violet           luma 0.13
+        (255, 245, 0),    # yellow                luma 0.86
+        (0, 80, 95),      # dark cyan             luma 0.23
+        (255, 120, 0),    # blazing orange        luma 0.58
+        (255, 255, 255),  # white-flash shoreline luma 1.00
+        (255, 0, 255),    # magenta shock band    luma 0.41
+        (50, 255, 0),     # neon green            luma 0.65
+        (140, 0, 120),    # deep magenta          luma 0.22
+        (255, 255, 255),  # white summit          luma 1.00
+    ],
+}
+
+# The five 2026-07-11 extreme-contrast worlds: verify() additionally
+# asserts mean |adjacent-stop luma step| >= EXTREME_MIN_MEAN_STEP on them
+# -- over the full ramp for the non-abyss three, over the land-side pairs
+# (idx 6-10) only for the two abyss-promoted ones (ElectricStorm,
+# EmeraldCircuit), whose water side is creature-gate dark by necessity.
+EXTREME_CONTRAST_WORLDS = {
+    "ObsidianGold", "ElectricStorm", "CrimsonEclipse",
+    "EmeraldCircuit", "PrismShock",
 }
 
 # One-line theme labels (documentation / console output only).
@@ -321,6 +467,11 @@ THEMES = {
     "AlienToxic": "bog violet into acid green",
     "InvertedNeon": "hard neon steps on black",
     "NeonRainbow": "full spectral neon",
+    "ObsidianGold": "extreme contrast: obsidian black <-> molten gold",
+    "ElectricStorm": "abyss + extreme contrast: lightning over storm sea",
+    "CrimsonEclipse": "extreme contrast: pitch black <-> blood <-> bone",
+    "EmeraldCircuit": "abyss + extreme contrast: PCB over emerald sea",
+    "PrismShock": "extreme contrast: stacked complementary shocks",
 }
 
 
@@ -377,6 +528,9 @@ MIN_HUE_FAMILIES = 5      # >= 5 clearly distinct colours per world
 HUE_SEP_DEG = 25.0        # "distinct" = HSV hue >= 25 deg apart, pairwise
 VIVID_S = 0.4             # stops counted for hue families: saturated ...
 VIVID_V = 0.15            # ... and bright enough for hue to read
+EXTREME_MIN_MEAN_STEP = 0.25  # EXTREME_CONTRAST_WORLDS only: mean
+                              # |adjacent-stop Rec.601 luma step| floor
+                              # (full ramp, or land side for abyss ones)
 
 
 def luma601(rgb):
@@ -454,13 +608,36 @@ def verify(results):
             assert lumas[0] == min(lumas), (
                 f"{name}: deepest stop is not the darkest (lumas {lumas})")
 
+        # (e) extreme-contrast identity (2026-07-11 worlds only): the
+        # mean absolute Rec.601 luma step between adjacent stops must
+        # stay >= EXTREME_MIN_MEAN_STEP so the bands keep slamming
+        # dark <-> bright instead of drifting back into a gradient.
+        # Scope split (same-day abyss promotion): on the abyss-stretched
+        # extreme worlds (ElectricStorm, EmeraldCircuit) the creature
+        # gate forces a dark water ramp, so the floor is asserted over
+        # the LAND-side adjacent pairs only (idx 6-10); the non-abyss
+        # extreme worlds keep the full-ramp assertion.
+        extreme_note = ""
+        if name in EXTREME_CONTRAST_WORLDS:
+            if name in ABYSS_STRETCH_WORLDS:
+                seg, scope = stops[6:], "land idx6-10"
+            else:
+                seg, scope = stops, "full ramp"
+            steps = [abs(luma601(a) - luma601(b))
+                     for a, b in zip(seg, seg[1:])]
+            mean_step = sum(steps) / len(steps)
+            assert mean_step >= EXTREME_MIN_MEAN_STEP, (
+                f"{name}: mean adjacent luma step {mean_step:.3f} ({scope}) "
+                f"< {EXTREME_MIN_MEAN_STEP} (extreme-contrast floor)")
+            extreme_note = f"; mean luma step {mean_step:.2f} ({scope}, >=0.25)"
+
         deep_max = max(luma601(s) for e, *s in [
             (e, r, g, b) for e, r, g, b in rows if e < -3.0]) if any(
             e < -3.0 for e, _, _, _ in rows) else 0.0
         print(f"PASS {name}: {n} distinct hue families; keys frozen; "
               f"max luma below -3cm = {deep_max:.3f}; "
               f"land mean luma {land_mean:.2f} (>=0.5); "
-              f"summit {luma601(stops[10]):.2f}")
+              f"summit {luma601(stops[10]):.2f}{extreme_note}")
 
 
 def main():

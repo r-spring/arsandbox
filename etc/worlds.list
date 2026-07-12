@@ -7,3 +7,5 @@ bin/lava-world.sh
 bin/bioluminescence.sh
 bin/arctic-crystal-world.sh
 bin/twilight-zone.sh
+bin/electric-storm.sh
+bin/emerald-circuit.sh
