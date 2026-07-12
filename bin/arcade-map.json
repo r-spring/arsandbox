@@ -38,8 +38,6 @@
     "cycle_step": 4.0,
     "toy_list": [
       "ContourFlow",
-      "WarpMarble",
-      "OrbitTrap",
       "GalaxyBasin",
       "AuroraCrown",
       "VoidPortal",
@@ -47,7 +45,7 @@
       "StormLattice",
       "MercuryFlow"
     ],
-    "toy_opacity": 0.85,
+    "toy_opacity": 0.6,
     "cycle_toggle_amount": 10,
     "cycle_toggle_speed": 30,
     "ecosystem_presets": [

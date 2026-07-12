@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap AlienToxic.cpt"
 send "worldLabel Alien Toxic"
-water_profile 0.24 0.00 0.43 0.91 0.35 1.00 1.35 0.984 0.48 0.22 -0.22 0.17
+water_profile 0.24 0.00 0.43 0.91 0.35 1.00 1.35 0.93 0.48 0.22 -0.22 0.17
 send "crust off"
 send "toy off"
 send "physarum on"

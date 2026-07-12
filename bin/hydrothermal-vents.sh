@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap HydrothermalVents.cpt"
 send "worldLabel Hydrothermal Vents"
-water_profile 0.47 0.00 0.04 0.35 0.91 0.81 0.80 0.972 0.58 0.42 -0.14 0.09
+water_profile 0.47 0.00 0.04 0.35 0.91 0.81 0.80 0.93 0.58 0.42 -0.14 0.09
 send "crust on"
 send "toy off"
 send "physarum off"

@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap Bioluminescence.cpt"
 send "worldLabel Bioluminescence"
-water_profile 0.27 0.00 0.47 1.00 0.35 0.86 0.90 0.988 0.28 0.34 -0.05 0.07
+water_profile 0.27 0.00 0.47 1.00 0.35 0.86 0.90 0.95 0.28 0.34 -0.05 0.07
 send "crust off"
 send "toy off"
 send "physarum off"

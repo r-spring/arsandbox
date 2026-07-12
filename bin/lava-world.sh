@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap VolcanicInferno.cpt"
 send "worldLabel Lava World"
-water_profile 0.43 0.00 0.00 0.35 0.83 1.00 0.95 0.965 0.88 0.40 -0.20 0.24
+water_profile 0.43 0.00 0.00 0.35 0.83 1.00 0.95 0.90 0.88 0.40 -0.20 0.24
 send "crust on"
 send "toy off"
 send "physarum off"

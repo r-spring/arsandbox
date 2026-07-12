@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap EmeraldCircuit.cpt"
 send "worldLabel Emerald Circuit"
-water_profile 0.00 0.18 0.08 1.00 0.35 0.91 0.50 0.985 0.18 0.55 -0.03 0.05
+water_profile 0.00 0.18 0.08 1.00 0.35 0.91 0.50 0.95 0.18 0.55 -0.03 0.05
 send "crust off"
 send "toy off"
 send "physarum off"

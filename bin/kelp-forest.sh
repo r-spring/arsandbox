@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap KelpForest.cpt"
 send "worldLabel Kelp Forest"
-water_profile 0.00 0.27 0.43 0.78 0.50 1.00 0.55 0.986 0.42 0.30 -0.08 0.08
+water_profile 0.00 0.27 0.43 0.78 0.50 1.00 0.55 0.93 0.42 0.30 -0.08 0.08
 send "crust off"
 send "toy off"
 send "physarum on"
