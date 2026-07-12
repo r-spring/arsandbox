@@ -253,6 +253,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	double waterSpeed; // Relative speed of water flow simulation
 	unsigned int waterMaxSteps; // Maximum number of water simulation steps per frame
 	GLfloat rainStrength; // Amount of water deposited by rain tools and objects on each water simulation step
+	GLfloat globalWaterAddRate; // Fixed fill rate (cm/s) for the GlobalWaterTool's Rain button (independent of per-world rainStrength/waterSpeed)
+	GLfloat globalWaterDrainRate; // Fixed drain rate (cm/s) for the GlobalWaterTool's Dry button
 	PropertyGridCreator* propertyGridCreator; // Object to create water simulation property grids from color camera images
 	CrustField* crustField; // Bioluminescent crust bloom ("sparkling crustaceans") overlay; NULL if water simulation is off
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)

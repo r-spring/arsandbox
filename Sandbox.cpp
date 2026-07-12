@@ -840,6 +840,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	bool waterEdgeWalls=cfg.retrieveValue<bool>("./waterEdgeWalls",false);
 	Math::Interval<double> rainElevationRange=cfg.retrieveValue<Math::Interval<double> >("./rainElevationRange",Math::Interval<double>(-1000.0,1000.0));
 	rainStrength=cfg.retrieveValue<GLfloat>("./rainStrength",0.25f);
+	globalWaterAddRate=cfg.retrieveValue<GLfloat>("./globalWaterAddRate",0.25f);
+	globalWaterDrainRate=cfg.retrieveValue<GLfloat>("./globalWaterDrainRate",2.0f);
 	double snowLine=cfg.retrieveValue<double>("./snowLine",1000.0);
 	double snowMelt=cfg.retrieveValue<double>("./snowMelt",0.0625);
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
