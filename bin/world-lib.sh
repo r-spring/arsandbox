@@ -20,7 +20,8 @@ world_reset() {
 	# Blend is global adapter state: Mercury sets "screen", which whites out
 	# every later world/toy if it sticks. Reset here; Mercury re-applies
 	# screen AFTER its world_reset, so its certified look is unchanged.
-	send "toyBlend add"
+	# Mix, not add: additive toys clip to white over the max-bright palettes.
+	send "toyBlend mix"
 }
 
 water_profile() {

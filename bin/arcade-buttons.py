@@ -462,7 +462,9 @@ class ArcadeDaemon:
         if first:
             # Reset blend too: worlds like Mercury switch the layer to a
             # screen blend, which whites out every other toy if it sticks.
-            self._sender.send("toyBlend add")
+            # Mix (alpha) blending, not add: the max-bright palettes clip to
+            # white under additive compositing (live finding 2026-07-11).
+            self._sender.send("toyBlend mix")
             self._sender.send(f"toyOpacity {p.get('toy_opacity', DEFAULT_PARAMS['toy_opacity']):.3g}")
             self._sender.send(f"toyLoad {name}")
             self._sender.send("toy on")
