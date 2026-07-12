@@ -16,6 +16,14 @@ SurfaceAddCrust.fs and SurfaceAddWaterColor.fs.  One "unit" == one sim-
 grid cell (~4–6 mm on the sandbox table at typical 640×480 over ~2.5 m).
 creatureParam.y (scale) is therefore in water-grid cells per body unit,
 typically 12–20 (a 15-cell whale is ~7–10 cm projected length).
+
+SPRITE PATH
+-----------
+With abyssUseSprites==1 each creature is drawn from a bitmap flipbook in
+abyssAtlas instead of its SDF silhouette.  The CPU supplies per-creature
+current/next-frame UV rects (half-texel inset pre-applied) + a crossfade
+blend + a dissolve weight; atlas is POT RGBA, GL_LINEAR, no mipmaps, and
+is premultiplied-over onto baseColor in loop (painter) order.
 ***********************************************************************/
 
 #extension GL_ARB_texture_rectangle : enable
@@ -42,6 +50,18 @@ uniform vec4 creatureExtra[8];        /* .x = fightPhase 0..1,
 uniform int  fishCount;               /* 0..24 prey boids */
 uniform vec4 fishPos[24];             /* .xy = water-grid position, .z = heading, .w = animPhase */
 uniform vec4 fishParam[24];           /* .x = scale, .y = glow, zw = spare */
+
+/* Sprite path (bitmap flipbook) — parallels the creature slots above.
+   abyssUseSprites toggles the SDF silhouettes for these bitmaps.  Rects
+   are current/next-frame atlas UVs (u0,v0,u1,v1) with the half-texel
+   inset already applied CPU-side; blend crossfades A->B; dissolve 1=solid,
+   0=gone.  Indices track the creature loop (7 sprite-capable slots): */
+uniform sampler2D abyssAtlas;         /* POT RGBA atlas, GL_LINEAR, no mipmaps */
+uniform int   abyssUseSprites;        /* 0 = legacy SDF path, 1 = sprite path */
+uniform vec4  abyssSprRectA[7];       /* current-frame UV rect (u0,v0,u1,v1) */
+uniform vec4  abyssSprRectB[7];       /* next-frame UV rect */
+uniform float abyssSprBlend[7];       /* A->B crossfade weight 0..1 */
+uniform float abyssSprDissolve[7];    /* 1 = fully visible, 0 = gone */
 
 /*--------------------------------------------------------------------
   2-D rotation helper — rotate vector p by -angle (body-to-local).
@@ -461,6 +481,42 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		   sine that banks the silhouette by scaling its lateral half-width. */
 		float swayGain = 0.09 + 0.10 * glowParam;    /* 0.09..0.19 */
 		float rollW    = 1.0 + 0.14 * sin(waterAnimationTime * 0.8 + animPhase);
+
+		/* ---- SPRITE PATH ----
+		   Bitmap flipbook drawn in place of the SDF silhouette below.
+		   Reuse lp (creature-local, heading+scale applied): the [-1,1]
+		   body box maps to [0,1] frame UV; +X(heading)->+u, +Y flipped
+		   (sheets authored top-left, GL/BaseImage bottom-left origin). */
+		if(abyssUseSprites == 1)
+			{
+			int  si      = (i < 7) ? i : 6;   /* sprite arrays sized 7 */
+			vec2 localUV = vec2(0.5 + 0.5 * lp.x, 0.5 - 0.5 * lp.y);
+			/* Only inside the unit box (the wider distance early-out above
+			   admits the wake margin, so bound the fetch here). */
+			if(localUV.x >= 0.0 && localUV.x <= 1.0 &&
+			   localUV.y >= 0.0 && localUV.y <= 1.0)
+				{
+				vec4 rA  = abyssSprRectA[si];
+				vec4 rB  = abyssSprRectB[si];
+				vec2 uvA = mix(rA.xy, rA.zw, localUV);
+				vec2 uvB = mix(rB.xy, rB.zw, localUV);
+				vec4 spr = mix(texture2D(abyssAtlas, uvA),
+				               texture2D(abyssAtlas, uvB),
+				               abyssSprBlend[si]);
+				/* Premultiply, then erode the alpha edge raggedly by the
+				   dissolve weight (smoothstep so edges fray, not clip). */
+				spr.rgb *= spr.a;
+				float dv = abyssSprDissolve[si];
+				spr *= smoothstep(1.0 - dv - 0.08, 1.0 - dv + 0.08, spr.a);
+				/* Same darknessGate the SDF path applies to totalDark/
+				   totalRim — fade the whole premultiplied sample so the
+				   creature vanishes over shallow water (no dark hole). */
+				spr *= darknessGate;
+				/* Premultiplied over, in loop (painter) order — not mix(). */
+				baseColor.rgb = spr.rgb + (1.0 - spr.a) * baseColor.rgb;
+				}
+			continue;                          /* skip the SDF silhouette below */
+			}
 
 		/* Evaluate the appropriate SDF in body-unit space. Squid ingest uses
 		   a true SDF coordinate shrink, then a front-biased dissolve below so

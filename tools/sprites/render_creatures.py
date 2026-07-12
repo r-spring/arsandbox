@@ -1,12 +1,21 @@
 """Blender headless: render top-down moody flipbook frames from an animated GLB."""
+import argparse
 import bpy, math, sys, os
 
 SCRATCH = os.path.dirname(os.path.abspath(__file__))
-GLB = os.path.join(SCRATCH, "whale.glb")
-OUTDIR = os.path.join(SCRATCH, "whale_frames")
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+parser = argparse.ArgumentParser()
+parser.add_argument("--glb", default="assets/sprites-src/whale.glb")
+parser.add_argument("--outdir", default="assets/sprites-src/whale_frames")
+parser.add_argument("--n-frames", type=int, default=8)
+parser.add_argument("--res", type=int, default=512)
+args = parser.parse_args(argv)
+
+GLB = args.glb
+OUTDIR = args.outdir
 os.makedirs(OUTDIR, exist_ok=True)
-N_FRAMES = 6
-RES = 512
+N_FRAMES = args.n_frames
+RES = args.res
 
 # clean scene
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -87,7 +96,7 @@ sc.render.image_settings.file_format = 'PNG'
 sc.render.image_settings.color_mode = 'RGBA'
 
 for i in range(N_FRAMES):
-    fr = f0 + (f1 - f0) * i / max(1, N_FRAMES - 1) if f1 > f0 else f0
+    fr = f0 + (f1 - f0) * i / max(1, N_FRAMES) if f1 > f0 else f0
     sc.frame_set(int(fr))
     sc.render.filepath = os.path.join(OUTDIR, f"whale_{i:02d}.png")
     bpy.ops.render.render(write_still=True)
