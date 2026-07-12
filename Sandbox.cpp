@@ -105,6 +105,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ShadertoyAdapter.h"
 #include "NavField.h"
 #include "AbyssGame.h"
+#include "AbyssSpriteAtlas.h"
 #include "SandSculptTool.h"
 #include "HandExtractor.h"
 #include "HandTracker.h"
@@ -787,6 +788,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 crustField(0),crustCmScale(1.0),
 	 reactionField(0),physarumField(0),shadertoyAdapter(0),physarumPresetIndex(-1),physarumReadbackInterval(0.25),physarumSenseWeight(0.0),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),physarumCrustSuppress(1.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
+	 abyssSpriteAtlas(0),abyssSpritesEnabled(true),
 	 worldAutoCycle(true),worldCycleIntervalSec(300.0),lastWorldCycleTime(0.0),worldCycleClockInitialized(false),worldColorCycleMaxSpeed(30.0f),worldColorCycleDecaySec(30.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
@@ -1561,6 +1563,18 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		rdWipeRadius=float(rdWipeRadiusCells);
 		abyssBathymetry=new GLfloat[size_t(wtSize[0]-1)*size_t(wtSize[1]-1)];
 
+		/* Create the abyss creature sprite atlas (bitmap flipbook). The atlas
+		   path is resolved relative to the config directory, the same way the
+		   elevation color map and box layout files are (see ElevationColorMap): */
+		std::string abyssAtlasPath=CONFIG_CONFIGDIR;
+		abyssAtlasPath.append("/abyss-sprites/atlas.png");
+		abyssSpriteAtlas=new AbyssSpriteAtlas(abyssAtlasPath);
+		for(int i=0;i<7;++i)
+			{
+			abyssSprPhase[i]=0.0f;
+			abyssSprLastClip[i]=-1;
+			}
+
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
 
@@ -1667,6 +1681,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setPhysarumField(physarumField);
 				rsIt->surfaceRenderer->setShadertoyAdapter(shadertoyAdapter);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
+				rsIt->surfaceRenderer->setAbyssSpriteAtlas(abyssSpriteAtlas);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
 			}
@@ -1746,6 +1761,7 @@ Sandbox::~Sandbox(void)
 	/* Delete helper objects: */
 	delete handExtractor;
 	delete abyssGame;
+	delete abyssSpriteAtlas;
 	delete[] rdPrevBathymetry;
 	delete navField;
 	/* Deactivate any in-flight grid read-back so no display() callback can
@@ -2439,6 +2455,11 @@ void Sandbox::frame(void)
 		GLfloat fishParam[24][4];
 		int crCount=0;
 		int fishCount=0;
+		/* Per-creature sprite (bitmap flipbook) state, parallel to crPos/crParam/crExtra: */
+		GLfloat sprRectA[8][4];
+		GLfloat sprRectB[8][4];
+		GLfloat sprBlend[8];
+		GLfloat sprDissolve[8];
 	if(abyssEnabled&&abyssGame!=0&&navField!=0&&waterTable!=0)
 		{
 		double now=Vrui::getApplicationTime();
@@ -2839,6 +2860,34 @@ void Sandbox::frame(void)
 			crExtra[crCount][1]=c.ingest;
 				crExtra[crCount][2]=c.grapple;
 				crExtra[crCount][3]=c.wormPressure;
+
+				/* Sprite (bitmap flipbook) state for this creature. Keyed on the
+				   raw creature index i (0..maxCreatures-1) so the animation phase
+				   persists across frames. The shader clamps its sprite index to
+				   [0,6]; maxCreatures==7 keeps crCount<=7 so every drawn creature
+				   maps to a distinct sprite slot. */
+				if(crCount<7&&i<7)
+					{
+					AbyssSprites::ClipId clip=AbyssSpriteAtlas::clipForState(c.state);
+					if(abyssSprLastClip[i]!=int(clip))
+						{
+						/* State/clip change: restart the flipbook. */
+						abyssSprPhase[i]=0.0f;
+						abyssSprLastClip[i]=int(clip);
+						}
+					abyssSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssSprPhase[i],clip,float(Vrui::getFrameTime()));
+					AbyssSprites::Frame rectA,rectB;
+					float blend;
+					AbyssSpriteAtlas::frameRects(clip,abyssSprPhase[i],rectA,rectB,blend);
+					sprRectA[crCount][0]=rectA.u0; sprRectA[crCount][1]=rectA.v0; sprRectA[crCount][2]=rectA.u1; sprRectA[crCount][3]=rectA.v1;
+					sprRectB[crCount][0]=rectB.u0; sprRectB[crCount][1]=rectB.v0; sprRectB[crCount][2]=rectB.u1; sprRectB[crCount][3]=rectB.v1;
+					sprBlend[crCount]=blend;
+					/* Dissolve ramps only during RESPAWN (death) states; drawn
+					   creatures are filtered out of the RESPAWN states above, so
+					   this stays solid for everything currently rendered. */
+					sprDissolve[crCount]=1.0f;
+					}
+
 				++crCount;
 				}
 			int numFish=abyssGame->getNumFish();
@@ -3021,6 +3070,7 @@ void Sandbox::frame(void)
 		rsIt->surfaceRenderer->setShockwaveBasePlane(shockwaveBasePlaneVec4);
 		rsIt->surfaceRenderer->setCreatures(crCount,crPos,crParam,crExtra);
 		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam);
+		rsIt->surfaceRenderer->setCreatureSprites(crCount,abyssSpritesEnabled,sprRectA,sprRectB,sprBlend,sprDissolve);
 		}
 	
 	/* Check if there is a control command on the control pipe: */
@@ -4079,6 +4129,15 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"Wrong argument for abyss control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"abyssSprites"))
+					{
+					/* Toggle the sprite (bitmap flipbook) creature path vs. the
+					   legacy SDF silhouettes. Default ON in this branch. */
+					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						abyssSpritesEnabled=isToken(tokens[1],"on");
+					else
+						std::cerr<<"Wrong argument for abyssSprites control pipe command (expected on|off)"<<std::endl;
 					}
 				else if(isToken(tokens[0],"abyssReset"))
 					{

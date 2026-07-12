@@ -81,6 +81,7 @@ class PhysarumField;
 class ShadertoyAdapter;
 class NavField;
 class AbyssGame;
+class AbyssSpriteAtlas;
 class HandExtractor;
 typedef Misc::FunctionCall<GLContextData&> AddWaterFunction;
 namespace FistBump {
@@ -276,6 +277,10 @@ class Sandbox:public Vrui::Application,public GLObject
 	double abyssSeaLevel; // Virtual sea level for whale navigability (world units)
 	double abyssWhaleDraft; // Whale draft below sea level (world units)
 	GLfloat abyssCreatureSize; // Creature render scale (water-grid cells per body unit)
+	AbyssSpriteAtlas* abyssSpriteAtlas; // Sprite atlas (bitmap flipbook) for the abyss creatures; NULL if the abyss game is disabled
+	bool abyssSpritesEnabled; // Whether the sprite (bitmap flipbook) creature path is active (default ON; toggled via "abyssSprites on|off")
+	float abyssSprPhase[7]; // Per-creature sprite clip phase in frames (indexed by AbyssGame creature index; maxCreatures=7)
+	int abyssSprLastClip[7]; // Per-creature last sprite clip id (-1 = none), to reset phase on a state/clip change
 	std::string worldNextCommand; // Shell command run by the "Next World" key event (empty disables)
 	std::string worldPrevCommand; // Shell command run by the "Previous World" key event (empty disables)
 	bool worldAutoCycle; // Whether to automatically rotate to the next world on a timer
