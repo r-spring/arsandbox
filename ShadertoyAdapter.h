@@ -152,6 +152,7 @@ class ShadertoyAdapter:public GLObject
 		{
 		return config.blendMode;
 		}
+	void setElevationRange(float newElevMin,float newElevMax);
 	void setChannelSource(int channel,ChannelSource source);
 	void setMouseMode(MouseMode newMouseMode);
 	void setRenderEveryN(unsigned int newRenderEveryN);

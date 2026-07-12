@@ -543,6 +543,17 @@ void ShadertoyAdapter::setBlendMode(BlendMode newBlendMode)
 	config.blendMode=newBlendMode;
 	}
 
+void ShadertoyAdapter::setElevationRange(float newElevMin,float newElevMax)
+	{
+	/* Reject degenerate bands; the bridge shader guards its divisor, but a
+	   collapsed band would render every toy input flat: */
+	if(newElevMax-newElevMin<0.1f)
+		return;
+
+	config.elevMin=newElevMin;
+	config.elevMax=newElevMax;
+	}
+
 void ShadertoyAdapter::setChannelSource(int channel,ChannelSource source)
 	{
 	if(channel<0||channel>=4)

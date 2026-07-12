@@ -3795,6 +3795,27 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for toyOpacity control pipe command (expected <0..1>)"<<std::endl;
 					}
+				else if(isToken(tokens[0],"toyElev"))
+					{
+					if(tokens.size()==3)
+						{
+						if(shadertoyAdapter!=0)
+							{
+							/* Values are in world units (== cm at the default
+							   scaleFactor 100), matching rainStrength: */
+							float elevMin=float(atof(tokens[1].c_str()));
+							float elevMax=float(atof(tokens[2].c_str()));
+							if(elevMax-elevMin>=0.1f)
+								shadertoyAdapter->setElevationRange(elevMin,elevMax);
+							else
+								std::cerr<<"Invalid band for toyElev control pipe command (need max-min >= 0.1)"<<std::endl;
+							}
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyElev control pipe command (expected <minCm> <maxCm>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"toyBlend"))
 					{
 					if(tokens.size()==2)
