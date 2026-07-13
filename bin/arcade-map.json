@@ -45,7 +45,7 @@
       "StormLattice",
       "MercuryFlow"
     ],
-    "toy_opacity": 0.6,
+    "toy_opacity": 0.3,
     "cycle_toggle_amount": 10,
     "cycle_toggle_speed": 30,
     "ecosystem_presets": [
