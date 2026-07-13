@@ -414,13 +414,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			/* Compile the water handling shader: */
 			shader.addShader(compileFragmentShader("SurfaceAddWaterColor"));
 			
-			/* Call water coloring function from fragment shader's main function: */
-			fragmentMain+="\
-				/* Modulate the base color with water color: */\n\
-				addWaterColor(gl_FragCoord.xy,baseColor);\n\
-				\n";
-
-			/* Composite the offscreen Shadertoy output after water and before gameplay overlays: */
+			/* Composite the offscreen Shadertoy output before water so water and
+			   the gameplay overlays (creatures) draw on top and stay visible;
+			   only the main-call order moves — declaration/compile order stays
+			   matched to the uniform queries and uploads: */
 			if(shadertoyAdapter!=0)
 				{
 				fragmentDeclarations+="\
@@ -431,6 +428,12 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addShadertoyColor(gl_FragCoord.xy,baseColor);\n\
 					\n";
 				}
+
+			/* Call water coloring function from fragment shader's main function: */
+			fragmentMain+="\
+				/* Modulate the base color with water color: */\n\
+				addWaterColor(gl_FragCoord.xy,baseColor);\n\
+				\n";
 
 			/* Add the crust bloom ("sparkling crustaceans") overlay on top of the water color: */
 			if(crustField!=0)
