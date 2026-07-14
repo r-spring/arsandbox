@@ -56,11 +56,13 @@ AbyssSprites::ClipId AbyssSpriteAtlas::clipForState(int creatureState)
 		case AbyssGame::KRAKEN_RESPAWN:
 			return AbyssSprites::KRAKEN_DEATH;
 		
+		case AbyssGame::WHALE_ENGAGE:
+		case AbyssGame::WHALE_FIGHT:
+			return AbyssSprites::WHALE_ATTACK;
+		
 		case AbyssGame::WHALE_WANDER:
 		case AbyssGame::WHALE_DESCEND:
 		case AbyssGame::WHALE_DIG_HINT:
-		case AbyssGame::WHALE_ENGAGE:
-		case AbyssGame::WHALE_FIGHT:
 		case AbyssGame::WHALE_RESPAWN:
 		default:
 			return AbyssSprites::WHALE_SWIM;

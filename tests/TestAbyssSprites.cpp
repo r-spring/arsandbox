@@ -18,8 +18,11 @@ static void checkFrame(const AbyssSprites::Frame& got,const AbyssSprites::Frame&
 
 static void testClipForState(void)
 	{
-	for(int state=0;state<=5;++state)
+	for(int state=0;state<=2;++state)
 		CHECK(AbyssSpriteAtlas::clipForState(state)==AbyssSprites::WHALE_SWIM);
+	CHECK(AbyssSpriteAtlas::clipForState(3)==AbyssSprites::WHALE_ATTACK);
+	CHECK(AbyssSpriteAtlas::clipForState(4)==AbyssSprites::WHALE_ATTACK);
+	CHECK(AbyssSpriteAtlas::clipForState(5)==AbyssSprites::WHALE_SWIM);
 	CHECK(AbyssSpriteAtlas::clipForState(10)==AbyssSprites::KRAKEN_IDLE);
 	CHECK(AbyssSpriteAtlas::clipForState(11)==AbyssSprites::KRAKEN_IDLE);
 	CHECK(AbyssSpriteAtlas::clipForState(12)==AbyssSprites::KRAKEN_ATTACK);

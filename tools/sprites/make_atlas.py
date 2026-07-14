@@ -18,9 +18,10 @@ ATLAS_SIZE = 2048
 WHALE_FRAME_SIZE = 256
 SQUID_FRAME_SIZE = 128
 GUTTER = 2
-CLIP_ORDER = ("WHALE_SWIM", "KRAKEN_IDLE", "KRAKEN_ATTACK", "KRAKEN_DEATH")
+CLIP_ORDER = ("WHALE_SWIM", "WHALE_ATTACK", "KRAKEN_IDLE", "KRAKEN_ATTACK", "KRAKEN_DEATH")
 FPS = {
     "WHALE_SWIM": 8,
+    "WHALE_ATTACK": 10,
     "KRAKEN_IDLE": 10,
     "KRAKEN_ATTACK": 14,
     "KRAKEN_DEATH": 12,
@@ -46,7 +47,8 @@ def parse_args() -> argparse.Namespace:
         description="Build abyss sprite atlas and metadata from creature frame sources."
     )
     parser.add_argument("--squid-dir", default=str(root / "assets/sprites-src/Giant Squid Boss"))
-    parser.add_argument("--whale-glob", default=str(root / "assets/sprites-src/whale_frames/whale_*.png"))
+    parser.add_argument("--whale-swim-glob", default=str(root / "assets/sprites-src/spermwhale_frames/swim_*.png"))
+    parser.add_argument("--whale-attack-glob", default=str(root / "assets/sprites-src/spermwhale_frames/attack_*.png"))
     parser.add_argument("--atlas-out", default=str(root / "etc/abyss-sprites/atlas.png"))
     parser.add_argument("--json-out", default=str(root / "etc/abyss-sprites/atlas.json"))
     parser.add_argument("--header-out", default=str(root / "AbyssSpriteDefs.h"))
@@ -84,18 +86,22 @@ def iter_squid_frames(squid_dir: Path) -> list[tuple[str, Image.Image]]:
     return frames
 
 
-def iter_whale_frames(whale_glob: str) -> list[tuple[str, Image.Image]]:
+def iter_whale_clip_frames(clip: str, whale_glob: str) -> list[tuple[str, Image.Image]]:
     paths = [Path(p) for p in sorted(glob.glob(whale_glob))]
     if not paths:
-        raise ValueError(f"no whale frames matched {whale_glob!r}")
+        raise ValueError(f"no {clip} frames matched {whale_glob!r}")
     frames: list[tuple[str, Image.Image]] = []
     for path in paths:
         frame = ensure_rgba(path)
         if frame.size != (512, 512):
             raise ValueError(f"{path} must be 512x512 RGBA, got {frame.size[0]}x{frame.size[1]}")
         frame = frame.resize((WHALE_FRAME_SIZE, WHALE_FRAME_SIZE), Image.Resampling.LANCZOS)
-        frames.append(("WHALE_SWIM", frame))
+        frames.append((clip, frame))
     return frames
+
+
+def iter_whale_frames(swim_glob: str, attack_glob: str) -> list[tuple[str, Image.Image]]:
+    return iter_whale_clip_frames("WHALE_SWIM", swim_glob) + iter_whale_clip_frames("WHALE_ATTACK", attack_glob)
 
 
 def dilate_transparent_rgb(img: Image.Image, passes: int = 8) -> Image.Image:
@@ -223,13 +229,16 @@ def write_cpp(packed: list[PackedFrame], atlas_size: int, header_out: Path, cpp_
         count[clip] = clip_count
         index += clip_count
 
+    enum_items = ", ".join(f"{clip}={i}" for i, clip in enumerate(CLIP_ORDER))
+    enum_items = f"{enum_items}, NUM_CLIPS={len(CLIP_ORDER)}"
+
     header = f"""{generated}
 #pragma once
 
 namespace AbyssSprites {{
 struct Frame {{ float u0, v0, u1, v1; }};
 struct Clip {{ int firstFrame, frameCount; float fps; }};
-enum ClipId {{ WHALE_SWIM=0, KRAKEN_IDLE=1, KRAKEN_ATTACK=2, KRAKEN_DEATH=3, NUM_CLIPS=4 }};
+enum ClipId {{ {enum_items} }};
 extern const Frame frames[];
 extern const int numFrames;
 extern const Clip clips[NUM_CLIPS];
@@ -275,7 +284,7 @@ def write_sources(path: Path) -> None:
 
 
 def build(args: argparse.Namespace) -> None:
-    frames = iter_whale_frames(args.whale_glob) + iter_squid_frames(Path(args.squid_dir))
+    frames = iter_whale_frames(args.whale_swim_glob, args.whale_attack_glob) + iter_squid_frames(Path(args.squid_dir))
     packed = pack(frames, args.atlas_size)
 
     atlas = Image.new("RGBA", (args.atlas_size, args.atlas_size), (0, 0, 0, 0))
@@ -300,9 +309,9 @@ def make_test_frame(color: tuple[int, int, int, int], size: int) -> Image.Image:
     return img
 
 
-def write_selftest_inputs(root: Path) -> tuple[Path, str]:
+def write_selftest_inputs(root: Path) -> tuple[Path, str, str]:
     squid_dir = root / "Giant Squid Boss"
-    whale_dir = root / "whale_frames"
+    whale_dir = root / "spermwhale_frames"
     squid_dir.mkdir(parents=True)
     whale_dir.mkdir(parents=True)
     for name, color in (("idle", (255, 0, 0, 255)), ("attack", (0, 255, 0, 255)), ("death", (0, 0, 255, 255))):
@@ -310,9 +319,10 @@ def write_selftest_inputs(root: Path) -> tuple[Path, str]:
         for i in range(17):
             strip.paste(make_test_frame(color, 128), (i * 128, 0))
         strip.save(squid_dir / f"spr_Giant_Squid_{name}_strip17.png")
-    for i in range(8):
-        make_test_frame((128, 32 + i * 64, 200, 255), 512).save(whale_dir / f"whale_{i:02d}.png")
-    return squid_dir, str(whale_dir / "whale_*.png")
+    for clip_name, color_base in (("swim", 32), ("attack", 96)):
+        for i in range(8):
+            make_test_frame((128, color_base + i * 16, 200, 255), 512).save(whale_dir / f"{clip_name}_{i:02d}.png")
+    return squid_dir, str(whale_dir / "swim_*.png"), str(whale_dir / "attack_*.png")
 
 
 def assert_no_bad_adjacent_rgb(atlas: Image.Image) -> None:
@@ -332,10 +342,11 @@ def assert_no_bad_adjacent_rgb(atlas: Image.Image) -> None:
 def selftest() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="make_atlas_selftest_", dir="/tmp"))
     try:
-        squid_dir, whale_glob = write_selftest_inputs(tmp)
+        squid_dir, whale_swim_glob, whale_attack_glob = write_selftest_inputs(tmp)
         args = argparse.Namespace(
             squid_dir=str(squid_dir),
-            whale_glob=whale_glob,
+            whale_swim_glob=whale_swim_glob,
+            whale_attack_glob=whale_attack_glob,
             atlas_out=str(tmp / "out/atlas.png"),
             json_out=str(tmp / "out/atlas.json"),
             header_out=str(tmp / "out/AbyssSpriteDefs.h"),
@@ -354,16 +365,26 @@ def selftest() -> None:
             raise AssertionError("metadata atlasSize mismatch")
         expected_counts = {
             "WHALE_SWIM": 8,
+            "WHALE_ATTACK": 8,
             "KRAKEN_IDLE": 17,
             "KRAKEN_ATTACK": 17,
             "KRAKEN_DEATH": 17,
         }
+        if sum(expected_counts.values()) != 67:
+            raise AssertionError("selftest geometry should simulate 67 real frames")
+        fit_probe = pack(
+            [("WHALE_SWIM", make_test_frame((255, 0, 0, 255), WHALE_FRAME_SIZE)) for _ in range(16)]
+            + [("KRAKEN_IDLE", make_test_frame((0, 255, 0, 255), SQUID_FRAME_SIZE)) for _ in range(51)],
+            ATLAS_SIZE,
+        )
+        if len(fit_probe) != 67 or max(frame.y + frame.size + GUTTER for frame in fit_probe) > ATLAS_SIZE:
+            raise AssertionError("16x256 + 51x128 frames must fit in a 2048 atlas")
         inset = 0.5 / ATLAS_SIZE
         for clip in CLIP_ORDER:
             frames = data["clips"][clip]["frames"]
             if len(frames) != expected_counts[clip]:
                 raise AssertionError(f"{clip} has {len(frames)} frames, expected {expected_counts[clip]}")
-            expected_size = WHALE_FRAME_SIZE if clip == "WHALE_SWIM" else SQUID_FRAME_SIZE
+            expected_size = WHALE_FRAME_SIZE if clip.startswith("WHALE_") else SQUID_FRAME_SIZE
             expected_uv_size = (expected_size - 1) / ATLAS_SIZE
             for rect in frames:
                 if not (0.0 < rect["u0"] < rect["u1"] < 1.0 and 0.0 < rect["v0"] < rect["v1"] < 1.0):

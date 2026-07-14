@@ -220,6 +220,9 @@ class ArcadeDaemon:
         # Shadertoy overlay state: -1 means off, otherwise index into toy_list.
         self._toy_index = -1
 
+        # reaction_cycle button state: 0 off, 1 on, 2 inverted, 3 random-reseed.
+        self._reaction_state = 0
+
         # Ecosystem preset state. Start at 0 ("off" = the app's actual startup
         # state) so the FIRST press engages presets[1] (predation) instead of
         # re-sending "off".
@@ -324,16 +327,22 @@ class ArcadeDaemon:
             self._sender.send("waveBurst 1.0")
         elif action == "toy_cycle":
             self._toy_cycle()
+        elif action == "toy_next":
+            self._sender.run_script("toy-next.sh")
+        elif action == "toy_off":
+            self._sender.run_script("toy-off.sh")
         elif action == "color_cycle_toggle":
             self._color_cycle_toggle()
         elif action == "ecosystem_cycle":
-            self._ecosystem_cycle()
+            self._sender.run_script("ecosystem-cycle.sh")
         elif action == "reset":
             self._sender.send("worldReset")
         elif action == "crust_disturb":
             self._sender.send(f"crustDisturb {p['crust_disturb']:.3g}")
         elif action == "physarum_preset":
             self._sender.send("physarumPreset")
+        elif action == "reaction_cycle":
+            self._sender.run_script("reaction-cycle.sh")
         else:
             log.warning("unknown action: %s", action)
 
@@ -441,6 +450,50 @@ class ArcadeDaemon:
             self._sender.send("toy on")
         else:
             self._sender.send(f"toyLoad {name}")
+
+    def _toy_next(self):
+        """Cycle toys without the off stop (a dedicated toy_off button exists)."""
+        p = self._params
+        toy_list = p.get("toy_list") or DEFAULT_PARAMS["toy_list"]
+        first = self._toy_index < 0
+        self._toy_index = (self._toy_index + 1) % len(toy_list)
+        name = toy_list[self._toy_index]
+        log.info("toy_next: %s", name)
+        if first:
+            # Reset blend too: worlds like Mercury switch the layer to a
+            # screen blend, which whites out every other toy if it sticks.
+            # Mix (alpha) blending, not add: the max-bright palettes clip to
+            # white under additive compositing (live finding 2026-07-11).
+            self._sender.send("toyBlend mix")
+            self._sender.send(f"toyOpacity {p.get('toy_opacity', DEFAULT_PARAMS['toy_opacity']):.3g}")
+            self._sender.send(f"toyLoad {name}")
+            self._sender.send("toy on")
+        else:
+            self._sender.send(f"toyLoad {name}")
+
+    def _toy_off(self):
+        self._toy_index = -1
+        log.info("toy_off")
+        self._sender.send("toy off")
+
+    def _reaction_cycle(self):
+        """Four-state reaction-diffusion button: on -> invert -> random -> off.
+        World scripts also switch rd on/off underneath; each press just applies
+        its state, so the cycle stays predictable for the operator."""
+        self._reaction_state = (self._reaction_state + 1) % 4
+        if self._reaction_state == 0:
+            log.info("reaction_cycle: off")
+            self._sender.send("rd off")
+            self._sender.send("rdClear")
+        elif self._reaction_state == 1:
+            log.info("reaction_cycle: on")
+            self._sender.send("rd on")
+        elif self._reaction_state == 2:
+            log.info("reaction_cycle: invert")
+            self._sender.send("rdInvert")
+        else:
+            log.info("reaction_cycle: random")
+            self._sender.send("rdRestart 10 0.03")
 
     def _color_cycle_toggle(self):
         p = self._params
@@ -923,16 +976,11 @@ def run_selftest():
     feed(BUTTON, 4, 1)
     feed(BUTTON, 4, 1)
     feed(BUTTON, 4, 1)
-    # First press engages predation (index starts at 0 = "off" startup state):
-    expected_eco = [
-        "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
-        "physarumSense 3", "rdGraze 0.12", "rdTrailFeed 0",
-        "physarumSense 1", "rdGraze 0", "rdTrailFeed 0.01",
-        "physarumSense 0", "rdGraze 0", "rdTrailFeed 0",
-        "physarumSense 1.5", "rdGraze 0.06", "rdTrailFeed 0",
-    ]
+    # Preset stepping lives in bin/ecosystem-cycle.sh (shared with the
+    # in-window Vrui key); the daemon just runs it once per press:
+    expected_eco = ["RUN:ecosystem-cycle.sh"] * 5
     assert mock.log == expected_eco, f"ecosystem_cycle wrap fail: {mock.log}"
-    print("PASS  ecosystem_cycle wrap → preset command triplets")
+    print("PASS  ecosystem_cycle → runs shared script per press")
 
     # --- missing/unknown params fall back to defaults ---
     fallback_mock = MockSender()
@@ -949,9 +997,7 @@ def run_selftest():
         "toyLoad Template",
         "toy on",
         "colorCycle 10 30",
-        "physarumSense 1.5",
-        "rdGraze 0.06",
-        "rdTrailFeed 0",
+        "RUN:ecosystem-cycle.sh",
     ]
     assert fallback_mock.log == expected_fallback, \
         f"default param fallback fail: {fallback_mock.log}"
@@ -977,6 +1023,17 @@ def run_selftest():
     feed(BUTTON, 99, 1)
     assert mock.log == [], f"unmapped button should produce no output: {mock.log}"
     print("PASS  unmapped button → no output (no crash)")
+
+    # --- reaction_cycle: state machine lives in bin/reaction-cycle.sh ---
+    rc_mock = MockSender()
+    rc_daemon = ArcadeDaemon(rc_mock, {"9": "reaction_cycle"}, params)
+    rc_daemon._settle_until = 0.0
+    for _ in range(2):
+        rc_daemon.handle_event(ev(BUTTON, 9, 1))
+        rc_daemon.handle_event(ev(BUTTON, 9, 0))
+    expected_rc = ["RUN:reaction-cycle.sh"] * 2
+    assert rc_mock.log == expected_rc, f"reaction_cycle dispatch fail: {rc_mock.log}"
+    print("PASS  reaction_cycle → runs shared script per press")
 
     # --- Summary ---
     print()
