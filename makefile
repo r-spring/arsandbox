@@ -203,6 +203,8 @@ SARNDBOX_SOURCES = FrameFilter.cpp \
                    EggTriggers.cpp \
                    NavField.cpp \
                    AbyssGame.cpp \
+                   AbyssSpriteAtlas.cpp \
+                   AbyssSpriteDefs.cpp \
                    HuffmanBuilder.cpp \
                    IntraFrameCompressor.cpp \
                    InterFrameCompressor.cpp \

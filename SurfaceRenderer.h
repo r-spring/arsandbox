@@ -46,6 +46,7 @@ class CrustField;
 class ReactionField;
 class PhysarumField;
 class ShadertoyAdapter;
+class AbyssSpriteAtlas;
 
 class SurfaceRenderer:public GLObject
 	{
@@ -68,7 +69,8 @@ class SurfaceRenderer:public GLObject
 		Shader heightMapShader; // Shader program to render the surface using a height color map
 		unsigned int surfaceSettingsVersion; // Version number of surface settings for which the height map shader was built
 		unsigned int lightTrackerVersion; // Version number of light tracker state for which the height map shader was built
-		
+		GLuint abyssAtlasTexture; // Abyss sprite atlas GL_TEXTURE_2D object (owned by the AbyssSpriteAtlas, cached here for binding); 0 if unavailable
+
 		/* Constructors and destructors: */
 		DataItem(void);
 		virtual ~DataItem(void);
@@ -122,6 +124,14 @@ class SurfaceRenderer:public GLObject
 	int numFish; // Number of active abyss prey fish (0..24)
 	GLfloat fishPositions[24][4]; // xy=position (water-grid texel space), z=heading, w=animPhase
 	GLfloat fishParams[24][4]; // x=scale (water-grid cells/body unit), y=glow, zw=spare
+	AbyssSpriteAtlas* abyssSpriteAtlas; // Sprite atlas (bitmap flipbook) for the abyss creatures; NULL disables the sprite path
+	bool abyssUseSprites; // Whether the sprite (bitmap flipbook) path is requested instead of the SDF silhouettes
+	mutable bool abyssSpriteWarned; // Set once the missing/invalid sprite-atlas warning has been logged
+	int numSprites; // Number of active abyss creature sprites (0..7; the shader clamps its sprite index to [0,6])
+	GLfloat abyssSprRectA[7][4]; // Current-frame atlas UV rect (u0,v0,u1,v1) per creature (half-texel inset pre-applied)
+	GLfloat abyssSprRectB[7][4]; // Next-frame atlas UV rect per creature
+	GLfloat abyssSprBlend[7]; // A->B crossfade weight per creature (0..1)
+	GLfloat abyssSprDissolve[7]; // Dissolve weight per creature (1=solid, 0=gone)
 
 	/* Private methods: */
 	void shaderSourceFileChanged(const IO::FileMonitor::Event& event); // Callback called when one of the external shader source files is changed
@@ -161,6 +171,8 @@ class SurfaceRenderer:public GLObject
 	void setAbyssEnabled(bool newAbyssEnabled); // Enables/disables the abyss creature overlay (triggers shader rebuild)
 	void setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*extras)[4]); // Sets active abyss creatures (water-grid texel space)
 	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4]); // Sets active abyss prey fish (water-grid texel space)
+	void setAbyssSpriteAtlas(AbyssSpriteAtlas* newAbyssSpriteAtlas); // Sets the sprite atlas for the abyss creature overlay; NULL disables the sprite path
+	void setCreatureSprites(int count,bool useSprites,const GLfloat (*rectA)[4],const GLfloat (*rectB)[4],const GLfloat* blend,const GLfloat* dissolve); // Sets per-creature sprite flipbook state (parallels setCreatures order)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings
 	};
 
