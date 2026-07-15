@@ -69,7 +69,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Build abyss sprite atlas and metadata from creature frame sources."
     )
-    parser.add_argument("--squid-dir", default=str(root / "assets/sprites-src/Giant Squid Boss"))
+    parser.add_argument("--squid-dir", default=str(root / "assets/sprites-src/squid_frames"))
     parser.add_argument("--whale-swim-glob", default=str(root / "assets/sprites-src/spermwhale_frames/swim_*.png"))
     parser.add_argument("--whale-attack-glob", default=str(root / "assets/sprites-src/spermwhale_frames/attack_*.png"))
     parser.add_argument("--ocean-creatures-1", default=str(root / "assets/sprites-src/Ocean Creatures 1.png"))
@@ -94,6 +94,9 @@ def ensure_rgba(path: Path) -> Image.Image:
 
 
 def iter_squid_frames(squid_dir: Path) -> list[tuple[str, Image.Image]]:
+    """Giant squid clips rendered from the Meshy model (assets/sprites-src/
+    squid_frames/{idle,attack,death}_*.png, 512x512 RGBA), downscaled to the
+    256 cell like the whale. Replaces the retired MutterPixel 17-frame strips."""
     specs = (
         ("KRAKEN_IDLE", "idle"),
         ("KRAKEN_ATTACK", "attack"),
@@ -101,15 +104,14 @@ def iter_squid_frames(squid_dir: Path) -> list[tuple[str, Image.Image]]:
     )
     frames: list[tuple[str, Image.Image]] = []
     for clip, name in specs:
-        path = squid_dir / f"spr_Giant_Squid_{name}_strip17.png"
-        strip = ensure_rgba(path)
-        if strip.size != (2176, 128):
-            raise ValueError(f"{path} must be 2176x128 RGBA, got {strip.size[0]}x{strip.size[1]}")
-        for i in range(17):
-            frame = strip.crop((i * 128, 0, (i + 1) * 128, 128))
-            # Keep squid frames native; projector optics already soften output,
-            # so a pre-scaled 2x atlas copy is unnecessary.
-            frames.append((clip, frame))
+        paths = sorted(squid_dir.glob(f"{name}_*.png"))
+        if not paths:
+            raise ValueError(f"no {clip} frames matched {squid_dir}/{name}_*.png")
+        for path in paths:
+            frame = ensure_rgba(path)
+            if frame.size != (512, 512):
+                raise ValueError(f"{path} must be 512x512 RGBA, got {frame.size[0]}x{frame.size[1]}")
+            frames.append((clip, frame.resize((WHALE_FRAME_SIZE, WHALE_FRAME_SIZE), Image.Resampling.LANCZOS)))
     return frames
 
 
@@ -396,17 +398,15 @@ def make_test_frame(color: tuple[int, int, int, int], size: int) -> Image.Image:
 
 
 def write_selftest_inputs(root: Path) -> tuple[Path, str, str, Path, Path, Path, str]:
-    squid_dir = root / "Giant Squid Boss"
+    squid_dir = root / "squid_frames"
     whale_dir = root / "spermwhale_frames"
     gull_dir = root / "gull_frames"
     squid_dir.mkdir(parents=True)
     whale_dir.mkdir(parents=True)
     gull_dir.mkdir(parents=True)
     for name, color in (("idle", (255, 0, 0, 255)), ("attack", (0, 255, 0, 255)), ("death", (0, 0, 255, 255))):
-        strip = Image.new("RGBA", (2176, 128), (0, 0, 0, 0))
-        for i in range(17):
-            strip.paste(make_test_frame(color, 128), (i * 128, 0))
-        strip.save(squid_dir / f"spr_Giant_Squid_{name}_strip17.png")
+        for i in range(8):
+            make_test_frame(color, 512).save(squid_dir / f"{name}_{i:02d}.png")
     for clip_name, color_base in (("swim", 32), ("attack", 96)):
         for i in range(8):
             make_test_frame((128, color_base + i * 16, 200, 255), 512).save(whale_dir / f"{clip_name}_{i:02d}.png")
@@ -488,9 +488,9 @@ def selftest() -> None:
         expected_counts = {
             "WHALE_SWIM": 8,
             "WHALE_ATTACK": 8,
-            "KRAKEN_IDLE": 17,
-            "KRAKEN_ATTACK": 17,
-            "KRAKEN_DEATH": 17,
+            "KRAKEN_IDLE": 8,
+            "KRAKEN_ATTACK": 8,
+            "KRAKEN_DEATH": 8,
             "AMB_FISH_GREEN": 3,
             "AMB_RAY_DARK": 3,
             "AMB_RAY_BROWN": 3,
@@ -499,17 +499,17 @@ def selftest() -> None:
             "AMB_TURTLE": 3,
             "GULL": 4,
         }
-        if sum(expected_counts.values()) != 89:
-            raise AssertionError("selftest geometry should simulate 89 real frames")
+        if sum(expected_counts.values()) != 62:
+            raise AssertionError("selftest geometry should simulate 62 real frames")
         fit_probe = pack(
             [("WHALE_SWIM", make_test_frame((255, 0, 0, 255), WHALE_FRAME_SIZE)) for _ in range(16)]
-            + [("KRAKEN_IDLE", make_test_frame((0, 255, 0, 255), SQUID_FRAME_SIZE)) for _ in range(51)]
+            + [("KRAKEN_IDLE", make_test_frame((0, 255, 0, 255), WHALE_FRAME_SIZE)) for _ in range(24)]
             + [("AMB_FISH_GREEN", make_test_frame((0, 0, 255, 255), AMBIENT_FRAME_SIZE)) for _ in range(18)]
             + [("GULL", make_test_frame((255, 255, 0, 255), GULL_FRAME_SIZE)) for _ in range(4)],
             ATLAS_SIZE,
         )
-        if len(fit_probe) != 89 or max(frame.y + frame.size + GUTTER for frame in fit_probe) > ATLAS_SIZE:
-            raise AssertionError("16x256 + 51x128 + 18x96 + 4x64 frames must fit in a 2048 atlas")
+        if len(fit_probe) != 62 or max(frame.y + frame.size + GUTTER for frame in fit_probe) > ATLAS_SIZE:
+            raise AssertionError("16x256 + 24x256 + 18x96 + 4x64 frames must fit in a 2048 atlas")
         inset = 0.5 / ATLAS_SIZE
         for clip in CLIP_ORDER:
             frames = data["clips"][clip]["frames"]
@@ -518,7 +518,7 @@ def selftest() -> None:
             if clip.startswith("WHALE_"):
                 expected_size = WHALE_FRAME_SIZE
             elif clip.startswith("KRAKEN_"):
-                expected_size = SQUID_FRAME_SIZE
+                expected_size = WHALE_FRAME_SIZE  # Meshy squid renders pack at the 256 cell
             elif clip == "GULL":
                 expected_size = GULL_FRAME_SIZE
             else:
@@ -540,7 +540,7 @@ def selftest() -> None:
         )
         if expected_enum not in header:
             raise AssertionError("generated header enum order mismatch")
-        if "const int numFrames = 89;" not in cpp:
+        if "const int numFrames = 62;" not in cpp:
             raise AssertionError("generated cpp frame count mismatch")
         assert_no_bad_adjacent_rgb(atlas)
         print(f"selftest ok: {tmp}")
