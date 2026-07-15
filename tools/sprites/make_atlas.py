@@ -17,14 +17,37 @@ from PIL import Image
 ATLAS_SIZE = 2048
 WHALE_FRAME_SIZE = 256
 SQUID_FRAME_SIZE = 128
+OCEAN_SOURCE_CELL_SIZE = 48
+AMBIENT_FRAME_SIZE = 96
+GULL_FRAME_SIZE = 64
 GUTTER = 2
-CLIP_ORDER = ("WHALE_SWIM", "WHALE_ATTACK", "KRAKEN_IDLE", "KRAKEN_ATTACK", "KRAKEN_DEATH")
+CLIP_ORDER = (
+    "WHALE_SWIM",
+    "WHALE_ATTACK",
+    "KRAKEN_IDLE",
+    "KRAKEN_ATTACK",
+    "KRAKEN_DEATH",
+    "AMB_FISH_GREEN",
+    "AMB_RAY_DARK",
+    "AMB_RAY_BROWN",
+    "AMB_CRAB",
+    "AMB_FISH_BLUE",
+    "AMB_TURTLE",
+    "GULL",
+)
 FPS = {
     "WHALE_SWIM": 8,
     "WHALE_ATTACK": 10,
     "KRAKEN_IDLE": 10,
     "KRAKEN_ATTACK": 14,
     "KRAKEN_DEATH": 12,
+    "AMB_FISH_GREEN": 6,
+    "AMB_RAY_DARK": 4,
+    "AMB_RAY_BROWN": 4,
+    "AMB_CRAB": 5,
+    "AMB_FISH_BLUE": 6,
+    "AMB_TURTLE": 4,
+    "GULL": 6,
 }
 
 
@@ -49,6 +72,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--squid-dir", default=str(root / "assets/sprites-src/Giant Squid Boss"))
     parser.add_argument("--whale-swim-glob", default=str(root / "assets/sprites-src/spermwhale_frames/swim_*.png"))
     parser.add_argument("--whale-attack-glob", default=str(root / "assets/sprites-src/spermwhale_frames/attack_*.png"))
+    parser.add_argument("--ocean-creatures-1", default=str(root / "assets/sprites-src/Ocean Creatures 1.png"))
+    parser.add_argument("--ocean-creatures-2", default=str(root / "assets/sprites-src/Ocean Creatures 2.png"))
+    parser.add_argument("--ocean-creatures-3", default=str(root / "assets/sprites-src/Ocean Creatures 3.png"))
+    parser.add_argument("--gull-glob", default=str(root / "assets/sprites-src/gull_frames/gull_*.png"))
     parser.add_argument("--atlas-out", default=str(root / "etc/abyss-sprites/atlas.png"))
     parser.add_argument("--json-out", default=str(root / "etc/abyss-sprites/atlas.json"))
     parser.add_argument("--header-out", default=str(root / "AbyssSpriteDefs.h"))
@@ -102,6 +129,56 @@ def iter_whale_clip_frames(clip: str, whale_glob: str) -> list[tuple[str, Image.
 
 def iter_whale_frames(swim_glob: str, attack_glob: str) -> list[tuple[str, Image.Image]]:
     return iter_whale_clip_frames("WHALE_SWIM", swim_glob) + iter_whale_clip_frames("WHALE_ATTACK", attack_glob)
+
+
+def iter_ocean_creature_clip_frames(clip: str, sheet_path: Path, row: int, cols: tuple[int, ...]) -> list[tuple[str, Image.Image]]:
+    sheet = ensure_rgba(sheet_path)
+    frames: list[tuple[str, Image.Image]] = []
+    for col in cols:
+        x0 = col * OCEAN_SOURCE_CELL_SIZE
+        y0 = row * OCEAN_SOURCE_CELL_SIZE
+        x1 = x0 + OCEAN_SOURCE_CELL_SIZE
+        y1 = y0 + OCEAN_SOURCE_CELL_SIZE
+        if x1 > sheet.size[0] or y1 > sheet.size[1]:
+            raise ValueError(
+                f"{sheet_path} is too small for {clip} cell row {row} col {col}: "
+                f"got {sheet.size[0]}x{sheet.size[1]}"
+            )
+        frame = sheet.crop((x0, y0, x1, y1))
+        frame = frame.rotate(-90)
+        frame = frame.resize((AMBIENT_FRAME_SIZE, AMBIENT_FRAME_SIZE), Image.Resampling.NEAREST)
+        frames.append((clip, frame))
+    return frames
+
+
+def iter_ocean_creature_frames(creatures_1: Path, creatures_2: Path, creatures_3: Path) -> list[tuple[str, Image.Image]]:
+    specs = (
+        ("AMB_FISH_GREEN", creatures_1, 0, (0, 1, 2)),
+        ("AMB_RAY_DARK", creatures_1, 0, (3, 4, 5)),
+        ("AMB_RAY_BROWN", creatures_1, 0, (6, 7, 8)),
+        ("AMB_CRAB", creatures_1, 0, (9, 10, 11)),
+        ("AMB_FISH_BLUE", creatures_2, 0, (0, 1, 2)),
+        ("AMB_TURTLE", creatures_3, 0, (3, 4, 5)),
+    )
+    frames: list[tuple[str, Image.Image]] = []
+    for clip, sheet_path, row, cols in specs:
+        frames.extend(iter_ocean_creature_clip_frames(clip, sheet_path, row, cols))
+    return frames
+
+
+def iter_gull_frames(gull_glob: str) -> list[tuple[str, Image.Image]]:
+    paths = [Path(p) for p in sorted(glob.glob(gull_glob))]
+    if not paths:
+        raise ValueError(f"no GULL frames matched {gull_glob!r}")
+    frames: list[tuple[str, Image.Image]] = []
+    for path in paths:
+        frame = ensure_rgba(path)
+        if frame.size != (GULL_FRAME_SIZE, GULL_FRAME_SIZE):
+            raise ValueError(
+                f"{path} must be {GULL_FRAME_SIZE}x{GULL_FRAME_SIZE} RGBA, got {frame.size[0]}x{frame.size[1]}"
+            )
+        frames.append(("GULL", frame))
+    return frames
 
 
 def dilate_transparent_rgb(img: Image.Image, passes: int = 8) -> Image.Image:
@@ -284,7 +361,16 @@ def write_sources(path: Path) -> None:
 
 
 def build(args: argparse.Namespace) -> None:
-    frames = iter_whale_frames(args.whale_swim_glob, args.whale_attack_glob) + iter_squid_frames(Path(args.squid_dir))
+    frames = (
+        iter_whale_frames(args.whale_swim_glob, args.whale_attack_glob)
+        + iter_squid_frames(Path(args.squid_dir))
+        + iter_ocean_creature_frames(
+            Path(args.ocean_creatures_1),
+            Path(args.ocean_creatures_2),
+            Path(args.ocean_creatures_3),
+        )
+        + iter_gull_frames(args.gull_glob)
+    )
     packed = pack(frames, args.atlas_size)
 
     atlas = Image.new("RGBA", (args.atlas_size, args.atlas_size), (0, 0, 0, 0))
@@ -309,11 +395,13 @@ def make_test_frame(color: tuple[int, int, int, int], size: int) -> Image.Image:
     return img
 
 
-def write_selftest_inputs(root: Path) -> tuple[Path, str, str]:
+def write_selftest_inputs(root: Path) -> tuple[Path, str, str, Path, Path, Path, str]:
     squid_dir = root / "Giant Squid Boss"
     whale_dir = root / "spermwhale_frames"
+    gull_dir = root / "gull_frames"
     squid_dir.mkdir(parents=True)
     whale_dir.mkdir(parents=True)
+    gull_dir.mkdir(parents=True)
     for name, color in (("idle", (255, 0, 0, 255)), ("attack", (0, 255, 0, 255)), ("death", (0, 0, 255, 255))):
         strip = Image.new("RGBA", (2176, 128), (0, 0, 0, 0))
         for i in range(17):
@@ -322,7 +410,29 @@ def write_selftest_inputs(root: Path) -> tuple[Path, str, str]:
     for clip_name, color_base in (("swim", 32), ("attack", 96)):
         for i in range(8):
             make_test_frame((128, color_base + i * 16, 200, 255), 512).save(whale_dir / f"{clip_name}_{i:02d}.png")
-    return squid_dir, str(whale_dir / "swim_*.png"), str(whale_dir / "attack_*.png")
+    creature_1 = root / "Ocean Creatures 1.png"
+    creature_2 = root / "Ocean Creatures 2.png"
+    creature_3 = root / "Ocean Creatures 3.png"
+    for path, cols, color_base in (
+        (creature_1, 12, 32),
+        (creature_2, 3, 96),
+        (creature_3, 6, 160),
+    ):
+        sheet = Image.new("RGBA", (cols * OCEAN_SOURCE_CELL_SIZE, OCEAN_SOURCE_CELL_SIZE), (0, 0, 0, 0))
+        for col in range(cols):
+            sheet.paste(make_test_frame((color_base + col * 4, 180, 64, 255), OCEAN_SOURCE_CELL_SIZE), (col * OCEAN_SOURCE_CELL_SIZE, 0))
+        sheet.save(path)
+    for i in range(4):
+        make_test_frame((220, 220, 220 - i * 24, 255), GULL_FRAME_SIZE).save(gull_dir / f"gull_{i:02d}.png")
+    return (
+        squid_dir,
+        str(whale_dir / "swim_*.png"),
+        str(whale_dir / "attack_*.png"),
+        creature_1,
+        creature_2,
+        creature_3,
+        str(gull_dir / "gull_*.png"),
+    )
 
 
 def assert_no_bad_adjacent_rgb(atlas: Image.Image) -> None:
@@ -342,11 +452,23 @@ def assert_no_bad_adjacent_rgb(atlas: Image.Image) -> None:
 def selftest() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="make_atlas_selftest_", dir="/tmp"))
     try:
-        squid_dir, whale_swim_glob, whale_attack_glob = write_selftest_inputs(tmp)
+        (
+            squid_dir,
+            whale_swim_glob,
+            whale_attack_glob,
+            creature_1,
+            creature_2,
+            creature_3,
+            gull_glob,
+        ) = write_selftest_inputs(tmp)
         args = argparse.Namespace(
             squid_dir=str(squid_dir),
             whale_swim_glob=whale_swim_glob,
             whale_attack_glob=whale_attack_glob,
+            ocean_creatures_1=str(creature_1),
+            ocean_creatures_2=str(creature_2),
+            ocean_creatures_3=str(creature_3),
+            gull_glob=gull_glob,
             atlas_out=str(tmp / "out/atlas.png"),
             json_out=str(tmp / "out/atlas.json"),
             header_out=str(tmp / "out/AbyssSpriteDefs.h"),
@@ -369,22 +491,38 @@ def selftest() -> None:
             "KRAKEN_IDLE": 17,
             "KRAKEN_ATTACK": 17,
             "KRAKEN_DEATH": 17,
+            "AMB_FISH_GREEN": 3,
+            "AMB_RAY_DARK": 3,
+            "AMB_RAY_BROWN": 3,
+            "AMB_CRAB": 3,
+            "AMB_FISH_BLUE": 3,
+            "AMB_TURTLE": 3,
+            "GULL": 4,
         }
-        if sum(expected_counts.values()) != 67:
-            raise AssertionError("selftest geometry should simulate 67 real frames")
+        if sum(expected_counts.values()) != 89:
+            raise AssertionError("selftest geometry should simulate 89 real frames")
         fit_probe = pack(
             [("WHALE_SWIM", make_test_frame((255, 0, 0, 255), WHALE_FRAME_SIZE)) for _ in range(16)]
-            + [("KRAKEN_IDLE", make_test_frame((0, 255, 0, 255), SQUID_FRAME_SIZE)) for _ in range(51)],
+            + [("KRAKEN_IDLE", make_test_frame((0, 255, 0, 255), SQUID_FRAME_SIZE)) for _ in range(51)]
+            + [("AMB_FISH_GREEN", make_test_frame((0, 0, 255, 255), AMBIENT_FRAME_SIZE)) for _ in range(18)]
+            + [("GULL", make_test_frame((255, 255, 0, 255), GULL_FRAME_SIZE)) for _ in range(4)],
             ATLAS_SIZE,
         )
-        if len(fit_probe) != 67 or max(frame.y + frame.size + GUTTER for frame in fit_probe) > ATLAS_SIZE:
-            raise AssertionError("16x256 + 51x128 frames must fit in a 2048 atlas")
+        if len(fit_probe) != 89 or max(frame.y + frame.size + GUTTER for frame in fit_probe) > ATLAS_SIZE:
+            raise AssertionError("16x256 + 51x128 + 18x96 + 4x64 frames must fit in a 2048 atlas")
         inset = 0.5 / ATLAS_SIZE
         for clip in CLIP_ORDER:
             frames = data["clips"][clip]["frames"]
             if len(frames) != expected_counts[clip]:
                 raise AssertionError(f"{clip} has {len(frames)} frames, expected {expected_counts[clip]}")
-            expected_size = WHALE_FRAME_SIZE if clip.startswith("WHALE_") else SQUID_FRAME_SIZE
+            if clip.startswith("WHALE_"):
+                expected_size = WHALE_FRAME_SIZE
+            elif clip.startswith("KRAKEN_"):
+                expected_size = SQUID_FRAME_SIZE
+            elif clip == "GULL":
+                expected_size = GULL_FRAME_SIZE
+            else:
+                expected_size = AMBIENT_FRAME_SIZE
             expected_uv_size = (expected_size - 1) / ATLAS_SIZE
             for rect in frames:
                 if not (0.0 < rect["u0"] < rect["u1"] < 1.0 and 0.0 < rect["v0"] < rect["v1"] < 1.0):
@@ -393,6 +531,17 @@ def selftest() -> None:
                 height = rect["v1"] - rect["v0"]
                 if abs(width - expected_uv_size) > inset or abs(height - expected_uv_size) > inset:
                     raise AssertionError(f"UV rect does not include half-texel inset: {rect}")
+        header = Path(args.header_out).read_text(encoding="utf-8")
+        cpp = Path(args.cpp_out).read_text(encoding="utf-8")
+        expected_enum = (
+            "WHALE_SWIM=0, WHALE_ATTACK=1, KRAKEN_IDLE=2, KRAKEN_ATTACK=3, KRAKEN_DEATH=4, "
+            "AMB_FISH_GREEN=5, AMB_RAY_DARK=6, AMB_RAY_BROWN=7, AMB_CRAB=8, "
+            "AMB_FISH_BLUE=9, AMB_TURTLE=10, GULL=11, NUM_CLIPS=12"
+        )
+        if expected_enum not in header:
+            raise AssertionError("generated header enum order mismatch")
+        if "const int numFrames = 89;" not in cpp:
+            raise AssertionError("generated cpp frame count mismatch")
         assert_no_bad_adjacent_rgb(atlas)
         print(f"selftest ok: {tmp}")
     finally:

@@ -63,6 +63,16 @@ uniform vec4  abyssSprRectB[7];       /* next-frame UV rect */
 uniform float abyssSprBlend[7];       /* A->B crossfade weight 0..1 */
 uniform float abyssSprDissolve[7];    /* 1 = fully visible, 0 = gone */
 
+/* Ambient-fish sprite path — one atlas rect per prey fish (no crossfade for
+   these short 3-frame cycles; the CPU steps the flipbook frame).  Sampled in
+   the fish loop below when abyssUseSprites==1, in place of the SDF fish. */
+uniform vec4  abyssFishRect[24];      /* current-frame UV rect (u0,v0,u1,v1) per fish */
+
+/* Gull shadows — 3 birds circling above the water, composited last as pure
+   darkening (no colour contribution).  Sprite path only; no SDF fallback. */
+uniform vec4  abyssGullPos[3];        /* .xy = water-grid pos, .z = heading, .w = scale (water-grid cells) */
+uniform vec4  abyssGullRect[3];       /* gull sprite atlas rect (u0,v0,u1,v1) */
+
 /*--------------------------------------------------------------------
   2-D rotation helper — rotate vector p by -angle (body-to-local).
   Equivalent to multiplying by the transpose of the 2×2 rotation
@@ -391,6 +401,28 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		if(dot(delta,delta) > threshold * threshold)
 			continue;
 		vec2 lp = rotateInv(delta,fp.z) / scale;
+
+		/* --- SPRITE PATH for ambient fish ---
+		   Single-frame atlas sample: the fish-local [-1,1] body box maps to
+		   [0,1] frame UV (+X = heading, +Y flipped for the top-left sheet),
+		   premultiplied-over composited with the same darknessGate the SDF
+		   fish contributions receive (applied at the end for that path). */
+		if(abyssUseSprites == 1)
+			{
+			vec2 fUV = vec2(0.5 + 0.5 * lp.x, 0.5 - 0.5 * lp.y);
+			if(fUV.x >= 0.0 && fUV.x <= 1.0 &&
+			   fUV.y >= 0.0 && fUV.y <= 1.0)
+				{
+				vec4 fr  = abyssFishRect[fi];
+				vec2 uv  = mix(fr.xy, fr.zw, fUV);
+				vec4 spr = texture2D(abyssAtlas, uv);
+				spr.rgb *= spr.a;          /* premultiply */
+				spr     *= darknessGate;   /* same water-depth gate as the SDF fish */
+				baseColor.rgb = spr.rgb + (1.0 - spr.a) * baseColor.rgb;
+				}
+			continue;                      /* skip the SDF silhouette below */
+			}
+
 		float sdf = sdFish(lp,fp.w) * scale;
 		float body = 1.0 - smoothstep(-0.15,0.25,sdf);
 		float rim = smoothstep(0.85,0.0,abs(sdf));
@@ -724,4 +756,32 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 
 	/* Rim: additive emissive glow on top. */
 	baseColor.rgb = min(baseColor.rgb + totalRim, vec3(1.0));
+
+	/* --- GULL SHADOWS ---
+	   3 birds circling above the water, composited LAST (after the whole
+	   creature/fish composite) so their shadows fall over everything.  Pure
+	   darkening — no colour contribution.  Sprite path only; gulls have no
+	   SDF fallback, so they simply do not exist when sprites are off.  This
+	   sits after the darknessGate early-out above, so gull shadows appear
+	   only over the darker water/abyss where the rest of the overlay shows. */
+	if(abyssUseSprites == 1)
+		{
+		for(int gi = 0; gi < 3; gi++)
+			{
+			vec4  gPos   = abyssGullPos[gi];
+			float gScale = gPos.w;
+			vec2  gDelta = fragWaterTexCoord - gPos.xy;
+			/* Same rotate-by-heading math as creatures (+X = heading). */
+			vec2  glp    = rotateInv(gDelta, gPos.z) / gScale;
+			vec2  gUV    = vec2(0.5 + 0.5 * glp.x, 0.5 - 0.5 * glp.y);
+			if(gUV.x >= 0.0 && gUV.x <= 1.0 &&
+			   gUV.y >= 0.0 && gUV.y <= 1.0)
+				{
+				vec4 gr = abyssGullRect[gi];
+				vec2 uv = mix(gr.xy, gr.zw, gUV);
+				vec4 g  = texture2D(abyssAtlas, uv);
+				baseColor.rgb *= (1.0 - 0.55 * g.a);
+				}
+			}
+		}
 	}

@@ -281,6 +281,22 @@ class Sandbox:public Vrui::Application,public GLObject
 	bool abyssSpritesEnabled; // Whether the sprite (bitmap flipbook) creature path is active (default ON; toggled via "abyssSprites on|off")
 	float abyssSprPhase[7]; // Per-creature sprite clip phase in frames (indexed by AbyssGame creature index; maxCreatures=7)
 	int abyssSprLastClip[7]; // Per-creature last sprite clip id (-1 = none), to reset phase on a state/clip change
+	float abyssFishSprPhase[24]; // Per-ambient-fish sprite clip phase in frames (indexed by AbyssGame fish index)
+	// Self-contained circling-gull shadow state (purely visual: no water/terrain interaction, never adds water):
+	struct AbyssGullState
+		{
+		float cx,cy; // Wander-center of the orbit (water-grid cells)
+		float radius; // Orbit radius (water-grid cells)
+		float theta; // Current orbit angle (radians)
+		float omega; // Orbit angular speed (rad/s)
+		float centerRadius; // Slow wander radius of the orbit center (water-grid cells)
+		float centerTheta; // Current center-wander angle (radians)
+		float centerOmega; // Center-wander angular speed (rad/s)
+		float scale; // Gull sprite scale (water-grid cells)
+		float sprPhase; // Gull sprite clip phase in frames
+		};
+	bool abyssGullsInit; // Whether the 3 gull orbits have been seeded
+	AbyssGullState abyssGulls[3]; // The 3 circling gulls
 	std::string worldNextCommand; // Shell command run by the "Next World" key event (empty disables)
 	std::string worldPrevCommand; // Shell command run by the "Previous World" key event (empty disables)
 	bool worldAutoCycle; // Whether to automatically rotate to the next world on a timer

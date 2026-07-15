@@ -1574,6 +1574,9 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			abyssSprPhase[i]=0.0f;
 			abyssSprLastClip[i]=-1;
 			}
+		for(int i=0;i<24;++i)
+			abyssFishSprPhase[i]=0.0f;
+		abyssGullsInit=false;
 
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
@@ -2453,6 +2456,7 @@ void Sandbox::frame(void)
 		GLfloat crExtra[8][4];
 		GLfloat fishPos[24][4];
 		GLfloat fishParam[24][4];
+		GLfloat fishRect[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1)
 		int crCount=0;
 		int fishCount=0;
 		/* Per-creature sprite (bitmap flipbook) state, parallel to crPos/crParam/crExtra: */
@@ -2460,6 +2464,16 @@ void Sandbox::frame(void)
 		GLfloat sprRectB[8][4];
 		GLfloat sprBlend[8];
 		GLfloat sprDissolve[8];
+		/* Circling-gull shadow uniforms (purely visual; always 3 when abyss is on): */
+		GLfloat gullPos[3][4];
+		GLfloat gullRect[3][4];
+		int gullCount=0;
+		for(int gi=0;gi<3;++gi)
+			for(int gj=0;gj<4;++gj)
+				{
+				gullPos[gi][gj]=0.0f;
+				gullRect[gi][gj]=0.0f;
+				}
 	if(abyssEnabled&&abyssGame!=0&&navField!=0&&waterTable!=0)
 		{
 		double now=Vrui::getApplicationTime();
@@ -2902,7 +2916,67 @@ void Sandbox::frame(void)
 				fishParam[fishCount][1]=f.glow;
 				fishParam[fishCount][2]=0.0f;
 				fishParam[fishCount][3]=0.0f;
+
+				/* Ambient-fish sprite: stable species clip by slot (six ambient
+				   clips AMB_FISH_GREEN..AMB_TURTLE = 5..10), single frame (no
+				   crossfade for these short 3-frame cycles; the CPU steps the
+				   phase). Phase keyed on the raw fish index i so it persists per
+				   slot across frames (i==fishCount here — the loop never skips). */
+				AbyssSprites::ClipId fclip=AbyssSprites::ClipId(int(AbyssSprites::AMB_FISH_GREEN)+(i%6));
+				abyssFishSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssFishSprPhase[i],fclip,float(Vrui::getFrameTime()));
+				AbyssSprites::Frame frA,frB;
+				float frBlend;
+				AbyssSpriteAtlas::frameRects(fclip,abyssFishSprPhase[i],frA,frB,frBlend);
+				fishRect[fishCount][0]=frA.u0; fishRect[fishCount][1]=frA.v0;
+				fishRect[fishCount][2]=frA.u1; fishRect[fishCount][3]=frA.v1;
+
 				++fishCount;
+				}
+
+			/* --- Circling gull shadows (purely visual: no water/terrain
+			   interaction, never adds water). Self-contained orbit state; wts
+			   gives the water-grid size for radius/center placement. --- */
+				{
+				float gridW=float(wts[0]);
+				float gridH=float(wts[1]);
+				float minDim=gridW<gridH?gridW:gridH;
+				if(!abyssGullsInit)
+					{
+					for(int g=0;g<3;++g)
+						{
+						abyssGulls[g].cx=gridW*0.5f;
+						abyssGulls[g].cy=gridH*0.5f;
+						abyssGulls[g].radius=(0.17f+0.05f*float(g))*minDim; // 17..27% of grid
+						abyssGulls[g].theta=float(g)*2.0943951f;            // 120 deg apart
+						abyssGulls[g].omega=0.16f+0.06f*float(g);           // 0.16..0.28 rad/s
+						abyssGulls[g].centerRadius=0.08f*minDim;
+						abyssGulls[g].centerTheta=float(g)*2.1f;
+						abyssGulls[g].centerOmega=0.02f+0.01f*float(g);     // slow center wander
+						abyssGulls[g].scale=14.0f+2.0f*float(g);            // 14..18 cells
+						abyssGulls[g].sprPhase=float(g)*3.0f;
+						}
+					abyssGullsInit=true;
+					}
+				float gdt=float(Vrui::getFrameTime());
+				for(int g=0;g<3;++g)
+					{
+					AbyssGullState& gs=abyssGulls[g];
+					gs.theta+=gs.omega*gdt;
+					gs.centerTheta+=gs.centerOmega*gdt;
+					float gx=gs.cx+gs.centerRadius*Math::cos(gs.centerTheta)+gs.radius*Math::cos(gs.theta);
+					float gy=gs.cy+gs.centerRadius*Math::sin(gs.centerTheta)+gs.radius*Math::sin(gs.theta);
+					// Heading = tangent of the actual path (orbit + center drift):
+					float vx=-gs.centerRadius*gs.centerOmega*Math::sin(gs.centerTheta)-gs.radius*gs.omega*Math::sin(gs.theta);
+					float vy= gs.centerRadius*gs.centerOmega*Math::cos(gs.centerTheta)+gs.radius*gs.omega*Math::cos(gs.theta);
+					float heading=Math::atan2(vy,vx);
+					gs.sprPhase=AbyssSpriteAtlas::advancePhase(gs.sprPhase,AbyssSprites::GULL,gdt);
+					AbyssSprites::Frame grA,grB;
+					float grBlend;
+					AbyssSpriteAtlas::frameRects(AbyssSprites::GULL,gs.sprPhase,grA,grB,grBlend);
+					gullPos[g][0]=gx; gullPos[g][1]=gy; gullPos[g][2]=heading; gullPos[g][3]=gs.scale;
+					gullRect[g][0]=grA.u0; gullRect[g][1]=grA.v0; gullRect[g][2]=grA.u1; gullRect[g][3]=grA.v1;
+					}
+				gullCount=3;
 				}
 			}
 
@@ -3069,8 +3143,9 @@ void Sandbox::frame(void)
 		rsIt->surfaceRenderer->setShockwaves(swCount,swWaves,swColors,waveRingWidth);
 		rsIt->surfaceRenderer->setShockwaveBasePlane(shockwaveBasePlaneVec4);
 		rsIt->surfaceRenderer->setCreatures(crCount,crPos,crParam,crExtra);
-		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam);
+		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam,fishRect);
 		rsIt->surfaceRenderer->setCreatureSprites(crCount,abyssSpritesEnabled,sprRectA,sprRectB,sprBlend,sprDissolve);
+		rsIt->surfaceRenderer->setGulls(gullCount,gullPos,gullRect);
 		}
 	
 	/* Check if there is a control command on the control pipe: */

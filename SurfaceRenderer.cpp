@@ -507,8 +507,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
-		   5 Shadertoy uniforms, abyss creature uniforms, 6 abyss sprite uniforms, reactionSampler, three reaction color uniforms, physarumSampler, two physarum color uniforms). */
-		shader.setNumUniforms(52);
+		   5 Shadertoy uniforms, abyss creature uniforms, 6 abyss sprite uniforms,
+		   the ambient-fish sprite rect, 2 gull-shadow uniforms, reactionSampler,
+		   three reaction color uniforms, physarumSampler, two physarum color uniforms). */
+		shader.setNumUniforms(55);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -583,6 +585,13 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				shader.setUniformLocation("abyssSprRectB");
 				shader.setUniformLocation("abyssSprBlend");
 				shader.setUniformLocation("abyssSprDissolve");
+
+				/* Ambient-fish sprite rect + gull-shadow uniforms (registered
+				   right after the creature sprite uniforms — order matches the
+				   uploads in renderSinglePass): */
+				shader.setUniformLocation("abyssFishRect");
+				shader.setUniformLocation("abyssGullPos");
+				shader.setUniformLocation("abyssGullRect");
 				}
 
 			/* Query the reaction-diffusion overlay uniform (registered inside the water block, after the abyss creature uniforms — order matches the uploads in renderSinglePass): */
@@ -711,7 +720,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
 	 abyssEnabled(false),numCreatures(0),numFish(0),
-	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0)
+	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0),numGulls(0)
 	{
 	for(int i=0;i<8;++i)
 		for(int j=0;j<4;++j)
@@ -733,6 +742,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 			{
 			fishPositions[i][j]=0.0f;
 			fishParams[i][j]=0.0f;
+			fishRects[i][j]=0.0f;
 			}
 	for(int i=0;i<7;++i)
 		{
@@ -744,6 +754,12 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 		abyssSprBlend[i]=0.0f;
 		abyssSprDissolve[i]=1.0f;
 		}
+	for(int i=0;i<3;++i)
+		for(int j=0;j<4;++j)
+			{
+			gullPositions[i][j]=0.0f;
+			gullRects[i][j]=0.0f;
+			}
 
 	/* Initialize default water color to blue: */
 	waterColor[0]=0.0f;
@@ -969,7 +985,7 @@ void SurfaceRenderer::setCreatures(int count,const GLfloat (*positions)[4],const
 			}
 	}
 
-void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4])
+void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*rects)[4])
 	{
 	numFish=count;
 	if(numFish>24)
@@ -981,6 +997,22 @@ void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfl
 			{
 			fishPositions[i][j]=positions[i][j];
 			fishParams[i][j]=params[i][j];
+			fishRects[i][j]=rects[i][j];
+			}
+	}
+
+void SurfaceRenderer::setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4])
+	{
+	numGulls=count;
+	if(numGulls>3)
+		numGulls=3;
+	if(numGulls<0)
+		numGulls=0;
+	for(int i=0;i<numGulls;++i)
+		for(int j=0;j<4;++j)
+			{
+			gullPositions[i][j]=positions[i][j];
+			gullRects[i][j]=rects[i][j];
 			}
 	}
 
@@ -1265,6 +1297,12 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 			dataItem->heightMapShader.uploadUniform4v(7,&abyssSprRectB[0][0]);
 			dataItem->heightMapShader.uploadUniform1v(7,&abyssSprBlend[0]);
 			dataItem->heightMapShader.uploadUniform1v(7,&abyssSprDissolve[0]);
+
+			/* Upload the ambient-fish sprite rects and the gull-shadow uniforms
+			   (matches the registration order after the creature sprite uniforms): */
+			dataItem->heightMapShader.uploadUniform4v(24,&fishRects[0][0]);
+			dataItem->heightMapShader.uploadUniform4v(3,&gullPositions[0][0]);
+			dataItem->heightMapShader.uploadUniform4v(3,&gullRects[0][0]);
 			}
 
 		/* Bind the reaction-diffusion state texture (matches the reactionSampler registration inside the water block, after the abyss creature uniforms): */

@@ -132,6 +132,10 @@ class SurfaceRenderer:public GLObject
 	GLfloat abyssSprRectB[7][4]; // Next-frame atlas UV rect per creature
 	GLfloat abyssSprBlend[7]; // A->B crossfade weight per creature (0..1)
 	GLfloat abyssSprDissolve[7]; // Dissolve weight per creature (1=solid, 0=gone)
+	GLfloat fishRects[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1); single frame (no crossfade)
+	int numGulls; // Number of active circling-gull shadows (0..3)
+	GLfloat gullPositions[3][4]; // xy=position (water-grid texel space), z=heading (radians), w=scale (water-grid cells)
+	GLfloat gullRects[3][4]; // Per-gull sprite atlas UV rect (u0,v0,u1,v1)
 
 	/* Private methods: */
 	void shaderSourceFileChanged(const IO::FileMonitor::Event& event); // Callback called when one of the external shader source files is changed
@@ -169,7 +173,8 @@ class SurfaceRenderer:public GLObject
 	void setShockwaveBasePlane(const GLfloat plane[4]); // Sets the base plane for in-plane ring distance
 	void setAbyssEnabled(bool newAbyssEnabled); // Enables/disables the abyss creature overlay (triggers shader rebuild)
 	void setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*extras)[4]); // Sets active abyss creatures (water-grid texel space)
-	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4]); // Sets active abyss prey fish (water-grid texel space)
+	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*rects)[4]); // Sets active abyss prey fish (water-grid texel space) with per-fish sprite atlas rects
+	void setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4]); // Sets circling-gull shadow state (position + sprite atlas rect)
 	void setAbyssSpriteAtlas(AbyssSpriteAtlas* newAbyssSpriteAtlas); // Sets the sprite atlas for the abyss creature overlay; NULL disables the sprite path
 	void setCreatureSprites(int count,bool useSprites,const GLfloat (*rectA)[4],const GLfloat (*rectB)[4],const GLfloat* blend,const GLfloat* dissolve); // Sets per-creature sprite flipbook state (parallels setCreatures order)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings
