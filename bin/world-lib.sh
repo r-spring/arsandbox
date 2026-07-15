@@ -21,7 +21,7 @@ world_reset() {
 	# every later world/toy if it sticks. Reset here; Mercury re-applies
 	# screen AFTER its world_reset, so its certified look is unchanged.
 	# Mix, not add: additive toys clip to white over the max-bright palettes.
-	send "toyBlend mix"
+	send "toyBlend softlight"
 }
 
 water_profile() {

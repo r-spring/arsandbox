@@ -27,7 +27,7 @@ echo "$IDX" > "$STATE"
 {
 	if [ "$FIRST" = 1 ]; then
 		OP="$(python3 -c "import json; print(json.load(open('$DIR/arcade-map.json'))['params'].get('toy_opacity', 0.85))" 2>/dev/null || echo 0.85)"
-		printf 'toyBlend mix\n'
+		printf 'toyBlend softlight\n'
 		printf 'toyOpacity %s\n' "$OP"
 	fi
 	printf 'toyLoad %s\n' "${TOYS[$IDX]}"
