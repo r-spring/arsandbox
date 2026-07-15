@@ -3176,9 +3176,13 @@ void Sandbox::frame(void)
 				   two fish species; rays/crabs left in the atlas for future use. */
 				AbyssSprites::ClipId fclip=(i%2)==0?AbyssSprites::AMB_FISH_GREEN:AbyssSprites::AMB_FISH_BLUE;
 				abyssFishSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssFishSprPhase[i],fclip,float(Vrui::getFrameTime()));
-				AbyssSprites::Frame frA,frB;
-				float frBlend;
-				AbyssSpriteAtlas::frameRects(fclip,abyssFishSprPhase[i],frA,frB,frBlend);
+				/* Ping-pong the 3-frame cycle (0-1-2-1-...): these sheets are
+				   authored around the neutral middle frame; straight looping
+				   jump-cuts 2->0 and reads as flopping. */
+				static const int pingpong3[4]={0,1,2,1};
+				const AbyssSprites::Clip& fcl=AbyssSprites::clips[fclip];
+				int fFrame=pingpong3[int(abyssFishSprPhase[i])%4];
+				const AbyssSprites::Frame& frA=AbyssSprites::frames[fcl.firstFrame+fFrame];
 				fishRect[fishCount][0]=frA.u0; fishRect[fishCount][1]=frA.v0;
 				fishRect[fishCount][2]=frA.u1; fishRect[fishCount][3]=frA.v1;
 
@@ -3286,9 +3290,9 @@ void Sandbox::frame(void)
 				fishParam[fishCount][1]=0.4f;
 				fishParam[fishCount][2]=1.0f; /* turtle marker (CPU-side bookkeeping) */
 				fishParam[fishCount][3]=0.0f;
-				AbyssSprites::Frame tfrA,tfrB;
-				float tblend;
-				AbyssSpriteAtlas::frameRects(AbyssSprites::AMB_TURTLE,T.phase,tfrA,tfrB,tblend);
+				static const int tpingpong3[4]={0,1,2,1};
+				const AbyssSprites::Clip& tcl=AbyssSprites::clips[AbyssSprites::AMB_TURTLE];
+				const AbyssSprites::Frame& tfrA=AbyssSprites::frames[tcl.firstFrame+tpingpong3[int(T.phase)%4]];
 				fishRect[fishCount][0]=tfrA.u0; fishRect[fishCount][1]=tfrA.v0;
 				fishRect[fishCount][2]=tfrA.u1; fishRect[fishCount][3]=tfrA.v1;
 				turtleSlot=fishCount;
