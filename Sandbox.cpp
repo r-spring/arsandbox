@@ -3052,6 +3052,10 @@ void Sandbox::frame(void)
 				if(crCount<7&&i<7)
 					{
 					AbyssSprites::ClipId clip=AbyssSpriteAtlas::clipForState(c.state);
+					/* Squid tentacle-snatch (feeding on school fish): grapple
+					   pulses >0 while striking — play the attack clip. */
+					if(c.species==1&&c.grapple>0.3f&&clip==AbyssSprites::KRAKEN_IDLE)
+						clip=AbyssSprites::KRAKEN_ATTACK;
 
 					/* Whale display roll: while calmly swimming, occasionally play
 					   the attack (roll) clip at half speed — a lazy sideways roll

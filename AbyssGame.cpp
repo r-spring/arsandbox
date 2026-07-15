@@ -45,6 +45,7 @@ static const float KRAKEN_CHASE_PULSE_INTERVAL_MIN = 1.8f; // seconds between ki
 static const float KRAKEN_CHASE_PULSE_INTERVAL_MAX = 3.2f;
 static const float KRAKEN_CHASE_PULSE_MIN_CM = 1.0f; // random kick distance in physical cm
 static const float KRAKEN_CHASE_PULSE_MAX_CM = 2.5f;
+static const float KRAKEN_EAT_RANGE   =3.5f;  // nav cells: tentacle-snatch reach for feeding on school fish
 static const double SQUID_REGEN_INTERVAL = 90.0; // seconds per added squid
 static const int   FISH_TARGET_COUNT     = 18;
 static const float FISH_SPEED            = 1.15f; // nav-cells / s
@@ -465,6 +466,8 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	p.stuckRefY=0.0f;
 	p.stuckTimer=8.0;
 	p.stuckStrikes=0;
+	p.eatTimer=15.0+double(std::rand()%20);
+	p.strikeTimer=0.0;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
 	p.orbitCx=0.0f;
@@ -555,6 +558,8 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.stuckRefY=0.0f;
 	p.stuckTimer=8.0;
 	p.stuckStrikes=0;
+	p.eatTimer=15.0+double(std::rand()%20);
+	p.strikeTimer=0.0;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
 	p.orbitCx=0.0f;
@@ -679,6 +684,35 @@ bool AbyssGame::nearestFish(float x,float y,float& outX,float& outY,float& outDi
 		}
 	outDist2=best;
 	return found;
+	}
+
+int AbyssGame::nearestFishIndex(float x,float y,float& outDist2) const
+	{
+	int best=-1;
+	float bestD2=std::numeric_limits<float>::max();
+	for(int i=0;i<static_cast<int>(fish.size());++i)
+		{
+		float dx=fish[i].x-x;
+		float dy=fish[i].y-y;
+		float d2=dx*dx+dy*dy;
+		if(d2<bestD2)
+			{
+			bestD2=d2;
+			best=i;
+			}
+		}
+	outDist2=bestD2;
+	return best;
+	}
+
+void AbyssGame::eatFish(int index)
+	{
+	if(index<0||index>=static_cast<int>(fish.size()))
+		return;
+	fish.erase(fish.begin()+index);
+	fishPriv.erase(fishPriv.begin()+index);
+	/* updateFish() replenishes the school to FISH_TARGET_COUNT next tick,
+	   spawning the replacement in fresh water — the school lives on. */
 	}
 
 void AbyssGame::updateFish(double dt,NavField& navField)
@@ -2028,6 +2062,33 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 			float targetGlow=(c.state==KRAKEN_REVEALED)?REVEALED_GLOW:KRAKEN_FLARE_GLOW_BASE;
 			/* Smooth glow transition. */
 			c.glow+=(targetGlow-c.glow)*static_cast<float>(dt)*2.0f;
+
+			/* Tentacle feeding: the squid loosely shadows the schools via its
+			   chase pulses below; when the snack timer expires and a fish is
+			   within tentacle reach, it snatches and eats it (the school
+			   replenishes elsewhere). strikeTimer drives Creature::grapple so
+			   the renderer can play the tentacle-attack clip. */
+			p.eatTimer-=dt;
+			if(p.strikeTimer>0.0)
+				{
+				p.strikeTimer-=dt;
+				if(p.strikeTimer<0.0) p.strikeTimer=0.0;
+				c.grapple=static_cast<float>(p.strikeTimer/0.9);
+				c.animPhase+=KRAKEN_SPEED_DRIFT*1.5f*static_cast<float>(dt);
+				}
+			if(p.eatTimer<=0.0)
+				{
+				float fd2;
+				int fi=nearestFishIndex(c.x,c.y,fd2);
+				if(fi>=0&&fd2<KRAKEN_EAT_RANGE*KRAKEN_EAT_RANGE)
+					{
+					eatFish(fi);
+					p.strikeTimer=0.9;
+					c.grapple=1.0f;
+					std::uniform_real_distribution<double> eatDist(25.0,55.0);
+					p.eatTimer=eatDist(rng);
+					}
+				}
 
 			/* Idle micro-behaviour (upgrade 3): kraken tentacle flare. While
 			   lurking (not revealed — a revealed kraken already glows bright),
