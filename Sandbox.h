@@ -281,6 +281,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	bool abyssSpritesEnabled; // Whether the sprite (bitmap flipbook) creature path is active (default ON; toggled via "abyssSprites on|off")
 	float abyssSprPhase[7]; // Per-creature sprite clip phase in frames (indexed by AbyssGame creature index; maxCreatures=7)
 	int abyssSprLastClip[7]; // Per-creature last sprite clip id (-1 = none), to reset phase on a state/clip change
+	float abyssSprRollWait[7]; // Whale display-roll: seconds until the next lazy teeth-baring roll (calm states only)
+	float abyssSprRollLeft[7]; // Whale display-roll: seconds remaining in the current roll (0 = not rolling)
 	float abyssFishSprPhase[24]; // Per-ambient-fish sprite clip phase in frames (indexed by AbyssGame fish index)
 	// Self-contained circling-gull shadow state (purely visual: no water/terrain interaction, never adds water):
 	struct AbyssGullState

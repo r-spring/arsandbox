@@ -1573,6 +1573,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 			{
 			abyssSprPhase[i]=0.0f;
 			abyssSprLastClip[i]=-1;
+			abyssSprRollWait[i]=15.0f+float(i)*7.0f; // stagger first display rolls
+			abyssSprRollLeft[i]=0.0f;
 			}
 		for(int i=0;i<24;++i)
 			abyssFishSprPhase[i]=0.0f;
@@ -2883,13 +2885,41 @@ void Sandbox::frame(void)
 				if(crCount<7&&i<7)
 					{
 					AbyssSprites::ClipId clip=AbyssSpriteAtlas::clipForState(c.state);
+
+					/* Whale display roll: while calmly swimming, occasionally play
+					   the attack (roll) clip at half speed — a lazy sideways roll
+					   that bares the teeth without any behavior change. */
+					float rollDt=float(Vrui::getFrameTime());
+					float phaseScale=1.0f;
+					if(c.species==0&&(c.state==AbyssGame::WHALE_WANDER||c.state==AbyssGame::WHALE_DESCEND))
+						{
+						if(abyssSprRollLeft[i]>0.0f)
+							{
+							abyssSprRollLeft[i]-=rollDt;
+							clip=AbyssSprites::WHALE_ATTACK;
+							phaseScale=0.5f; // leisurely roll, not a strike
+							}
+						else
+							{
+							abyssSprRollWait[i]-=rollDt;
+							if(abyssSprRollWait[i]<=0.0f)
+								{
+								/* One half-speed pass through the 8-frame roll clip: */
+								abyssSprRollLeft[i]=2.0f*float(AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].frameCount)/AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].fps;
+								abyssSprRollWait[i]=20.0f+float(std::rand()%25); // next roll in 20-44s
+								}
+							}
+						}
+					else
+						abyssSprRollLeft[i]=0.0f; // fights/other states own the clip
+
 					if(abyssSprLastClip[i]!=int(clip))
 						{
 						/* State/clip change: restart the flipbook. */
 						abyssSprPhase[i]=0.0f;
 						abyssSprLastClip[i]=int(clip);
 						}
-					abyssSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssSprPhase[i],clip,float(Vrui::getFrameTime()));
+					abyssSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssSprPhase[i],clip,rollDt*phaseScale);
 					AbyssSprites::Frame rectA,rectB;
 					float blend;
 					AbyssSpriteAtlas::frameRects(clip,abyssSprPhase[i],rectA,rectB,blend);
