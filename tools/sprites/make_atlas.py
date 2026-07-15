@@ -147,9 +147,9 @@ def iter_ocean_creature_clip_frames(clip: str, sheet_path: Path, row: int, cols:
                 f"got {sheet.size[0]}x{sheet.size[1]}"
             )
         frame = sheet.crop((x0, y0, x1, y1))
-        # Row-0 art faces head-up except the turtle sheet, whose row 0 faces
-        # head-down (it swam backwards on the rig, owner report 2026-07-15):
-        frame = frame.rotate(90 if clip == "AMB_TURTLE" else -90)
+        # ALL Ocean Creatures row-0 art faces head-DOWN (fish confirmed
+        # swimming backwards 2026-07-15, matching the earlier turtle report):
+        frame = frame.rotate(90)
         frame = frame.resize((AMBIENT_FRAME_SIZE, AMBIENT_FRAME_SIZE), Image.Resampling.NEAREST)
         frames.append((clip, frame))
     return frames
