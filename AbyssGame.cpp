@@ -176,6 +176,32 @@ int AbyssGame::getNumWhales(void) const
    Spawn helpers
    --------------------------------------------------------------- */
 
+
+/* Pick the most open swim direction near the current heading: probes candidate
+   rays with NavField::rayClearance and scores openness minus turn cost. Used by
+   the whale's wander steering to slide along shallow walls instead of bouncing
+   randomly (which pinned it against high terrain). */
+static float steerBestClearance(const NavField& navField,float x,float y,float heading,bool allowReverse)
+	{
+	static const float offsets[]={0.0f,0.5f,-0.5f,1.05f,-1.05f,1.75f,-1.75f,3.14159265f};
+	const float LOOKAHEAD=14.0f;
+	float bestAngle=heading+3.14159265f;
+	float bestScore=-1.0f;
+	int n=allowReverse?8:7;
+	for(int ci=0;ci<n;++ci)
+		{
+		float a=heading+offsets[ci];
+		float cl=navField.rayClearance(x,y,std::cos(a),std::sin(a),LOOKAHEAD);
+		float score=cl-std::fabs(offsets[ci])*1.5f;
+		if(score>bestScore)
+			{
+			bestScore=score;
+			bestAngle=a;
+			}
+		}
+	return bestAngle;
+	}
+
 bool AbyssGame::findShallowSpawn(NavField& navField,float& outX,float& outY)
 	{
 	int w=navField.getWidth();
@@ -434,6 +460,10 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	p.fightDuration=0.0;
 	p.respawnTimer =0.0;
 	p.fightPartner =-1;
+	p.stuckRefX=0.0f;
+	p.stuckRefY=0.0f;
+	p.stuckTimer=8.0;
+	p.stuckStrikes=0;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
 	p.orbitCx=0.0f;
@@ -520,6 +550,10 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.fightDuration=0.0;
 	p.respawnTimer =0.0;
 	p.fightPartner =-1;
+	p.stuckRefX=0.0f;
+	p.stuckRefY=0.0f;
+	p.stuckTimer=8.0;
+	p.stuckStrikes=0;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
 	p.orbitCx=0.0f;
@@ -1421,6 +1455,37 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 					}
 				}
 
+			/* Stuck watchdog: every 5 s compare net movement to a small
+			   threshold. One strike retargets at open water; three strikes in a
+			   row relocate the whale (terrain may have boxed it in entirely). */
+			p.stuckTimer-=dt;
+			if(p.stuckTimer<=0.0)
+				{
+				float sdx=c.x-p.stuckRefX;
+				float sdy=c.y-p.stuckRefY;
+				if(sdx*sdx+sdy*sdy<2.5f*2.5f&&p.microActive<=0.0&&p.victoryTimer<=0.0)
+					{
+					++p.stuckStrikes;
+					p.wanderAngle=steerBestClearance(navField,c.x,c.y,c.heading,true);
+					p.wanderTimer=2.0;
+					if(p.stuckStrikes>=3)
+						{
+						float rx=c.x,ry=c.y;
+						if(findShallowSpawn(navField,rx,ry))
+							{
+							c.x=rx;
+							c.y=ry;
+							}
+						p.stuckStrikes=0;
+						}
+					}
+				else
+					p.stuckStrikes=0;
+				p.stuckRefX=c.x;
+				p.stuckRefY=c.y;
+				p.stuckTimer=5.0;
+				}
+
 			/* Victory lap (upgrade 2): a just-won whale circles tightly and
 			   brightly for VICTORY_DURATION before resuming normal wandering.
 			   This runs before the descend/engage checks so the celebration
@@ -1545,6 +1610,15 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				p.wanderTimer=timerDist(rng);
 				}
 
+			/* Wall look-ahead: when open water ahead is running out, retarget
+			   the wander angle at the most open nearby ray before the whale
+			   ever presses into the shallows. */
+			if(navField.rayClearance(c.x,c.y,std::cos(c.heading),std::sin(c.heading),14.0f)<4.0f)
+				{
+				p.wanderAngle=steerBestClearance(navField,c.x,c.y,c.heading,false);
+				if(p.wanderTimer<1.5) p.wanderTimer=1.5;
+				}
+
 			/* Smoothly turn heading toward wanderAngle. */
 			float diff=p.wanderAngle-c.heading;
 			while(diff> 3.14159265f) diff-=TWO_PI;
@@ -1571,9 +1645,10 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				}
 			else
 				{
-				/* Blocked by sand — pick a fresh wander direction. */
-				std::uniform_real_distribution<float> angleDist(0.0f,TWO_PI);
-				p.wanderAngle=angleDist(rng);
+				/* Blocked by sand — swim toward the most open water (reverse
+				   allowed) and commit to the new bearing for a moment: */
+				p.wanderAngle=steerBestClearance(navField,c.x,c.y,c.heading,true);
+				if(p.wanderTimer<2.0) p.wanderTimer=2.0;
 				}
 			c.animPhase+=speed*static_cast<float>(dt);
 			c.glow=WANDER_GLOW;

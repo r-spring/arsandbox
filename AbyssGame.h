@@ -170,6 +170,13 @@ class AbyssGame
 		double microTimer;
 		double microActive;
 
+		/* Stuck watchdog (whale pathing): reference position sampled every few
+		   seconds; too little net movement earns a strike, and repeated strikes
+		   relocate the whale to fresh water. */
+		float  stuckRefX,stuckRefY;
+		double stuckTimer;
+		int    stuckStrikes;
+
 		/* Dig-hint nose bump (upgrade 4): free-running phase accumulator that
 		   drives the small oscillation toward/away from the gap. */
 		float  bumpPhase;

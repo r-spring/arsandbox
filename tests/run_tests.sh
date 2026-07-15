@@ -19,7 +19,7 @@ SRCS="HandTracker.cpp FistBumpDetector.cpp Shockwave.cpp PhysarumSim.cpp EggTrig
 mkdir -p tests/build
 
 # Each existing test links against all five components (cheap, avoids per-test wiring).
-TESTS="HandTracker FistBumpDetector Shockwave PhysarumSim EggTriggers AbyssSprites"
+TESTS="HandTracker FistBumpDetector Shockwave PhysarumSim EggTriggers AbyssSprites NavClearance"
 
 fail=0
 for t in $TESTS; do
@@ -33,6 +33,19 @@ for t in $TESTS; do
 		echo "=== Running TestAbyssSprites ==="
 		if ! ./tests/build/TestAbyssSprites; then
 			echo "TEST FAILED: TestAbyssSprites"
+			fail=1
+		fi
+		continue
+	fi
+	if [ "$t" = "NavClearance" ]; then
+		if ! $CXX $FLAGS NavField.cpp tests/TestNavClearance.cpp -o tests/build/TestNavClearance; then
+			echo "BUILD FAILED: TestNavClearance"
+			fail=1
+			continue
+		fi
+		echo "=== Running TestNavClearance ==="
+		if ! ./tests/build/TestNavClearance; then
+			echo "TEST FAILED: TestNavClearance"
 			fail=1
 		fi
 		continue

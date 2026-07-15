@@ -87,6 +87,10 @@ class NavField
 	/* Unit descend-direction toward nearest kraken via gradient of distance
 	   field; returns false if cell is unreachable. */
 	bool  getGradient(float x,float y,float& gradX,float& gradY) const;
+	/* Free-swim clearance: distance (in nav cells, <=maxCells) one can travel
+	   from (x,y) along the given direction before hitting a non-navigable
+	   cell. Direction need not be normalized; returns 0 on a blocked start. */
+	float rayClearance(float x,float y,float dirX,float dirY,float maxCells) const;
 	/* "Dig here" hint: nearest non-navigable frontier cell on the boundary
 	   between the whale's reachable region and any kraken-reachable region;
 	   returns false if no such gap exists. */

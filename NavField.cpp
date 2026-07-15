@@ -494,3 +494,30 @@ bool NavField::findNearestGap(float x,float y,float& gapX,float& gapY) const
 	gapY=static_cast<float>(bestGapY);
 	return true;
 	}
+
+float NavField::rayClearance(float x,float y,float dirX,float dirY,float maxCells) const
+	{
+	/* Normalize the direction; degenerate input probes nothing: */
+	float len=std::sqrt(dirX*dirX+dirY*dirY);
+	if(len<1.0e-6f||maxCells<=0.0f)
+		return 0.0f;
+	dirX/=len;
+	dirY/=len;
+
+	/* March in half-cell steps until the ray leaves navigable water. The
+	   half-cell step cannot tunnel through single-cell barriers at the
+	   resolutions this grid uses (whales are several cells long). */
+	const float step=0.5f;
+	float traveled=0.0f;
+	while(traveled<maxCells)
+		{
+		float px=x+dirX*(traveled+step);
+		float py=y+dirY*(traveled+step);
+		if(px<0.0f||py<0.0f||px>float(width-1)||py>float(height-1))
+			break;
+		if(!isNavigable(px,py))
+			break;
+		traveled+=step;
+		}
+	return traveled;
+	}

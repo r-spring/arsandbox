@@ -2907,7 +2907,7 @@ void Sandbox::frame(void)
 							{
 							abyssSprRollLeft[i]-=rollDt;
 							clip=AbyssSprites::WHALE_ATTACK;
-							phaseScale=0.5f; // leisurely roll, not a strike
+							phaseScale=0.7f; // brisk display roll (half speed read as 'shrunk')
 							}
 						else
 							{
@@ -2915,13 +2915,18 @@ void Sandbox::frame(void)
 							if(abyssSprRollWait[i]<=0.0f)
 								{
 								/* One half-speed pass through the 8-frame roll clip: */
-								abyssSprRollLeft[i]=2.0f*float(AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].frameCount)/AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].fps;
+								abyssSprRollLeft[i]=(1.0f/0.7f)*float(AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].frameCount)/AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].fps;
 								abyssSprRollWait[i]=20.0f+float(std::rand()%25); // next roll in 20-44s
 								}
 							}
 						}
 					else
 						abyssSprRollLeft[i]=0.0f; // fights/other states own the clip
+
+					/* Rolled frames show the thin side profile; grow the
+					   footprint slightly so the whale keeps its visual mass: */
+					if(clip==AbyssSprites::WHALE_ATTACK)
+						crParam[crCount][1]*=1.15f;
 
 					if(abyssSprLastClip[i]!=int(clip))
 						{
