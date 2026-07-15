@@ -48,6 +48,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ReactionField.h"
 #include "PhysarumField.h"
 #include "ShadertoyAdapter.h"
+#include "AbyssSpriteAtlas.h"
 #include "ShaderHelper.h"
 #include "Config.h"
 
@@ -110,7 +111,7 @@ Methods of class SurfaceRenderer::DataItem:
 
 SurfaceRenderer::DataItem::DataItem(void)
 	:contourLineFramebufferObject(0),contourLineDepthBufferObject(0),contourLineColorTextureObject(0),contourLineVersion(0),
-	 surfaceSettingsVersion(0),lightTrackerVersion(0)
+	 surfaceSettingsVersion(0),lightTrackerVersion(0),abyssAtlasTexture(0)
 	{
 	}
 
@@ -120,6 +121,7 @@ SurfaceRenderer::DataItem::~DataItem(void)
 	glDeleteFramebuffersEXT(1,&contourLineFramebufferObject);
 	glDeleteRenderbuffersEXT(1,&contourLineDepthBufferObject);
 	glDeleteTextures(1,&contourLineColorTextureObject);
+	/* abyssAtlasTexture is owned by the AbyssSpriteAtlas (which deletes it), so it is not released here. */
 	}
 
 /********************************
@@ -414,13 +416,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			/* Compile the water handling shader: */
 			shader.addShader(compileFragmentShader("SurfaceAddWaterColor"));
 			
-			/* Call water coloring function from fragment shader's main function: */
-			fragmentMain+="\
-				/* Modulate the base color with water color: */\n\
-				addWaterColor(gl_FragCoord.xy,baseColor);\n\
-				\n";
-
-			/* Composite the offscreen Shadertoy output after water and before gameplay overlays: */
+			/* Composite the offscreen Shadertoy output before water so water and
+			   the gameplay overlays (creatures) draw on top and stay visible;
+			   only the main-call order moves — declaration/compile order stays
+			   matched to the uniform queries and uploads: */
 			if(shadertoyAdapter!=0)
 				{
 				fragmentDeclarations+="\
@@ -431,6 +430,12 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addShadertoyColor(gl_FragCoord.xy,baseColor);\n\
 					\n";
 				}
+
+			/* Call water coloring function from fragment shader's main function: */
+			fragmentMain+="\
+				/* Modulate the base color with water color: */\n\
+				addWaterColor(gl_FragCoord.xy,baseColor);\n\
+				\n";
 
 			/* Add the crust bloom ("sparkling crustaceans") overlay on top of the water color: */
 			if(crustField!=0)
@@ -505,8 +510,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
-		   5 Shadertoy uniforms, abyss creature uniforms, reactionSampler, three reaction color uniforms, physarumSampler, two physarum color uniforms). */
-		shader.setNumUniforms(46);
+		   5 Shadertoy uniforms, abyss creature uniforms, 6 abyss sprite uniforms,
+		   the ambient-fish sprite rect, 2 gull-shadow uniforms, reactionSampler,
+		   three reaction color uniforms, physarumSampler, two physarum color uniforms). */
+		shader.setNumUniforms(56);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -573,6 +580,22 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				shader.setUniformLocation("fishCount");
 				shader.setUniformLocation("fishPos");
 				shader.setUniformLocation("fishParam");
+
+				/* Sprite (bitmap flipbook) path uniforms (registered right after the fish uniforms — order matches the uploads in renderSinglePass): */
+				shader.setUniformLocation("abyssAtlas");
+				shader.setUniformLocation("abyssUseSprites");
+				shader.setUniformLocation("abyssSprRectA");
+				shader.setUniformLocation("abyssSprRectB");
+				shader.setUniformLocation("abyssSprBlend");
+				shader.setUniformLocation("abyssSprDissolve");
+
+				/* Ambient-fish sprite rect + gull-shadow uniforms (registered
+				   right after the creature sprite uniforms — order matches the
+				   uploads in renderSinglePass): */
+				shader.setUniformLocation("abyssFishRect");
+				shader.setUniformLocation("abyssGullPos");
+				shader.setUniformLocation("abyssGullRect");
+				shader.setUniformLocation("abyssTurtleSlot");
 				}
 
 			/* Query the reaction-diffusion overlay uniform (registered inside the water block, after the abyss creature uniforms — order matches the uploads in renderSinglePass): */
@@ -700,7 +723,8 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 surfaceSettingsVersion(1),
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
-	 abyssEnabled(false),numCreatures(0),numFish(0)
+	 abyssEnabled(false),numCreatures(0),numFish(0),
+	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0),numGulls(0),abyssTurtleSlot(-1)
 	{
 	for(int i=0;i<8;++i)
 		for(int j=0;j<4;++j)
@@ -722,6 +746,23 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 			{
 			fishPositions[i][j]=0.0f;
 			fishParams[i][j]=0.0f;
+			fishRects[i][j]=0.0f;
+			}
+	for(int i=0;i<7;++i)
+		{
+		for(int j=0;j<4;++j)
+			{
+			abyssSprRectA[i][j]=0.0f;
+			abyssSprRectB[i][j]=0.0f;
+			}
+		abyssSprBlend[i]=0.0f;
+		abyssSprDissolve[i]=1.0f;
+		}
+	for(int i=0;i<3;++i)
+		for(int j=0;j<4;++j)
+			{
+			gullPositions[i][j]=0.0f;
+			gullRects[i][j]=0.0f;
 			}
 
 	/* Initialize default water color to blue: */
@@ -795,6 +836,13 @@ void SurfaceRenderer::initContext(GLContextData& contextData) const
 	updateSinglePassSurfaceShader(*contextData.getLightTracker(),dataItem);
 	dataItem->surfaceSettingsVersion=surfaceSettingsVersion;
 	dataItem->lightTrackerVersion=contextData.getLightTracker()->getVersion();
+
+	/* Load the abyss sprite atlas into a GL texture in this context (the atlas owns the texture object): */
+	if(abyssSpriteAtlas!=0)
+		{
+		abyssSpriteAtlas->initGLTexture();
+		dataItem->abyssAtlasTexture=abyssSpriteAtlas->getTextureId();
+		}
 	}
 
 void SurfaceRenderer::setDrawContourLines(bool newDrawContourLines)
@@ -892,6 +940,17 @@ void SurfaceRenderer::setReactionColors(const GLfloat body[3],const GLfloat rim[
 		}
 	}
 
+void SurfaceRenderer::invertReactionColors(void)
+	{
+	/* Invert the reaction-diffusion overlay colors: */
+	for(int i=0;i<3;++i)
+		{
+		reactionBodyColor[i]=1.0f-reactionBodyColor[i];
+		reactionRimColor[i]=1.0f-reactionRimColor[i];
+		reactionAccentColor[i]=1.0f-reactionAccentColor[i];
+		}
+	}
+
 void SurfaceRenderer::setPhysarumField(PhysarumField* newPhysarumField)
 	{
 	physarumField=newPhysarumField;
@@ -941,7 +1000,7 @@ void SurfaceRenderer::setCreatures(int count,const GLfloat (*positions)[4],const
 			}
 	}
 
-void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4])
+void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*rects)[4])
 	{
 	numFish=count;
 	if(numFish>24)
@@ -953,7 +1012,53 @@ void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfl
 			{
 			fishPositions[i][j]=positions[i][j];
 			fishParams[i][j]=params[i][j];
+			fishRects[i][j]=rects[i][j];
 			}
+	}
+
+void SurfaceRenderer::setTurtleSlot(int slot)
+	{
+	abyssTurtleSlot=slot;
+	}
+
+void SurfaceRenderer::setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4])
+	{
+	numGulls=count;
+	if(numGulls>3)
+		numGulls=3;
+	if(numGulls<0)
+		numGulls=0;
+	for(int i=0;i<numGulls;++i)
+		for(int j=0;j<4;++j)
+			{
+			gullPositions[i][j]=positions[i][j];
+			gullRects[i][j]=rects[i][j];
+			}
+	}
+
+void SurfaceRenderer::setAbyssSpriteAtlas(AbyssSpriteAtlas* newAbyssSpriteAtlas)
+	{
+	abyssSpriteAtlas=newAbyssSpriteAtlas;
+	}
+
+void SurfaceRenderer::setCreatureSprites(int count,bool useSprites,const GLfloat (*rectA)[4],const GLfloat (*rectB)[4],const GLfloat* blend,const GLfloat* dissolve)
+	{
+	abyssUseSprites=useSprites;
+	numSprites=count;
+	if(numSprites>7)
+		numSprites=7;
+	if(numSprites<0)
+		numSprites=0;
+	for(int i=0;i<numSprites;++i)
+		{
+		for(int j=0;j<4;++j)
+			{
+			abyssSprRectA[i][j]=rectA[i][j];
+			abyssSprRectB[i][j]=rectB[i][j];
+			}
+		abyssSprBlend[i]=blend[i];
+		abyssSprDissolve[i]=dissolve[i];
+		}
 	}
 
 void SurfaceRenderer::setWaterOpacity(GLfloat newWaterOpacity)
@@ -1195,6 +1300,30 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 			dataItem->heightMapShader.uploadUniform(GLint(numFish));
 			dataItem->heightMapShader.uploadUniform4v(24,&fishPositions[0][0]);
 			dataItem->heightMapShader.uploadUniform4v(24,&fishParams[0][0]);
+
+			/* Upload the sprite (bitmap flipbook) path uniforms (matches the registration order after the fish uniforms).
+			   The sprite path is only active if the atlas loaded successfully; otherwise force the legacy SDF path. */
+			bool atlasReady=abyssSpriteAtlas!=0&&abyssSpriteAtlas->isValid()&&dataItem->abyssAtlasTexture!=0;
+			GLint useSprites=(abyssUseSprites&&atlasReady)?1:0;
+			if(abyssUseSprites&&!atlasReady&&!abyssSpriteWarned)
+				{
+				Misc::formattedLogWarning("SurfaceRenderer: abyss sprite atlas unavailable; falling back to SDF creature silhouettes");
+				abyssSpriteWarned=true;
+				}
+			/* Bind the atlas on the next free texture unit and upload its sampler (bound even when the SDF path is active so the sampler always references a valid unit; the shader only samples it when abyssUseSprites==1): */
+			dataItem->heightMapShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_2D,dataItem->abyssAtlasTexture));
+			dataItem->heightMapShader.uploadUniform(useSprites);
+			dataItem->heightMapShader.uploadUniform4v(7,&abyssSprRectA[0][0]);
+			dataItem->heightMapShader.uploadUniform4v(7,&abyssSprRectB[0][0]);
+			dataItem->heightMapShader.uploadUniform1v(7,&abyssSprBlend[0]);
+			dataItem->heightMapShader.uploadUniform1v(7,&abyssSprDissolve[0]);
+
+			/* Upload the ambient-fish sprite rects and the gull-shadow uniforms
+			   (matches the registration order after the creature sprite uniforms): */
+			dataItem->heightMapShader.uploadUniform4v(24,&fishRects[0][0]);
+			dataItem->heightMapShader.uploadUniform4v(3,&gullPositions[0][0]);
+			dataItem->heightMapShader.uploadUniform4v(3,&gullRects[0][0]);
+			dataItem->heightMapShader.uploadUniform(abyssTurtleSlot);
 			}
 
 		/* Bind the reaction-diffusion state texture (matches the reactionSampler registration inside the water block, after the abyss creature uniforms): */

@@ -17,6 +17,11 @@ send() {
 
 world_reset() {
 	send "worldReset"
+	# Blend is global adapter state: Mercury sets "screen", which whites out
+	# every later world/toy if it sticks. Reset here; Mercury re-applies
+	# screen AFTER its world_reset, so its certified look is unchanged.
+	# Mix, not add: additive toys clip to white over the max-bright palettes.
+	send "toyBlend softlight"
 }
 
 water_profile() {
@@ -34,6 +39,10 @@ water_profile() {
 }
 
 reaction_profile() {
+	# An RD world: slime and reaction are mutually exclusive (policy 2026-07-10),
+	# and rdRestart seeds without enabling, so switch both explicitly.
+	send "physarum off"
+	send "rd on"
 	send "rdColor $1 $2 $3 $4 $5 $6 $7 $8 $9"
 	send "${10}"
 	send "rdRestart ${11} ${12}"

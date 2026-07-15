@@ -72,13 +72,14 @@ void GlobalWaterTool::buttonCallback(int buttonSlotIndex,Vrui::InputDevice::Butt
 	float waterAmount;
 	if(cbData->newButtonState) // Button was just pressed
 		{
-		/* Add fixed amount of water/second: */
-		waterAmount=application->waterSpeed>0.0?application->rainStrength/application->waterSpeed:0.0f;
-		
-		/* Invert water amount for drain button: */
+		/* Use the fixed configured rates so fill/drain feel identical on every
+		   world (rainStrength/waterSpeed vary per world and made this tool
+		   nearly a no-op against evaporation on some of them): */
 		if(buttonSlotIndex==1)
-			waterAmount=-waterAmount;
-		
+			waterAmount=-application->globalWaterDrainRate;
+		else
+			waterAmount=application->globalWaterAddRate;
+
 		/* Remember amount for button release event: */
 		waterAmounts[buttonSlotIndex]=waterAmount;
 		}

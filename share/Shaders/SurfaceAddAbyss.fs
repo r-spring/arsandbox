@@ -16,6 +16,14 @@ SurfaceAddCrust.fs and SurfaceAddWaterColor.fs.  One "unit" == one sim-
 grid cell (~4–6 mm on the sandbox table at typical 640×480 over ~2.5 m).
 creatureParam.y (scale) is therefore in water-grid cells per body unit,
 typically 12–20 (a 15-cell whale is ~7–10 cm projected length).
+
+SPRITE PATH
+-----------
+With abyssUseSprites==1 each creature is drawn from a bitmap flipbook in
+abyssAtlas instead of its SDF silhouette.  The CPU supplies per-creature
+current/next-frame UV rects (half-texel inset pre-applied) + a crossfade
+blend + a dissolve weight; atlas is POT RGBA, GL_LINEAR, no mipmaps, and
+is premultiplied-over onto baseColor in loop (painter) order.
 ***********************************************************************/
 
 #extension GL_ARB_texture_rectangle : enable
@@ -42,6 +50,31 @@ uniform vec4 creatureExtra[8];        /* .x = fightPhase 0..1,
 uniform int  fishCount;               /* 0..24 prey boids */
 uniform vec4 fishPos[24];             /* .xy = water-grid position, .z = heading, .w = animPhase */
 uniform vec4 fishParam[24];           /* .x = scale, .y = glow, zw = spare */
+
+/* Sprite path (bitmap flipbook) — parallels the creature slots above.
+   abyssUseSprites toggles the SDF silhouettes for these bitmaps.  Rects
+   are current/next-frame atlas UVs (u0,v0,u1,v1) with the half-texel
+   inset already applied CPU-side; blend crossfades A->B; dissolve 1=solid,
+   0=gone.  Indices track the creature loop (7 sprite-capable slots): */
+uniform sampler2D abyssAtlas;         /* POT RGBA atlas, GL_LINEAR, no mipmaps */
+uniform int   abyssUseSprites;        /* 0 = legacy SDF path, 1 = sprite path */
+uniform vec4  abyssSprRectA[7];       /* current-frame UV rect (u0,v0,u1,v1) */
+uniform vec4  abyssSprRectB[7];       /* next-frame UV rect */
+uniform float abyssSprBlend[7];       /* A->B crossfade weight 0..1 */
+uniform float abyssSprDissolve[7];    /* 1 = fully visible, 0 = gone */
+
+/* Ambient-fish sprite path — one atlas rect per prey fish (no crossfade for
+   these short 3-frame cycles; the CPU steps the flipbook frame).  Sampled in
+   the fish loop below when abyssUseSprites==1, in place of the SDF fish. */
+uniform vec4  abyssFishRect[24];      /* current-frame UV rect (u0,v0,u1,v1) per fish */
+uniform int   abyssTurtleSlot;        /* fish slot carrying the beach turtle (-1 = none);
+                                         exempt from the darkness gate so it stays
+                                         visible while hauled out on bright sand */
+
+/* Gull shadows — 3 birds circling above the water, composited last as pure
+   darkening (no colour contribution).  Sprite path only; no SDF fallback. */
+uniform vec4  abyssGullPos[3];        /* .xy = water-grid pos, .z = heading, .w = scale (water-grid cells) */
+uniform vec4  abyssGullRect[3];       /* gull sprite atlas rect (u0,v0,u1,v1) */
 
 /*--------------------------------------------------------------------
   2-D rotation helper — rotate vector p by -angle (body-to-local).
@@ -348,9 +381,33 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 	float darknessGate = 1.0 - smoothstep(0.5, 0.8, luma);
 
 	/* Early-out: nothing to draw if we are over a bright surface AND
-	   there are no creatures (avoids all uniform reads on shallow sand). */
+	   there are no creatures (avoids all uniform reads on shallow sand).
+	   Exception: the hauled-out turtle stays visible on bright sand, so
+	   sample just that one slot before bailing. */
 	if(darknessGate < 0.002)
+		{
+		if(abyssUseSprites == 1 && abyssTurtleSlot >= 0 && abyssTurtleSlot < fishCount)
+			{
+			vec4 tp = fishPos[abyssTurtleSlot];
+			vec4 tq = fishParam[abyssTurtleSlot];
+			float tscale = tq.x;
+			vec2 tdelta = fragWaterTexCoord - tp.xy;
+			if(dot(tdelta,tdelta) <= tscale * tscale * 1.8225)
+				{
+				vec2 tlp = rotateInv(tdelta,tp.z) / tscale;
+				vec2 tUV = vec2(0.5 + 0.5 * tlp.x, 0.5 - 0.5 * tlp.y);
+				if(tUV.x >= 0.0 && tUV.x <= 1.0 && tUV.y >= 0.0 && tUV.y <= 1.0)
+					{
+					vec4 tfr  = abyssFishRect[abyssTurtleSlot];
+					vec4 tspr = texture2D(abyssAtlas, mix(tfr.xy, tfr.zw, tUV));
+					tspr.rgb *= tspr.a;
+					tspr     *= 0.85; /* slight settle so it beds into the sand */
+					baseColor.rgb = tspr.rgb + (1.0 - tspr.a) * baseColor.rgb;
+					}
+				}
+			}
 		return;
+		}
 
 	/* Accumulate creature glow contributions into separate dark/rim buckets
 	   so multiple overlapping creatures blend correctly. */
@@ -371,6 +428,30 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		if(dot(delta,delta) > threshold * threshold)
 			continue;
 		vec2 lp = rotateInv(delta,fp.z) / scale;
+
+		/* --- SPRITE PATH for ambient fish ---
+		   Single-frame atlas sample: the fish-local [-1,1] body box maps to
+		   [0,1] frame UV (+X = heading, +Y flipped for the top-left sheet),
+		   premultiplied-over composited with the same darknessGate the SDF
+		   fish contributions receive (applied at the end for that path). */
+		if(abyssUseSprites == 1)
+			{
+			vec2 fUV = vec2(0.5 + 0.5 * lp.x, 0.5 - 0.5 * lp.y);
+			if(fUV.x >= 0.0 && fUV.x <= 1.0 &&
+			   fUV.y >= 0.0 && fUV.y <= 1.0)
+				{
+				vec4 fr  = abyssFishRect[fi];
+				vec2 uv  = mix(fr.xy, fr.zw, fUV);
+				vec4 spr = texture2D(abyssAtlas, uv);
+				spr.rgb *= spr.a;          /* premultiply */
+				/* Turtle is exempt from the depth gate (visible on shore): */
+				float fishGate = (fi == abyssTurtleSlot) ? max(darknessGate, 0.85) : darknessGate;
+				spr     *= fishGate;
+				baseColor.rgb = spr.rgb + (1.0 - spr.a) * baseColor.rgb;
+				}
+			continue;                      /* skip the SDF silhouette below */
+			}
+
 		float sdf = sdFish(lp,fp.w) * scale;
 		float body = 1.0 - smoothstep(-0.15,0.25,sdf);
 		float rim = smoothstep(0.85,0.0,abs(sdf));
@@ -461,6 +542,42 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		   sine that banks the silhouette by scaling its lateral half-width. */
 		float swayGain = 0.09 + 0.10 * glowParam;    /* 0.09..0.19 */
 		float rollW    = 1.0 + 0.14 * sin(waterAnimationTime * 0.8 + animPhase);
+
+		/* ---- SPRITE PATH ----
+		   Bitmap flipbook drawn in place of the SDF silhouette below.
+		   Reuse lp (creature-local, heading+scale applied): the [-1,1]
+		   body box maps to [0,1] frame UV; +X(heading)->+u, +Y flipped
+		   (sheets authored top-left, GL/BaseImage bottom-left origin). */
+		if(abyssUseSprites == 1)
+			{
+			int  si      = (i < 7) ? i : 6;   /* sprite arrays sized 7 */
+			vec2 localUV = vec2(0.5 + 0.5 * lp.x, 0.5 - 0.5 * lp.y);
+			/* Only inside the unit box (the wider distance early-out above
+			   admits the wake margin, so bound the fetch here). */
+			if(localUV.x >= 0.0 && localUV.x <= 1.0 &&
+			   localUV.y >= 0.0 && localUV.y <= 1.0)
+				{
+				vec4 rA  = abyssSprRectA[si];
+				vec4 rB  = abyssSprRectB[si];
+				vec2 uvA = mix(rA.xy, rA.zw, localUV);
+				vec2 uvB = mix(rB.xy, rB.zw, localUV);
+				vec4 spr = mix(texture2D(abyssAtlas, uvA),
+				               texture2D(abyssAtlas, uvB),
+				               abyssSprBlend[si]);
+				/* Premultiply, then erode the alpha edge raggedly by the
+				   dissolve weight (smoothstep so edges fray, not clip). */
+				spr.rgb *= spr.a;
+				float dv = abyssSprDissolve[si];
+				spr *= smoothstep(1.0 - dv - 0.08, 1.0 - dv + 0.08, spr.a);
+				/* Same darknessGate the SDF path applies to totalDark/
+				   totalRim — fade the whole premultiplied sample so the
+				   creature vanishes over shallow water (no dark hole). */
+				spr *= darknessGate;
+				/* Premultiplied over, in loop (painter) order — not mix(). */
+				baseColor.rgb = spr.rgb + (1.0 - spr.a) * baseColor.rgb;
+				}
+			continue;                          /* skip the SDF silhouette below */
+			}
 
 		/* Evaluate the appropriate SDF in body-unit space. Squid ingest uses
 		   a true SDF coordinate shrink, then a front-biased dissolve below so
@@ -668,4 +785,32 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 
 	/* Rim: additive emissive glow on top. */
 	baseColor.rgb = min(baseColor.rgb + totalRim, vec3(1.0));
+
+	/* --- GULL SHADOWS ---
+	   3 birds circling above the water, composited LAST (after the whole
+	   creature/fish composite) so their shadows fall over everything.  Pure
+	   darkening — no colour contribution.  Sprite path only; gulls have no
+	   SDF fallback, so they simply do not exist when sprites are off.  This
+	   sits after the darknessGate early-out above, so gull shadows appear
+	   only over the darker water/abyss where the rest of the overlay shows. */
+	if(abyssUseSprites == 1)
+		{
+		for(int gi = 0; gi < 3; gi++)
+			{
+			vec4  gPos   = abyssGullPos[gi];
+			float gScale = gPos.w;
+			vec2  gDelta = fragWaterTexCoord - gPos.xy;
+			/* Same rotate-by-heading math as creatures (+X = heading). */
+			vec2  glp    = rotateInv(gDelta, gPos.z) / gScale;
+			vec2  gUV    = vec2(0.5 + 0.5 * glp.x, 0.5 - 0.5 * glp.y);
+			if(gUV.x >= 0.0 && gUV.x <= 1.0 &&
+			   gUV.y >= 0.0 && gUV.y <= 1.0)
+				{
+				vec4 gr = abyssGullRect[gi];
+				vec2 uv = mix(gr.xy, gr.zw, gUV);
+				vec4 g  = texture2D(abyssAtlas, uv);
+				baseColor.rgb *= (1.0 - 0.55 * g.a);
+				}
+			}
+		}
 	}

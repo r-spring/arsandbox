@@ -43,7 +43,8 @@ class ShadertoyAdapter:public GLObject
 		BLEND_SCREEN,
 		BLEND_MIX,
 		BLEND_MULTIPLY,
-		BLEND_PORTAL
+		BLEND_PORTAL,
+		BLEND_SOFTLIGHT
 		};
 	
 	enum MouseMode
@@ -152,6 +153,7 @@ class ShadertoyAdapter:public GLObject
 		{
 		return config.blendMode;
 		}
+	void setElevationRange(float newElevMin,float newElevMax);
 	void setChannelSource(int channel,ChannelSource source);
 	void setMouseMode(MouseMode newMouseMode);
 	void setRenderEveryN(unsigned int newRenderEveryN);

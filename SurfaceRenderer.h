@@ -46,6 +46,7 @@ class CrustField;
 class ReactionField;
 class PhysarumField;
 class ShadertoyAdapter;
+class AbyssSpriteAtlas;
 
 class SurfaceRenderer:public GLObject
 	{
@@ -68,7 +69,8 @@ class SurfaceRenderer:public GLObject
 		Shader heightMapShader; // Shader program to render the surface using a height color map
 		unsigned int surfaceSettingsVersion; // Version number of surface settings for which the height map shader was built
 		unsigned int lightTrackerVersion; // Version number of light tracker state for which the height map shader was built
-		
+		GLuint abyssAtlasTexture; // Abyss sprite atlas GL_TEXTURE_2D object (owned by the AbyssSpriteAtlas, cached here for binding); 0 if unavailable
+
 		/* Constructors and destructors: */
 		DataItem(void);
 		virtual ~DataItem(void);
@@ -122,6 +124,19 @@ class SurfaceRenderer:public GLObject
 	int numFish; // Number of active abyss prey fish (0..24)
 	GLfloat fishPositions[24][4]; // xy=position (water-grid texel space), z=heading, w=animPhase
 	GLfloat fishParams[24][4]; // x=scale (water-grid cells/body unit), y=glow, zw=spare
+	AbyssSpriteAtlas* abyssSpriteAtlas; // Sprite atlas (bitmap flipbook) for the abyss creatures; NULL disables the sprite path
+	bool abyssUseSprites; // Whether the sprite (bitmap flipbook) path is requested instead of the SDF silhouettes
+	mutable bool abyssSpriteWarned; // Set once the missing/invalid sprite-atlas warning has been logged
+	int numSprites; // Number of active abyss creature sprites (0..7; the shader clamps its sprite index to [0,6])
+	GLfloat abyssSprRectA[7][4]; // Current-frame atlas UV rect (u0,v0,u1,v1) per creature (half-texel inset pre-applied)
+	GLfloat abyssSprRectB[7][4]; // Next-frame atlas UV rect per creature
+	GLfloat abyssSprBlend[7]; // A->B crossfade weight per creature (0..1)
+	GLfloat abyssSprDissolve[7]; // Dissolve weight per creature (1=solid, 0=gone)
+	GLfloat fishRects[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1); single frame (no crossfade)
+	int numGulls; // Number of active circling-gull shadows (0..3)
+	int abyssTurtleSlot; // Fish slot carrying the beach turtle (-1 = none; darkness-gate exempt)
+	GLfloat gullPositions[3][4]; // xy=position (water-grid texel space), z=heading (radians), w=scale (water-grid cells)
+	GLfloat gullRects[3][4]; // Per-gull sprite atlas UV rect (u0,v0,u1,v1)
 
 	/* Private methods: */
 	void shaderSourceFileChanged(const IO::FileMonitor::Event& event); // Callback called when one of the external shader source files is changed
@@ -148,6 +163,7 @@ class SurfaceRenderer:public GLObject
 	void setCrustField(CrustField* newCrustField); // Sets the pointer to the crust bloom overlay; NULL disables crust handling
 	void setReactionField(ReactionField* newReactionField); // Sets the pointer to the reaction-diffusion overlay; NULL disables it
 	void setReactionColors(const GLfloat body[3],const GLfloat rim[3],const GLfloat accent[3]); // Sets reaction-diffusion overlay colors
+	void invertReactionColors(void); // Inverts the reaction-diffusion overlay colors (1-c per channel)
 	void setPhysarumField(PhysarumField* newPhysarumField); // Sets the pointer to the Physarum living-network overlay; NULL disables it
 	void setShadertoyAdapter(ShadertoyAdapter* newShadertoyAdapter); // Sets the pointer to the Shadertoy offscreen overlay adapter; NULL disables it
 	void setPhysarumColors(const GLfloat young[3],const GLfloat mature[3]); // Sets physarum overlay accent colors
@@ -159,7 +175,11 @@ class SurfaceRenderer:public GLObject
 	void setShockwaveBasePlane(const GLfloat plane[4]); // Sets the base plane for in-plane ring distance
 	void setAbyssEnabled(bool newAbyssEnabled); // Enables/disables the abyss creature overlay (triggers shader rebuild)
 	void setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*extras)[4]); // Sets active abyss creatures (water-grid texel space)
-	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4]); // Sets active abyss prey fish (water-grid texel space)
+	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*rects)[4]); // Sets active abyss prey fish (water-grid texel space) with per-fish sprite atlas rects
+	void setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4]); // Sets circling-gull shadow state (position + sprite atlas rect)
+	void setTurtleSlot(int slot); // Marks the fish slot carrying the beach turtle (-1 = none)
+	void setAbyssSpriteAtlas(AbyssSpriteAtlas* newAbyssSpriteAtlas); // Sets the sprite atlas for the abyss creature overlay; NULL disables the sprite path
+	void setCreatureSprites(int count,bool useSprites,const GLfloat (*rectA)[4],const GLfloat (*rectB)[4],const GLfloat* blend,const GLfloat* dissolve); // Sets per-creature sprite flipbook state (parallels setCreatures order)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings
 	};
 

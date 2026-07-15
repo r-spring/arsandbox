@@ -105,6 +105,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ShadertoyAdapter.h"
 #include "NavField.h"
 #include "AbyssGame.h"
+#include "AbyssSpriteAtlas.h"
 #include "SandSculptTool.h"
 #include "HandExtractor.h"
 #include "HandTracker.h"
@@ -787,12 +788,16 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 crustField(0),crustCmScale(1.0),
 	 reactionField(0),physarumField(0),shadertoyAdapter(0),physarumPresetIndex(-1),physarumReadbackInterval(0.25),physarumSenseWeight(0.0),physarumNodeDepthThreshold(0.0),physarumNodeWaterAmplify(0.0),physarumNextNodeScanTime(0.0),physarumCrustSuppress(1.0),rdCmScale(1.0),rdAutoSeed(true),rdAutoSeedIntervalSec(12.0),rdLastAutoSeedTime(-1.0),
 	 navField(0),abyssGame(0),abyssEnabled(false),abyssSeaLevel(0.0),abyssWhaleDraft(2.0),abyssCreatureSize(16.0f),
+	 abyssSpriteAtlas(0),abyssSpritesEnabled(true),
 	 worldAutoCycle(true),worldCycleIntervalSec(300.0),lastWorldCycleTime(0.0),worldCycleClockInitialized(false),worldColorCycleMaxSpeed(30.0f),worldColorCycleDecaySec(30.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
 		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
-	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
+	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),
+	 heartsEnabled(true),heartsMinFists(4),heartsFistConfidence(0.55),heartsGroupRadius(14.0),heartsCenterRadius(25.0),heartsHoldSec(0.4),heartsCooldownSec(15.0),heartsDurationSec(12.0),heartsOpacity(0.9f),
+	 heartsHoldStartTime(-1.0),heartsLastFireTime(-1.0e30),heartsRestoreTime(0.0),heartsSavedEnabled(false),heartsSavedOpacity(0.0f),
+	 heartsMouseValid(false),heartsMouseX(0.0f),heartsMouseY(0.0f),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
 	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),crustBloomCPU(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),crustBloomNextReadTime(0.0),crustBloomReady(false),
 	 eggEngine(0),eggScanInterval(0.75),eggBathymetry(0),eggWaterLevel(0),eggWaterDepth(0),eggNextScanTime(0.0),eggGridsFresh(false),
 	 eggVolcanoRevertTime(0.0),eggFlatRevertTime(0.0),eggKrakenDespawnTime(0.0),eggPulseNextTime(0.0),eggPulseCount(0),
@@ -837,6 +842,8 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	bool waterEdgeWalls=cfg.retrieveValue<bool>("./waterEdgeWalls",false);
 	Math::Interval<double> rainElevationRange=cfg.retrieveValue<Math::Interval<double> >("./rainElevationRange",Math::Interval<double>(-1000.0,1000.0));
 	rainStrength=cfg.retrieveValue<GLfloat>("./rainStrength",0.25f);
+	globalWaterAddRate=cfg.retrieveValue<GLfloat>("./globalWaterAddRate",0.25f);
+	globalWaterDrainRate=cfg.retrieveValue<GLfloat>("./globalWaterDrainRate",2.0f);
 	double snowLine=cfg.retrieveValue<double>("./snowLine",1000.0);
 	double snowMelt=cfg.retrieveValue<double>("./snowMelt",0.0625);
 	double evaporationRate=cfg.retrieveValue<double>("./evaporationRate",0.0);
@@ -869,6 +876,15 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	float demDistScale=cfg.retrieveValue<float>("./demDistScale",1.0f);
 	fistBumpEnabled=cfg.retrieveValue<bool>("./fistBumpEnabled",true);
 	handHalosEnabled=cfg.retrieveValue<bool>("./handHalos",true);
+	heartsEnabled=cfg.retrieveValue<bool>("./heartsEnabled",true);
+	heartsMinFists=cfg.retrieveValue<int>("./heartsMinFists",4);
+	heartsFistConfidence=cfg.retrieveValue<double>("./heartsFistConfidence",0.55);
+	heartsGroupRadius=cfg.retrieveValue<double>("./heartsGroupRadius",14.0);
+	heartsCenterRadius=cfg.retrieveValue<double>("./heartsCenterRadius",25.0);
+	heartsHoldSec=cfg.retrieveValue<double>("./heartsHoldSec",0.4);
+	heartsCooldownSec=cfg.retrieveValue<double>("./heartsCooldownSec",15.0);
+	heartsDurationSec=cfg.retrieveValue<double>("./heartsDurationSec",12.0);
+	heartsOpacity=cfg.retrieveValue<float>("./heartsOpacity",0.9f);
 	int fistMaxFingers=cfg.retrieveValue<int>("./fistMaxFingers",1);
 	double fistHandMatchDist=cfg.retrieveValue<double>("./fistHandMatchDist",8.0);
 	double fistMinConfidence=cfg.retrieveValue<double>("./fistMinConfidence",0.5);
@@ -1326,6 +1342,28 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	toyCfg.waterFlowScale*=GLfloat(sf);
 
 	/* Geometric and speed fistbump/wave parameters live in world units and scale with the scale factor like rainStrength: */
+	if(heartsMinFists<1)
+		heartsMinFists=1;
+	if(heartsFistConfidence<0.0)
+		heartsFistConfidence=0.0;
+	else if(heartsFistConfidence>1.0)
+		heartsFistConfidence=1.0;
+	if(heartsHoldSec<0.0)
+		heartsHoldSec=0.0;
+	if(heartsCooldownSec<0.0)
+		heartsCooldownSec=0.0;
+	if(heartsDurationSec<0.0)
+		heartsDurationSec=0.0;
+	if(heartsGroupRadius<0.0)
+		heartsGroupRadius=0.0;
+	if(heartsCenterRadius<0.0)
+		heartsCenterRadius=0.0;
+	if(heartsOpacity<0.0f)
+		heartsOpacity=0.0f;
+	else if(heartsOpacity>1.0f)
+		heartsOpacity=1.0f;
+	heartsGroupRadius*=sf;
+	heartsCenterRadius*=sf;
 	fistHandMatchDist*=sf;
 	fistMinClosingSpeed*=sf;
 	fistCooldownRadius*=sf;
@@ -1561,6 +1599,24 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		rdWipeRadius=float(rdWipeRadiusCells);
 		abyssBathymetry=new GLfloat[size_t(wtSize[0]-1)*size_t(wtSize[1]-1)];
 
+		/* Create the abyss creature sprite atlas (bitmap flipbook). The atlas
+		   path is resolved relative to the config directory, the same way the
+		   elevation color map and box layout files are (see ElevationColorMap): */
+		std::string abyssAtlasPath=CONFIG_CONFIGDIR;
+		abyssAtlasPath.append("/abyss-sprites/atlas.png");
+		abyssSpriteAtlas=new AbyssSpriteAtlas(abyssAtlasPath);
+		for(int i=0;i<7;++i)
+			{
+			abyssSprPhase[i]=0.0f;
+			abyssSprLastClip[i]=-1;
+			abyssSprRollWait[i]=15.0f+float(i)*7.0f; // stagger first display rolls
+			abyssSprRollLeft[i]=0.0f;
+			}
+		for(int i=0;i<24;++i)
+			abyssFishSprPhase[i]=0.0f;
+		abyssGullsInit=false;
+		abyssTurtleInit=false;
+
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
 
@@ -1667,6 +1723,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 				rsIt->surfaceRenderer->setPhysarumField(physarumField);
 				rsIt->surfaceRenderer->setShadertoyAdapter(shadertoyAdapter);
 				rsIt->surfaceRenderer->setAbyssEnabled(abyssEnabled&&abyssGame!=0);
+				rsIt->surfaceRenderer->setAbyssSpriteAtlas(abyssSpriteAtlas);
 				rsIt->surfaceRenderer->setWaterOpacity(rsIt->waterOpacity);
 				}
 			}
@@ -1746,6 +1803,7 @@ Sandbox::~Sandbox(void)
 	/* Delete helper objects: */
 	delete handExtractor;
 	delete abyssGame;
+	delete abyssSpriteAtlas;
 	delete[] rdPrevBathymetry;
 	delete navField;
 	/* Deactivate any in-flight grid read-back so no display() callback can
@@ -1854,6 +1912,8 @@ ShadertoyAdapter::BlendMode parseToyBlendMode(const std::string& value)
 		return ShadertoyAdapter::BLEND_MULTIPLY;
 	else if(strcasecmp(value.c_str(),"portal")==0)
 		return ShadertoyAdapter::BLEND_PORTAL;
+	else if(strcasecmp(value.c_str(),"softlight")==0)
+		return ShadertoyAdapter::BLEND_SOFTLIGHT;
 	else
 		{
 		std::cerr<<"Unknown Shadertoy blend mode "<<value<<"; using screen"<<std::endl;
@@ -2017,6 +2077,11 @@ void Sandbox::updateShadertoyMouseFromInputs(void) const
 	{
 	if(shadertoyAdapter==0)
 		return;
+	if(heartsMouseValid&&heartsRestoreTime>0.0&&shadertoyAdapter->getConfig().shaderName=="Hearts")
+		{
+		shadertoyAdapter->setMouse(heartsMouseX,heartsMouseY,heartsMouseX,heartsMouseY);
+		return;
+		}
 
 	switch(shadertoyAdapter->getConfig().mouseMode)
 		{
@@ -2056,6 +2121,112 @@ void Sandbox::updateShadertoyMouseFromInputs(void) const
 		case ShadertoyAdapter::MOUSE_CURSOR:
 			break;
 		}
+	}
+
+void Sandbox::fireHeartsPayoff(double wx,double wy,double now)
+	{
+	if(shadertoyAdapter==0)
+		return;
+	GLfloat tx,ty;
+	if(!shadertoyWorldToToyPixels(wx,wy,tx,ty))
+		return;
+
+	const ShadertoyAdapter::Config& toyCfg=shadertoyAdapter->getConfig();
+	if(heartsRestoreTime<=0.0||toyCfg.shaderName!="Hearts")
+		{
+		heartsSavedShaderName=toyCfg.shaderName;
+		heartsSavedEnabled=toyCfg.enabled;
+		heartsSavedOpacity=toyCfg.opacity;
+		}
+
+	shadertoyAdapter->setShaderName("Hearts");
+	shadertoyAdapter->setOpacity(heartsOpacity);
+	shadertoyAdapter->setEnabled(true);
+	shadertoyAdapter->setMouse(tx,ty,tx,ty);
+	shadertoyAdapter->noteClick(tx,ty);
+	heartsMouseValid=true;
+	heartsMouseX=tx;
+	heartsMouseY=ty;
+	heartsRestoreTime=now+heartsDurationSec;
+	}
+
+void Sandbox::restoreHeartsPayoff(double now)
+	{
+	if(heartsRestoreTime<=0.0||now<heartsRestoreTime)
+		return;
+
+	if(shadertoyAdapter!=0&&shadertoyAdapter->getConfig().shaderName=="Hearts")
+		{
+		shadertoyAdapter->setShaderName(heartsSavedShaderName);
+		shadertoyAdapter->setOpacity(heartsSavedOpacity);
+		shadertoyAdapter->setEnabled(heartsSavedEnabled);
+		}
+	heartsRestoreTime=0.0;
+	heartsSavedShaderName.clear();
+	heartsMouseValid=false;
+	}
+
+void Sandbox::updateHeartsTrigger(double now)
+	{
+	if(!heartsEnabled||handTracker==0||shadertoyAdapter==0||waterTable==0)
+		{
+		heartsHoldStartTime=-1.0;
+		return;
+		}
+
+	const std::vector<FistBump::TrackedHand>& hts=handTracker->tracks();
+	double sx=0.0;
+	double sy=0.0;
+	int count=0;
+	for(std::vector<FistBump::TrackedHand>::const_iterator hIt=hts.begin();hIt!=hts.end();++hIt)
+		{
+		if(hIt->lost||hIt->matchedFrames<3||hIt->fistConfidence<heartsFistConfidence)
+			continue;
+		sx+=hIt->center.x;
+		sy+=hIt->center.y;
+		++count;
+		}
+
+	bool condition=false;
+	FistBump::Vec2 centroid;
+	if(count>=heartsMinFists)
+		{
+		centroid=FistBump::Vec2(sx/double(count),sy/double(count));
+		double groupRadius2=heartsGroupRadius*heartsGroupRadius;
+		condition=true;
+		for(std::vector<FistBump::TrackedHand>::const_iterator hIt=hts.begin();hIt!=hts.end();++hIt)
+			{
+			if(hIt->lost||hIt->matchedFrames<3||hIt->fistConfidence<heartsFistConfidence)
+				continue;
+			if(FistBump::dist2(hIt->center,centroid)>groupRadius2)
+				{
+				condition=false;
+				break;
+				}
+			}
+		if(condition)
+			{
+			const WaterTable2::Box& dom=waterTable->getDomain();
+			FistBump::Vec2 domainCenter(0.5*(dom.min[0]+dom.max[0]),0.5*(dom.min[1]+dom.max[1]));
+			double centerRadius2=heartsCenterRadius*heartsCenterRadius;
+			if(FistBump::dist2(centroid,domainCenter)>centerRadius2)
+				condition=false;
+			}
+		}
+
+	if(condition)
+		{
+		if(heartsHoldStartTime<0.0)
+			heartsHoldStartTime=now;
+		if(now-heartsHoldStartTime>=heartsHoldSec&&now-heartsLastFireTime>=heartsCooldownSec)
+			{
+			fireHeartsPayoff(centroid.x,centroid.y,now);
+			heartsLastFireTime=now;
+			heartsHoldStartTime=now;
+			}
+		}
+	else
+		heartsHoldStartTime=-1.0;
 	}
 
 void Sandbox::resetWorldCycleClock(double now)
@@ -2250,11 +2421,13 @@ void Sandbox::frame(void)
 	/* Call the remote server's frame method: */
 	if(remoteServer!=0)
 		remoteServer->frame(Vrui::getApplicationTime());
+	double frameNow=Vrui::getApplicationTime();
+	restoreHeartsPayoff(frameNow);
 
 	/* Auto-cycle to the next world on a timer; runNextWorldCommand() resets the clock on
 	   dispatch (as do manual next/previous switches), so it never re-fires while a world
 	   command could still be in flight: */
-	double worldCycleNow=Vrui::getApplicationTime();
+	double worldCycleNow=frameNow;
 	if(!worldCycleClockInitialized)
 		resetWorldCycleClock(worldCycleNow);
 	else if(worldAutoCycle&&worldCycleIntervalSec>0.0&&worldCycleNow-lastWorldCycleTime>=worldCycleIntervalSec)
@@ -2322,11 +2495,10 @@ void Sandbox::frame(void)
 		{
 		/* Lock the most recent extracted hand list (advances the triple buffer every frame); remember if this frame brought new hands: */
 		bool fistBumpNewHands=handExtractor->lockNewExtractedHands();
+		double now=Vrui::getApplicationTime();
 
-		if(fistBumpEnabled&&shockwaveManager!=0&&waterTable!=0)
+		if((fistBumpEnabled||heartsEnabled)&&handTracker!=0&&waterTable!=0)
 			{
-			double now=Vrui::getApplicationTime();
-
 			/* Only run the velocity-sensitive tracker+detector when the hand data is actually new, so speeds aren't measured on the render clock over stale frames: */
 			if(fistBumpNewHands)
 				{
@@ -2346,18 +2518,23 @@ void Sandbox::frame(void)
 					samples.push_back(s);
 					}
 				handTracker->update(samples,captureTime);
-				std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),captureTime);
-				for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
+				if(fistBumpEnabled&&fistBumpDetector!=0&&shockwaveManager!=0)
 					{
-					shockwaveManager->spawn(*bIt,now);
-					noteShadertoyFistBump(*bIt);
-					rdWipeAtWorld(bIt->position.x,bIt->position.y); // fistbump also wipes RD
+					std::vector<FistBump::BumpEvent> bumps=fistBumpDetector->update(handTracker->tracks(),captureTime);
+					for(std::vector<FistBump::BumpEvent>::const_iterator bIt=bumps.begin();bIt!=bumps.end();++bIt)
+						{
+						shockwaveManager->spawn(*bIt,now);
+						noteShadertoyFistBump(*bIt);
+						rdWipeAtWorld(bIt->position.x,bIt->position.y); // fistbump also wipes RD
+						}
 					}
 				}
 
 			/* Advance shockwave animation every frame regardless of hand-data freshness: */
-			shockwaveManager->update(now);
+			if(fistBumpEnabled&&shockwaveManager!=0)
+				shockwaveManager->update(now);
 			}
+		updateHeartsTrigger(now);
 
 		#if 0
 		
@@ -2437,8 +2614,25 @@ void Sandbox::frame(void)
 		GLfloat crExtra[8][4];
 		GLfloat fishPos[24][4];
 		GLfloat fishParam[24][4];
+		int turtleSlot=-1; // synthetic ambient slot carrying the beach turtle
+		GLfloat fishRect[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1)
 		int crCount=0;
 		int fishCount=0;
+		/* Per-creature sprite (bitmap flipbook) state, parallel to crPos/crParam/crExtra: */
+		GLfloat sprRectA[8][4];
+		GLfloat sprRectB[8][4];
+		GLfloat sprBlend[8];
+		GLfloat sprDissolve[8];
+		/* Circling-gull shadow uniforms (purely visual; always 3 when abyss is on): */
+		GLfloat gullPos[3][4];
+		GLfloat gullRect[3][4];
+		int gullCount=0;
+		for(int gi=0;gi<3;++gi)
+			for(int gj=0;gj<4;++gj)
+				{
+				gullPos[gi][gj]=0.0f;
+				gullRect[gi][gj]=0.0f;
+				}
 	if(abyssEnabled&&abyssGame!=0&&navField!=0&&waterTable!=0)
 		{
 		double now=Vrui::getApplicationTime();
@@ -2819,11 +3013,20 @@ void Sandbox::frame(void)
 			float navToWaterX=float(wts[0])/float(navField->getWidth());
 			float navToWaterY=float(wts[1])/float(navField->getHeight());
 			int numLive=abyssGame->getNumCreatures();
+			int fightWhaleSlot=-1,fightKrakenSlot=-1;
+			float fightPhase01=0.0f;
 			for(int i=0;i<numLive&&crCount<8;++i)
 				{
 				const AbyssGame::Creature& c=abyssGame->getCreature(i);
 				if(c.state==AbyssGame::WHALE_RESPAWN||c.state==AbyssGame::KRAKEN_RESPAWN)
 					continue;
+				if(c.species==0&&c.state==AbyssGame::WHALE_FIGHT)
+					{
+					fightWhaleSlot=crCount;
+					fightPhase01=c.fightPhase;
+					}
+				else if(c.species==1&&c.state==AbyssGame::KRAKEN_FIGHT&&fightKrakenSlot<0)
+					fightKrakenSlot=crCount;
 				crPos[crCount][0]=c.x*navToWaterX;
 				crPos[crCount][1]=c.y*navToWaterY;
 				crPos[crCount][2]=c.heading;
@@ -2832,14 +3035,122 @@ void Sandbox::frame(void)
 			   mouthOpen = value/0.45; 1.0 = kraken. All shader species tests use
 			   "< 0.5", so the encoding stays transparent to them. */
 			crParam[crCount][0]=c.species==0?GLfloat(c.mouth*0.45f):GLfloat(1.0f);
-			crParam[crCount][1]=abyssCreatureSize*c.scale;
+			/* Whale renders 30% larger than its game scale (owner request 2026-07-14): */
+			crParam[crCount][1]=abyssCreatureSize*c.scale*(c.species==0?1.3f:1.0f);
 			crParam[crCount][2]=c.glow;
 			crParam[crCount][3]=c.fightFlash;
 			crExtra[crCount][0]=c.fightPhase;
 			crExtra[crCount][1]=c.ingest;
 				crExtra[crCount][2]=c.grapple;
 				crExtra[crCount][3]=c.wormPressure;
+
+				/* Sprite (bitmap flipbook) state for this creature. Keyed on the
+				   raw creature index i (0..maxCreatures-1) so the animation phase
+				   persists across frames. The shader clamps its sprite index to
+				   [0,6]; maxCreatures==7 keeps crCount<=7 so every drawn creature
+				   maps to a distinct sprite slot. */
+				if(crCount<7&&i<7)
+					{
+					AbyssSprites::ClipId clip=AbyssSpriteAtlas::clipForState(c.state);
+					/* Squid tentacle-snatch (feeding on school fish): grapple
+					   pulses >0 while striking — play the attack clip. */
+					if(c.species==1&&c.grapple>0.3f&&clip==AbyssSprites::KRAKEN_IDLE)
+						clip=AbyssSprites::KRAKEN_ATTACK;
+
+					/* Whale display roll: while calmly swimming, occasionally play
+					   the attack (roll) clip at half speed — a lazy sideways roll
+					   that bares the teeth without any behavior change. */
+					float rollDt=float(Vrui::getFrameTime());
+					float phaseScale=1.0f;
+					if(c.species==0&&(c.state==AbyssGame::WHALE_WANDER||c.state==AbyssGame::WHALE_DESCEND))
+						{
+						if(abyssSprRollLeft[i]>0.0f)
+							{
+							abyssSprRollLeft[i]-=rollDt;
+							clip=AbyssSprites::WHALE_ATTACK;
+							phaseScale=0.7f; // brisk display roll (half speed read as 'shrunk')
+							}
+						else
+							{
+							abyssSprRollWait[i]-=rollDt;
+							if(abyssSprRollWait[i]<=0.0f)
+								{
+								/* One half-speed pass through the 8-frame roll clip: */
+								abyssSprRollLeft[i]=(1.0f/0.7f)*float(AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].frameCount)/AbyssSprites::clips[AbyssSprites::WHALE_ATTACK].fps;
+								abyssSprRollWait[i]=20.0f+float(std::rand()%25); // next roll in 20-44s
+								}
+							}
+						}
+					else
+						abyssSprRollLeft[i]=0.0f; // fights/other states own the clip
+
+					/* Rolled frames show the thin side profile; grow the
+					   footprint slightly so the whale keeps its visual mass: */
+					if(clip==AbyssSprites::WHALE_ATTACK)
+						crParam[crCount][1]*=1.15f;
+
+					if(abyssSprLastClip[i]!=int(clip))
+						{
+						/* State/clip change: restart the flipbook. */
+						abyssSprPhase[i]=0.0f;
+						abyssSprLastClip[i]=int(clip);
+						}
+					abyssSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssSprPhase[i],clip,rollDt*phaseScale);
+					AbyssSprites::Frame rectA,rectB;
+					float blend;
+					AbyssSpriteAtlas::frameRects(clip,abyssSprPhase[i],rectA,rectB,blend);
+					sprRectA[crCount][0]=rectA.u0; sprRectA[crCount][1]=rectA.v0; sprRectA[crCount][2]=rectA.u1; sprRectA[crCount][3]=rectA.v1;
+					sprRectB[crCount][0]=rectB.u0; sprRectB[crCount][1]=rectB.v0; sprRectB[crCount][2]=rectB.u1; sprRectB[crCount][3]=rectB.v1;
+					sprBlend[crCount]=blend;
+					/* Dissolve ramps only during RESPAWN (death) states; drawn
+					   creatures are filtered out of the RESPAWN states above, so
+					   this stays solid for everything currently rendered. */
+					sprDissolve[crCount]=1.0f;
+					}
+
 				++crCount;
+				}
+
+			/* Fight choreography (visual only, sprites path): anchor the kraken
+			   at the whale's nose and have the whale eat it in exactly four
+			   bites across the fight, melting a quarter of the kraken per bite
+			   so it is fully consumed when AbyssGame resolves the fight. */
+			if(abyssSpritesEnabled&&fightWhaleSlot>=0&&fightKrakenSlot>=0)
+				{
+				int w=fightWhaleSlot,k=fightKrakenSlot;
+				float hd=crPos[w][2];
+				float noseDist=crParam[w][1]*0.62f;
+				float nx=crPos[w][0]+std::cos(hd)*noseDist;
+				float ny=crPos[w][1]+std::sin(hd)*noseDist;
+				/* Ease the kraken from its orbit onto the nose over the first
+				   quarter of the fight (smoothstep): */
+				float lock=fightPhase01*4.0f;
+				if(lock>1.0f) lock=1.0f;
+				lock=lock*lock*(3.0f-2.0f*lock);
+				crPos[k][0]+= (nx-crPos[k][0])*lock;
+				crPos[k][1]+= (ny-crPos[k][1])*lock;
+				/* Kraken faces its attacker: */
+				crPos[k][2]=std::atan2(crPos[w][1]-crPos[k][1],crPos[w][0]-crPos[k][0]);
+				/* Whale bites exactly four times: drive the attack clip phase
+				   deterministically from fight progress (4 full passes). */
+				const AbyssSprites::Clip& ac=AbyssSprites::clips[AbyssSprites::WHALE_ATTACK];
+				float t=fightPhase01*4.0f;
+				AbyssSprites::Frame rA,rB;
+				float bl;
+				AbyssSpriteAtlas::frameRects(AbyssSprites::WHALE_ATTACK,t*float(ac.frameCount),rA,rB,bl);
+				sprRectA[w][0]=rA.u0; sprRectA[w][1]=rA.v0; sprRectA[w][2]=rA.u1; sprRectA[w][3]=rA.v1;
+				sprRectB[w][0]=rB.u0; sprRectB[w][1]=rB.v0; sprRectB[w][2]=rB.u1; sprRectB[w][3]=rB.v1;
+				sprBlend[w]=bl;
+				/* Each jaw snap (~55% through each pass) melts a quarter of the
+				   kraken; the drop eases over the snap so chunks vanish smoothly. */
+				float cyc=t-std::floor(t);
+				float ss=(cyc-0.5f)/0.15f;
+				if(ss<0.0f) ss=0.0f;
+				if(ss>1.0f) ss=1.0f;
+				ss=ss*ss*(3.0f-2.0f*ss);
+				float bites=std::floor(t)+ss;
+				if(bites>4.0f) bites=4.0f;
+				sprDissolve[k]=1.0f-0.25f*bites;
 				}
 			int numFish=abyssGame->getNumFish();
 			for(int i=0;i<numFish&&fishCount<24;++i)
@@ -2853,7 +3164,179 @@ void Sandbox::frame(void)
 				fishParam[fishCount][1]=f.glow;
 				fishParam[fishCount][2]=0.0f;
 				fishParam[fishCount][3]=0.0f;
+
+				/* Ambient-fish sprite: stable species clip by slot (six ambient
+				   clips AMB_FISH_GREEN..AMB_TURTLE = 5..10), single frame (no
+				   crossfade for these short 3-frame cycles; the CPU steps the
+				   phase). Phase keyed on the raw fish index i so it persists per
+				   slot across frames (i==fishCount here — the loop never skips). */
+				/* Schools are fish only (owner request 2026-07-14): alternate the
+				   two fish species; rays/crabs left in the atlas for future use. */
+				AbyssSprites::ClipId fclip=(i%2)==0?AbyssSprites::AMB_FISH_GREEN:AbyssSprites::AMB_FISH_BLUE;
+				abyssFishSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssFishSprPhase[i],fclip,float(Vrui::getFrameTime()));
+				AbyssSprites::Frame frA,frB;
+				float frBlend;
+				AbyssSpriteAtlas::frameRects(fclip,abyssFishSprPhase[i],frA,frB,frBlend);
+				fishRect[fishCount][0]=frA.u0; fishRect[fishCount][1]=frA.v0;
+				fishRect[fishCount][2]=frA.u1; fishRect[fishCount][3]=frA.v1;
+
 				++fishCount;
+				}
+
+			/* --- Beach turtle (purely visual): swims, hauls out on dry sand
+			   once in a while, rests, then returns. Uses a synthetic ambient
+			   fish slot; the shader exempts that slot from the darkness gate
+			   so the turtle stays visible ashore. Never touches water. */
+			if(navField!=0&&fishCount<24)
+				{
+				double tdt=Vrui::getFrameTime();
+				AbyssTurtleState& T=abyssTurtle;
+				if(!abyssTurtleInit)
+					{
+					T.x=float(navField->getWidth())*0.5f;
+					T.y=float(navField->getHeight())*0.5f;
+					T.heading=0.7f;
+					T.phase=0.0f;
+					T.mode=0;
+					T.timer=30.0;
+					T.seekGuard=0.0;
+					abyssTurtleInit=true;
+					}
+				const float TURTLE_SPEED=1.1f;
+				float tmaxX=float(navField->getWidth()-1);
+				float tmaxY=float(navField->getHeight()-1);
+				if(T.mode==2)
+					{
+					/* Resting on the beach: frozen pose, count down, then head
+					   back the way it came (standard guard lets it re-enter). */
+					T.timer-=tdt;
+					if(T.timer<=0.0)
+						{
+						T.heading+=3.14159265f;
+						T.mode=0;
+						T.timer=40.0+double(std::rand()%40);
+						}
+					}
+				else
+					{
+					if(T.mode==0)
+						{
+						/* Swim: gentle meander, navigability-guarded. */
+						T.timer-=tdt;
+						if(T.timer<=0.0)
+							{
+							T.mode=1; /* time to find a beach */
+							T.seekGuard=30.0;
+							}
+						else if((std::rand()%1000)<int(tdt*220.0))
+							T.heading+=float(std::rand()%629-314)*0.002f;
+						}
+					else
+						{
+						/* Seeking shore: hold course until aground, then settle. */
+						T.seekGuard-=tdt;
+						if(T.seekGuard<=0.0)
+							{
+							T.mode=0; /* open water everywhere — swim on */
+							T.timer=30.0;
+							}
+						}
+					float tnx=T.x+std::cos(T.heading)*TURTLE_SPEED*float(tdt);
+					float tny=T.y+std::sin(T.heading)*TURTLE_SPEED*float(tdt);
+					if(tnx<1.0f) { tnx=1.0f; T.heading=3.14159265f-T.heading; }
+					if(tnx>tmaxX-1.0f) { tnx=tmaxX-1.0f; T.heading=3.14159265f-T.heading; }
+					if(tny<1.0f) { tny=1.0f; T.heading=-T.heading; }
+					if(tny>tmaxY-1.0f) { tny=tmaxY-1.0f; T.heading=-T.heading; }
+					bool nextNav=navField->isNavigable(tnx,tny);
+					if(T.mode==1&&!nextNav)
+						{
+						/* Aground: crawl a body length up the beach and rest. */
+						T.x=tnx;
+						T.y=tny;
+						float bx=T.x+std::cos(T.heading)*2.0f;
+						float by=T.y+std::sin(T.heading)*2.0f;
+						if(bx>1.0f&&bx<tmaxX-1.0f&&by>1.0f&&by<tmaxY-1.0f)
+							{
+							T.x=bx;
+							T.y=by;
+							}
+						T.mode=2;
+						T.timer=20.0+double(std::rand()%20);
+						}
+					else if(nextNav||!navField->isNavigable(T.x,T.y))
+						{
+						T.x=tnx;
+						T.y=tny;
+						T.phase=AbyssSpriteAtlas::advancePhase(T.phase,AbyssSprites::AMB_TURTLE,float(tdt));
+						}
+					else
+						{
+						/* Swimming and blocked: lazy turn away from the wall. */
+						T.heading+=1.9f*float(tdt);
+						}
+					}
+				/* Upload as a synthetic fish entry: */
+				fishPos[fishCount][0]=T.x*navToWaterX;
+				fishPos[fishCount][1]=T.y*navToWaterY;
+				fishPos[fishCount][2]=T.heading;
+				fishPos[fishCount][3]=T.phase;
+				fishParam[fishCount][0]=abyssCreatureSize*0.34f;
+				fishParam[fishCount][1]=0.4f;
+				fishParam[fishCount][2]=1.0f; /* turtle marker (CPU-side bookkeeping) */
+				fishParam[fishCount][3]=0.0f;
+				AbyssSprites::Frame tfrA,tfrB;
+				float tblend;
+				AbyssSpriteAtlas::frameRects(AbyssSprites::AMB_TURTLE,T.phase,tfrA,tfrB,tblend);
+				fishRect[fishCount][0]=tfrA.u0; fishRect[fishCount][1]=tfrA.v0;
+				fishRect[fishCount][2]=tfrA.u1; fishRect[fishCount][3]=tfrA.v1;
+				turtleSlot=fishCount;
+				++fishCount;
+				}
+
+			/* --- Circling gull shadows (purely visual: no water/terrain
+			   interaction, never adds water). Self-contained orbit state; wts
+			   gives the water-grid size for radius/center placement. --- */
+				{
+				float gridW=float(wts[0]);
+				float gridH=float(wts[1]);
+				float minDim=gridW<gridH?gridW:gridH;
+				if(!abyssGullsInit)
+					{
+					for(int g=0;g<3;++g)
+						{
+						abyssGulls[g].cx=gridW*0.5f;
+						abyssGulls[g].cy=gridH*0.5f;
+						abyssGulls[g].radius=(0.17f+0.05f*float(g))*minDim; // 17..27% of grid
+						abyssGulls[g].theta=float(g)*2.0943951f;            // 120 deg apart
+						abyssGulls[g].omega=0.16f+0.06f*float(g);           // 0.16..0.28 rad/s
+						abyssGulls[g].centerRadius=0.08f*minDim;
+						abyssGulls[g].centerTheta=float(g)*2.1f;
+						abyssGulls[g].centerOmega=0.02f+0.01f*float(g);     // slow center wander
+						abyssGulls[g].scale=14.0f+2.0f*float(g);            // 14..18 cells
+						abyssGulls[g].sprPhase=float(g)*3.0f;
+						}
+					abyssGullsInit=true;
+					}
+				float gdt=float(Vrui::getFrameTime());
+				for(int g=0;g<3;++g)
+					{
+					AbyssGullState& gs=abyssGulls[g];
+					gs.theta+=gs.omega*gdt;
+					gs.centerTheta+=gs.centerOmega*gdt;
+					float gx=gs.cx+gs.centerRadius*Math::cos(gs.centerTheta)+gs.radius*Math::cos(gs.theta);
+					float gy=gs.cy+gs.centerRadius*Math::sin(gs.centerTheta)+gs.radius*Math::sin(gs.theta);
+					// Heading = tangent of the actual path (orbit + center drift):
+					float vx=-gs.centerRadius*gs.centerOmega*Math::sin(gs.centerTheta)-gs.radius*gs.omega*Math::sin(gs.theta);
+					float vy= gs.centerRadius*gs.centerOmega*Math::cos(gs.centerTheta)+gs.radius*gs.omega*Math::cos(gs.theta);
+					float heading=Math::atan2(vy,vx);
+					gs.sprPhase=AbyssSpriteAtlas::advancePhase(gs.sprPhase,AbyssSprites::GULL,gdt);
+					AbyssSprites::Frame grA,grB;
+					float grBlend;
+					AbyssSpriteAtlas::frameRects(AbyssSprites::GULL,gs.sprPhase,grA,grB,grBlend);
+					gullPos[g][0]=gx; gullPos[g][1]=gy; gullPos[g][2]=heading; gullPos[g][3]=gs.scale;
+					gullRect[g][0]=grA.u0; gullRect[g][1]=grA.v0; gullRect[g][2]=grA.u1; gullRect[g][3]=grA.v1;
+					}
+				gullCount=3;
 				}
 			}
 
@@ -3020,7 +3503,10 @@ void Sandbox::frame(void)
 		rsIt->surfaceRenderer->setShockwaves(swCount,swWaves,swColors,waveRingWidth);
 		rsIt->surfaceRenderer->setShockwaveBasePlane(shockwaveBasePlaneVec4);
 		rsIt->surfaceRenderer->setCreatures(crCount,crPos,crParam,crExtra);
-		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam);
+		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam,fishRect);
+		rsIt->surfaceRenderer->setCreatureSprites(crCount,abyssSpritesEnabled,sprRectA,sprRectB,sprBlend,sprDissolve);
+		rsIt->surfaceRenderer->setGulls(gullCount,gullPos,gullRect);
+		rsIt->surfaceRenderer->setTurtleSlot(turtleSlot);
 		}
 	
 	/* Check if there is a control command on the control pipe: */
@@ -3313,6 +3799,28 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"waveBurst control pipe command ignored: fistbump feature disabled or water simulation off"<<std::endl;
+					}
+				else if(isToken(tokens[0],"heartsBurst"))
+					{
+					if(tokens.size()==1||tokens.size()==3)
+						{
+						if(shadertoyAdapter!=0&&waterTable!=0)
+							{
+							const WaterTable2::Box& dom=waterTable->getDomain();
+							double wx=0.5*(dom.min[0]+dom.max[0]);
+							double wy=0.5*(dom.min[1]+dom.max[1]);
+							if(tokens.size()==3)
+								{
+								wx=atof(tokens[1].c_str());
+								wy=atof(tokens[2].c_str());
+								}
+							fireHeartsPayoff(wx,wy,Vrui::getApplicationTime());
+							}
+						else
+							std::cerr<<"heartsBurst control pipe command ignored: shadertoy adapter or water table not available"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for heartsBurst control pipe command (expected [<x> <y>])"<<std::endl;
 					}
 				else if(isToken(tokens[0],"addWater"))
 					{
@@ -3620,6 +4128,27 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for toyOpacity control pipe command (expected <0..1>)"<<std::endl;
 					}
+				else if(isToken(tokens[0],"toyElev"))
+					{
+					if(tokens.size()==3)
+						{
+						if(shadertoyAdapter!=0)
+							{
+							/* Values are in world units (== cm at the default
+							   scaleFactor 100), matching rainStrength: */
+							float elevMin=float(atof(tokens[1].c_str()));
+							float elevMax=float(atof(tokens[2].c_str()));
+							if(elevMax-elevMin>=0.1f)
+								shadertoyAdapter->setElevationRange(elevMin,elevMax);
+							else
+								std::cerr<<"Invalid band for toyElev control pipe command (need max-min >= 0.1)"<<std::endl;
+							}
+						else
+							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
+						}
+					else
+						std::cerr<<"Wrong number of arguments for toyElev control pipe command (expected <minCm> <maxCm>)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"toyBlend"))
 					{
 					if(tokens.size()==2)
@@ -3630,7 +4159,7 @@ void Sandbox::frame(void)
 							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
 						}
 					else
-						std::cerr<<"Wrong number of arguments for toyBlend control pipe command (expected add|screen|mix|multiply|portal)"<<std::endl;
+						std::cerr<<"Wrong number of arguments for toyBlend control pipe command (expected add|screen|mix|multiply|portal|softlight)"<<std::endl;
 					}
 				else if(isToken(tokens[0],"toyMouse"))
 					{
@@ -3868,6 +4397,19 @@ void Sandbox::frame(void)
 					else
 						std::cerr<<"Wrong number of arguments for rdColor control pipe command (expected 9 RGB values)"<<std::endl;
 					}
+				else if(isToken(tokens[0],"rdInvert"))
+					{
+					/* rdInvert — invert the reaction overlay's body/rim/accent colors
+					   (1-c per channel) on every surface renderer: */
+					if(tokens.size()==1)
+						{
+						for(std::vector<RenderSettings>::iterator rsIt=renderSettings.begin();rsIt!=renderSettings.end();++rsIt)
+							if(rsIt->surfaceRenderer!=0)
+								rsIt->surfaceRenderer->invertReactionColors();
+						}
+					else
+						std::cerr<<"Wrong number of arguments for rdInvert control pipe command (expected none)"<<std::endl;
+					}
 				else if(isToken(tokens[0],"rdRange"))
 					{
 					/* rdRange <lowCm> <highCm> — remap the pattern regimes across
@@ -4079,6 +4621,15 @@ void Sandbox::frame(void)
 						}
 					else
 						std::cerr<<"Wrong argument for abyss control pipe command (expected on|off)"<<std::endl;
+					}
+				else if(isToken(tokens[0],"abyssSprites"))
+					{
+					/* Toggle the sprite (bitmap flipbook) creature path vs. the
+					   legacy SDF silhouettes. Default ON in this branch. */
+					if(tokens.size()==2&&(isToken(tokens[1],"on")||isToken(tokens[1],"off")))
+						abyssSpritesEnabled=isToken(tokens[1],"on");
+					else
+						std::cerr<<"Wrong argument for abyssSprites control pipe command (expected on|off)"<<std::endl;
 					}
 				else if(isToken(tokens[0],"abyssReset"))
 					{

@@ -26,5 +26,10 @@ PIPE="$SCRIPT_DIR/pipe.fifo"
 	printf 'physarumSense 0\n'
 	printf 'rdGraze 0\n'
 	printf 'rdTrailFeed 0\n'
+	# "Neither" world (policy 2026-07-10): no slime, no reaction — undo the
+	# RD that the chained default-world.sh switches on.
+	printf 'physarum off\n'
+	printf 'rd off\n'
+	printf 'rdClear\n'
 } > "$PIPE"
 echo "A-list #1 'Liquid Mercury' applied (default world + MercuryFlow 0.85 screen)."

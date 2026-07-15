@@ -45,6 +45,7 @@ static const float KRAKEN_CHASE_PULSE_INTERVAL_MIN = 1.8f; // seconds between ki
 static const float KRAKEN_CHASE_PULSE_INTERVAL_MAX = 3.2f;
 static const float KRAKEN_CHASE_PULSE_MIN_CM = 1.0f; // random kick distance in physical cm
 static const float KRAKEN_CHASE_PULSE_MAX_CM = 2.5f;
+static const float KRAKEN_EAT_RANGE   =3.5f;  // nav cells: tentacle-snatch reach for feeding on school fish
 static const double SQUID_REGEN_INTERVAL = 90.0; // seconds per added squid
 static const int   FISH_TARGET_COUNT     = 18;
 static const float FISH_SPEED            = 1.15f; // nav-cells / s
@@ -152,6 +153,7 @@ AbyssGame::AbyssGame(unsigned int randomSeed)
 void AbyssGame::setCounts(int newNumWhales,int newNumKrakens)
 	{
 	if(newNumWhales<0)  newNumWhales=0;
+	if(newNumWhales>1)  newNumWhales=1; // exactly one whale (user spec 2026-07-14)
 	if(newNumKrakens<0) newNumKrakens=0;
 	int total=newNumWhales+newNumKrakens;
 	if(total>maxCreatures)
@@ -175,6 +177,32 @@ int AbyssGame::getNumWhales(void) const
 /* ---------------------------------------------------------------
    Spawn helpers
    --------------------------------------------------------------- */
+
+
+/* Pick the most open swim direction near the current heading: probes candidate
+   rays with NavField::rayClearance and scores openness minus turn cost. Used by
+   the whale's wander steering to slide along shallow walls instead of bouncing
+   randomly (which pinned it against high terrain). */
+static float steerBestClearance(const NavField& navField,float x,float y,float heading,bool allowReverse)
+	{
+	static const float offsets[]={0.0f,0.5f,-0.5f,1.05f,-1.05f,1.75f,-1.75f,3.14159265f};
+	const float LOOKAHEAD=14.0f;
+	float bestAngle=heading+3.14159265f;
+	float bestScore=-1.0f;
+	int n=allowReverse?8:7;
+	for(int ci=0;ci<n;++ci)
+		{
+		float a=heading+offsets[ci];
+		float cl=navField.rayClearance(x,y,std::cos(a),std::sin(a),LOOKAHEAD);
+		float score=cl-std::fabs(offsets[ci])*1.5f;
+		if(score>bestScore)
+			{
+			bestScore=score;
+			bestAngle=a;
+			}
+		}
+	return bestAngle;
+	}
 
 bool AbyssGame::findShallowSpawn(NavField& navField,float& outX,float& outY)
 	{
@@ -434,6 +462,12 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	p.fightDuration=0.0;
 	p.respawnTimer =0.0;
 	p.fightPartner =-1;
+	p.stuckRefX=0.0f;
+	p.stuckRefY=0.0f;
+	p.stuckTimer=8.0;
+	p.stuckStrikes=0;
+	p.eatTimer=15.0+double(std::rand()%20);
+	p.strikeTimer=0.0;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
 	p.orbitCx=0.0f;
@@ -520,6 +554,12 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.fightDuration=0.0;
 	p.respawnTimer =0.0;
 	p.fightPartner =-1;
+	p.stuckRefX=0.0f;
+	p.stuckRefY=0.0f;
+	p.stuckTimer=8.0;
+	p.stuckStrikes=0;
+	p.eatTimer=15.0+double(std::rand()%20);
+	p.strikeTimer=0.0;
 	p.hintX=0.0f;
 	p.hintY=0.0f;
 	p.orbitCx=0.0f;
@@ -644,6 +684,35 @@ bool AbyssGame::nearestFish(float x,float y,float& outX,float& outY,float& outDi
 		}
 	outDist2=best;
 	return found;
+	}
+
+int AbyssGame::nearestFishIndex(float x,float y,float& outDist2) const
+	{
+	int best=-1;
+	float bestD2=std::numeric_limits<float>::max();
+	for(int i=0;i<static_cast<int>(fish.size());++i)
+		{
+		float dx=fish[i].x-x;
+		float dy=fish[i].y-y;
+		float d2=dx*dx+dy*dy;
+		if(d2<bestD2)
+			{
+			bestD2=d2;
+			best=i;
+			}
+		}
+	outDist2=bestD2;
+	return best;
+	}
+
+void AbyssGame::eatFish(int index)
+	{
+	if(index<0||index>=static_cast<int>(fish.size()))
+		return;
+	fish.erase(fish.begin()+index);
+	fishPriv.erase(fishPriv.begin()+index);
+	/* updateFish() replenishes the school to FISH_TARGET_COUNT next tick,
+	   spawning the replacement in fresh water — the school lives on. */
 	}
 
 void AbyssGame::updateFish(double dt,NavField& navField)
@@ -1421,6 +1490,37 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 					}
 				}
 
+			/* Stuck watchdog: every 5 s compare net movement to a small
+			   threshold. One strike retargets at open water; three strikes in a
+			   row relocate the whale (terrain may have boxed it in entirely). */
+			p.stuckTimer-=dt;
+			if(p.stuckTimer<=0.0)
+				{
+				float sdx=c.x-p.stuckRefX;
+				float sdy=c.y-p.stuckRefY;
+				if(sdx*sdx+sdy*sdy<2.5f*2.5f&&p.microActive<=0.0&&p.victoryTimer<=0.0)
+					{
+					++p.stuckStrikes;
+					p.wanderAngle=steerBestClearance(navField,c.x,c.y,c.heading,true);
+					p.wanderTimer=2.0;
+					if(p.stuckStrikes>=3)
+						{
+						float rx=c.x,ry=c.y;
+						if(findShallowSpawn(navField,rx,ry))
+							{
+							c.x=rx;
+							c.y=ry;
+							}
+						p.stuckStrikes=0;
+						}
+					}
+				else
+					p.stuckStrikes=0;
+				p.stuckRefX=c.x;
+				p.stuckRefY=c.y;
+				p.stuckTimer=5.0;
+				}
+
 			/* Victory lap (upgrade 2): a just-won whale circles tightly and
 			   brightly for VICTORY_DURATION before resuming normal wandering.
 			   This runs before the descend/engage checks so the celebration
@@ -1545,6 +1645,15 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				p.wanderTimer=timerDist(rng);
 				}
 
+			/* Wall look-ahead: when open water ahead is running out, retarget
+			   the wander angle at the most open nearby ray before the whale
+			   ever presses into the shallows. */
+			if(navField.rayClearance(c.x,c.y,std::cos(c.heading),std::sin(c.heading),14.0f)<4.0f)
+				{
+				p.wanderAngle=steerBestClearance(navField,c.x,c.y,c.heading,false);
+				if(p.wanderTimer<1.5) p.wanderTimer=1.5;
+				}
+
 			/* Smoothly turn heading toward wanderAngle. */
 			float diff=p.wanderAngle-c.heading;
 			while(diff> 3.14159265f) diff-=TWO_PI;
@@ -1571,9 +1680,10 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				}
 			else
 				{
-				/* Blocked by sand — pick a fresh wander direction. */
-				std::uniform_real_distribution<float> angleDist(0.0f,TWO_PI);
-				p.wanderAngle=angleDist(rng);
+				/* Blocked by sand — swim toward the most open water (reverse
+				   allowed) and commit to the new bearing for a moment: */
+				p.wanderAngle=steerBestClearance(navField,c.x,c.y,c.heading,true);
+				if(p.wanderTimer<2.0) p.wanderTimer=2.0;
 				}
 			c.animPhase+=speed*static_cast<float>(dt);
 			c.glow=WANDER_GLOW;
@@ -1710,6 +1820,24 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				return;
 				}
 
+			/* Opportunistic retarget: with several squids, the nav gradient can
+			   deliver the whale to a DIFFERENT kraken than its original partner;
+			   fight the one actually reached instead of hovering forever. */
+			for(int k=numWhales;k<numWhales+numKrakens&&k<static_cast<int>(creatures.size());++k)
+				{
+				if(k==p.fightPartner||creatures[k].state==KRAKEN_RESPAWN||creatures[k].state==KRAKEN_FIGHT)
+					continue;
+				float rdx=creatures[k].x-c.x;
+				float rdy=creatures[k].y-c.y;
+				float pdx=creatures[p.fightPartner].x-c.x;
+				float pdy=creatures[p.fightPartner].y-c.y;
+				if(rdx*rdx+rdy*rdy<FIGHT_RADIUS*FIGHT_RADIUS&&rdx*rdx+rdy*rdy<pdx*pdx+pdy*pdy)
+					{
+					p.fightPartner=k;
+					break;
+					}
+				}
+
 			const Creature& target=creatures[p.fightPartner];
 			float dx=target.x-c.x;
 			float dy=target.y-c.y;
@@ -1765,14 +1893,51 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 					return;
 				}
 
-			/* Close in. */
+			/* Close in — around terrain, not over it. Beyond lunge range the
+			   whale follows the kraken flood-field gradient, which threads
+			   through navigable water; each step is navigability-guarded, and
+			   when pinched it slides along the most open bearing instead.
+			   Only the final lunge keeps the old relaxed rule so fights can
+			   still trigger against a kraken hugging a basin edge. */
 			float d=std::sqrt(d2);
 			if(d>0.0f)
 				{
-				c.heading=std::atan2(dy,dx);
+				float dirX=dx/d,dirY=dy/d;
+				bool lunge=(d<=FIGHT_RADIUS*1.5f);
+				float gx,gy;
+				if(!lunge&&navField.getGradient(c.x,c.y,gx,gy))
+					{
+					/* Follow the flood gradient only while it agrees with the
+					   bearing to OUR partner — the multi-source field otherwise
+					   drags the whale to whichever kraken is nearest. */
+					if(gx*dirX+gy*dirY>0.15f)
+						{
+						dirX=gx;
+						dirY=gy;
+						}
+					}
 				float speed=WHALE_SPEED_ENGAGE;
-				c.x+=dx/d*speed*static_cast<float>(dt);
-				c.y+=dy/d*speed*static_cast<float>(dt);
+				float nx=c.x+dirX*speed*static_cast<float>(dt);
+				float ny=c.y+dirY*speed*static_cast<float>(dt);
+				if(lunge||navField.isNavigable(nx,ny)||!navField.isNavigable(c.x,c.y))
+					{
+					c.x=nx;
+					c.y=ny;
+					c.heading=std::atan2(dirY,dirX);
+					}
+				else
+					{
+					/* Blocked: slide along the most open bearing for now. */
+					float a=steerBestClearance(navField,c.x,c.y,std::atan2(dirY,dirX),false);
+					nx=c.x+std::cos(a)*speed*static_cast<float>(dt);
+					ny=c.y+std::sin(a)*speed*static_cast<float>(dt);
+					if(navField.isNavigable(nx,ny))
+						{
+						c.x=nx;
+						c.y=ny;
+						c.heading=a;
+						}
+					}
 				c.animPhase+=speed*static_cast<float>(dt);
 				}
 			c.glow=DESCEND_GLOW;
@@ -1921,6 +2086,33 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 			float targetGlow=(c.state==KRAKEN_REVEALED)?REVEALED_GLOW:KRAKEN_FLARE_GLOW_BASE;
 			/* Smooth glow transition. */
 			c.glow+=(targetGlow-c.glow)*static_cast<float>(dt)*2.0f;
+
+			/* Tentacle feeding: the squid loosely shadows the schools via its
+			   chase pulses below; when the snack timer expires and a fish is
+			   within tentacle reach, it snatches and eats it (the school
+			   replenishes elsewhere). strikeTimer drives Creature::grapple so
+			   the renderer can play the tentacle-attack clip. */
+			p.eatTimer-=dt;
+			if(p.strikeTimer>0.0)
+				{
+				p.strikeTimer-=dt;
+				if(p.strikeTimer<0.0) p.strikeTimer=0.0;
+				c.grapple=static_cast<float>(p.strikeTimer/0.9);
+				c.animPhase+=KRAKEN_SPEED_DRIFT*1.5f*static_cast<float>(dt);
+				}
+			if(p.eatTimer<=0.0)
+				{
+				float fd2;
+				int fi=nearestFishIndex(c.x,c.y,fd2);
+				if(fi>=0&&fd2<KRAKEN_EAT_RANGE*KRAKEN_EAT_RANGE)
+					{
+					eatFish(fi);
+					p.strikeTimer=0.9;
+					c.grapple=1.0f;
+					std::uniform_real_distribution<double> eatDist(25.0,55.0);
+					p.eatTimer=eatDist(rng);
+					}
+				}
 
 			/* Idle micro-behaviour (upgrade 3): kraken tentacle flare. While
 			   lurking (not revealed — a revealed kraken already glows bright),
@@ -2334,9 +2526,9 @@ void AbyssGame::spawnWhale(void)
 	/* If we are under the whale cap, increment count and append;
 	   otherwise find the first respawning whale and kick its timer. */
 	int total=numWhales+numKrakens;
-	/* Hard cap: at most 2 whales (user spec 2026-07-10); over cap falls
+	/* Hard cap: exactly ONE whale (user spec 2026-07-14, supersedes 2026-07-10 two-whale cap); over cap falls
 	   through to the respawn-timer kick below. */
-	if(numWhales<2&&total<maxCreatures)
+	if(numWhales<1&&total<maxCreatures)
 		{
 		++numWhales;
 		/* The creature will be initialised on the next update() call
@@ -2354,9 +2546,9 @@ void AbyssGame::spawnWhale(void)
 void AbyssGame::spawnKraken(void)
 	{
 	int total=numWhales+numKrakens;
-	/* Hard cap: at most 2 whales (user spec 2026-07-10); over cap falls
-	   through to the respawn-timer kick below. */
-	if(numWhales<2&&total<maxCreatures)
+	/* Kraken spawns are limited only by total creature capacity (fixes a
+	   pre-existing copy-paste guard that gated krakens on the WHALE count): */
+	if(total<maxCreatures)
 		{
 		++numKrakens;
 		navDirty=true;

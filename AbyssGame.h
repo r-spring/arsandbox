@@ -170,6 +170,13 @@ class AbyssGame
 		double microTimer;
 		double microActive;
 
+		/* Stuck watchdog (whale pathing): reference position sampled every few
+		   seconds; too little net movement earns a strike, and repeated strikes
+		   relocate the whale to fresh water. */
+		float  stuckRefX,stuckRefY;
+		double stuckTimer;
+		int    stuckStrikes;
+
 		/* Dig-hint nose bump (upgrade 4): free-running phase accumulator that
 		   drives the small oscillation toward/away from the gap. */
 		float  bumpPhase;
@@ -189,6 +196,8 @@ class AbyssGame
 			float  chasePulseDistance; // nav-grid distance to travel during this kick
 			float  chasePulseTravel; // nav-grid distance already travelled this kick
 			float  chaseDirX,chaseDirY; // normalized direction picked at pulse start
+			double eatTimer;     // seconds until this squid may snatch a school fish again
+			double strikeTimer;  // >0 while the tentacle-strike visual plays (drives Creature::grapple)
 			};
 
 	struct FishPriv
@@ -254,6 +263,8 @@ class AbyssGame
 	void initFish(int index,NavField& navField);
 	void updateFish(double dt,NavField& navField);
 	bool nearestFish(float x,float y,float& outX,float& outY,float& outDist2) const;
+	int  nearestFishIndex(float x,float y,float& outDist2) const; // -1 if none
+	void eatFish(int index); // removes a fish (school auto-replenishes elsewhere)
 
 	/* Find a spawn position in the navigable shallows (high elevation
 	   navigable cell near a non-navigable region boundary).

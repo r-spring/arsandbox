@@ -81,6 +81,7 @@ class PhysarumField;
 class ShadertoyAdapter;
 class NavField;
 class AbyssGame;
+class AbyssSpriteAtlas;
 class HandExtractor;
 typedef Misc::FunctionCall<GLContextData&> AddWaterFunction;
 namespace FistBump {
@@ -253,6 +254,8 @@ class Sandbox:public Vrui::Application,public GLObject
 	double waterSpeed; // Relative speed of water flow simulation
 	unsigned int waterMaxSteps; // Maximum number of water simulation steps per frame
 	GLfloat rainStrength; // Amount of water deposited by rain tools and objects on each water simulation step
+	GLfloat globalWaterAddRate; // Fixed fill rate (cm/s) for the GlobalWaterTool's Rain button (independent of per-world rainStrength/waterSpeed)
+	GLfloat globalWaterDrainRate; // Fixed drain rate (cm/s) for the GlobalWaterTool's Dry button
 	PropertyGridCreator* propertyGridCreator; // Object to create water simulation property grids from color camera images
 	CrustField* crustField; // Bioluminescent crust bloom ("sparkling crustaceans") overlay; NULL if water simulation is off
 	double crustCmScale; // Scale factor from cm to world units for crust control-pipe commands (matches the sandbox scale factor)
@@ -276,6 +279,43 @@ class Sandbox:public Vrui::Application,public GLObject
 	double abyssSeaLevel; // Virtual sea level for whale navigability (world units)
 	double abyssWhaleDraft; // Whale draft below sea level (world units)
 	GLfloat abyssCreatureSize; // Creature render scale (water-grid cells per body unit)
+	AbyssSpriteAtlas* abyssSpriteAtlas; // Sprite atlas (bitmap flipbook) for the abyss creatures; NULL if the abyss game is disabled
+	bool abyssSpritesEnabled; // Whether the sprite (bitmap flipbook) creature path is active (default ON; toggled via "abyssSprites on|off")
+	float abyssSprPhase[7]; // Per-creature sprite clip phase in frames (indexed by AbyssGame creature index; maxCreatures=7)
+	int abyssSprLastClip[7]; // Per-creature last sprite clip id (-1 = none), to reset phase on a state/clip change
+	float abyssSprRollWait[7]; // Whale display-roll: seconds until the next lazy teeth-baring roll (calm states only)
+	float abyssSprRollLeft[7]; // Whale display-roll: seconds remaining in the current roll (0 = not rolling)
+	float abyssFishSprPhase[24]; // Per-ambient-fish sprite clip phase in frames (indexed by AbyssGame fish index)
+	// Beach turtle (purely visual): swims the shallows, periodically hauls out
+	// onto dry sand to rest, then returns to the water. Rides a synthetic
+	// ambient-fish slot flagged darkness-gate-exempt so it stays visible ashore.
+	struct AbyssTurtleState
+		{
+		float x,y;       // nav-grid coordinates
+		float heading;   // radians
+		float phase;     // sprite clip phase (frozen while resting)
+		int   mode;      // 0 = swim, 1 = seeking shore, 2 = resting
+		double timer;    // seconds until the next mode change
+		double seekGuard;// abort seek if no shore found in time
+		};
+	bool abyssTurtleInit;
+	AbyssTurtleState abyssTurtle;
+
+	// Self-contained circling-gull shadow state (purely visual: no water/terrain interaction, never adds water):
+	struct AbyssGullState
+		{
+		float cx,cy; // Wander-center of the orbit (water-grid cells)
+		float radius; // Orbit radius (water-grid cells)
+		float theta; // Current orbit angle (radians)
+		float omega; // Orbit angular speed (rad/s)
+		float centerRadius; // Slow wander radius of the orbit center (water-grid cells)
+		float centerTheta; // Current center-wander angle (radians)
+		float centerOmega; // Center-wander angular speed (rad/s)
+		float scale; // Gull sprite scale (water-grid cells)
+		float sprPhase; // Gull sprite clip phase in frames
+		};
+	bool abyssGullsInit; // Whether the 3 gull orbits have been seeded
+	AbyssGullState abyssGulls[3]; // The 3 circling gulls
 	std::string worldNextCommand; // Shell command run by the "Next World" key event (empty disables)
 	std::string worldPrevCommand; // Shell command run by the "Previous World" key event (empty disables)
 	bool worldAutoCycle; // Whether to automatically rotate to the next world on a timer
@@ -308,6 +348,9 @@ class Sandbox:public Vrui::Application,public GLObject
 	bool shadertoyWorldToToyPixels(double wx,double wy,GLfloat& tx,GLfloat& ty) const; // Maps world xy into Shadertoy output pixels
 	void noteShadertoyFistBump(const FistBump::BumpEvent& event) const; // Updates Shadertoy iMouse for accepted fist/wave events
 	void updateShadertoyMouseFromInputs(void) const; // Populates Shadertoy iMouse from the configured live input mode
+	void updateHeartsTrigger(double now); // Detects the four-fists-center celebration gesture
+	void fireHeartsPayoff(double wx,double wy,double now); // Starts the Hearts Shadertoy payoff at a world-space position
+	void restoreHeartsPayoff(double now); // Restores the cached Shadertoy state after the Hearts payoff expires
 	static void abyssReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Called when the abyss terrain grid has been read back
 	static void physarumReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData);
 	static void eggReadBackCallback(GLfloat* bathymetryBuffer,GLfloat* waterLevelBuffer,GLfloat* snowHeightBuffer,void* userData); // Flags eggGridsFresh once the egg grids have been read back (mirrors physarumReadBackCallback)
@@ -321,6 +364,23 @@ class Sandbox:public Vrui::Application,public GLObject
 	const AddWaterFunction* addGlobalWaterFunction; // Full-domain faucet/drain render function
 	bool fistBumpEnabled; // Whether the fistbump energy-wave feature is active
 	bool handHalosEnabled; // Whether tracked hands get glowing halo rings (uses spare shockwave slots)
+	bool heartsEnabled; // Whether the four-fists-center Hearts Shadertoy celebration is active
+	int heartsMinFists; // Minimum qualifying fist tracks required for the Hearts trigger
+	double heartsFistConfidence; // Minimum fist confidence for a track to qualify
+	double heartsGroupRadius; // Max distance from every qualifying fist to the group centroid (world units)
+	double heartsCenterRadius; // Max distance from the group centroid to the water-domain center (world units)
+	double heartsHoldSec; // Seconds the group condition must hold before firing
+	double heartsCooldownSec; // Seconds between automatic Hearts payoffs
+	double heartsDurationSec; // Seconds before restoring the previous Shadertoy state
+	float heartsOpacity; // Shadertoy opacity applied while Hearts is active
+	double heartsHoldStartTime; // First frame time of the current qualifying hold; <0 means inactive
+	double heartsLastFireTime; // Last automatic Hearts trigger time
+	double heartsRestoreTime; // Deadline for restoring cached Shadertoy state; <=0 means inactive
+	bool heartsSavedEnabled; // Cached Shadertoy enabled state before Hearts payoff
+	float heartsSavedOpacity; // Cached Shadertoy opacity before Hearts payoff
+	std::string heartsSavedShaderName; // Cached Shadertoy shader before Hearts payoff
+	bool heartsMouseValid; // True while a Hearts payoff owns the Shadertoy iMouse origin
+	GLfloat heartsMouseX,heartsMouseY; // Cached Hearts payoff origin in Shadertoy pixels
 	GLfloat waveRingWidth; // Cached shockwave ring half-width for the shader/water push
 	GLfloat waveWaterStrength; // Decoupled, sf-scaled water-injection strength for shockwave rings
 	GLfloat globalWaterRate; // Persistent global add/remove rate for the addWater faucet/drain command
