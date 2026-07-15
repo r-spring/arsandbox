@@ -2856,11 +2856,20 @@ void Sandbox::frame(void)
 			float navToWaterX=float(wts[0])/float(navField->getWidth());
 			float navToWaterY=float(wts[1])/float(navField->getHeight());
 			int numLive=abyssGame->getNumCreatures();
+			int fightWhaleSlot=-1,fightKrakenSlot=-1;
+			float fightPhase01=0.0f;
 			for(int i=0;i<numLive&&crCount<8;++i)
 				{
 				const AbyssGame::Creature& c=abyssGame->getCreature(i);
 				if(c.state==AbyssGame::WHALE_RESPAWN||c.state==AbyssGame::KRAKEN_RESPAWN)
 					continue;
+				if(c.species==0&&c.state==AbyssGame::WHALE_FIGHT)
+					{
+					fightWhaleSlot=crCount;
+					fightPhase01=c.fightPhase;
+					}
+				else if(c.species==1&&c.state==AbyssGame::KRAKEN_FIGHT&&fightKrakenSlot<0)
+					fightKrakenSlot=crCount;
 				crPos[crCount][0]=c.x*navToWaterX;
 				crPos[crCount][1]=c.y*navToWaterY;
 				crPos[crCount][2]=c.heading;
@@ -2934,6 +2943,48 @@ void Sandbox::frame(void)
 					}
 
 				++crCount;
+				}
+
+			/* Fight choreography (visual only, sprites path): anchor the kraken
+			   at the whale's nose and have the whale eat it in exactly four
+			   bites across the fight, melting a quarter of the kraken per bite
+			   so it is fully consumed when AbyssGame resolves the fight. */
+			if(abyssSpritesEnabled&&fightWhaleSlot>=0&&fightKrakenSlot>=0)
+				{
+				int w=fightWhaleSlot,k=fightKrakenSlot;
+				float hd=crPos[w][2];
+				float noseDist=crParam[w][1]*0.62f;
+				float nx=crPos[w][0]+std::cos(hd)*noseDist;
+				float ny=crPos[w][1]+std::sin(hd)*noseDist;
+				/* Ease the kraken from its orbit onto the nose over the first
+				   quarter of the fight (smoothstep): */
+				float lock=fightPhase01*4.0f;
+				if(lock>1.0f) lock=1.0f;
+				lock=lock*lock*(3.0f-2.0f*lock);
+				crPos[k][0]+= (nx-crPos[k][0])*lock;
+				crPos[k][1]+= (ny-crPos[k][1])*lock;
+				/* Kraken faces its attacker: */
+				crPos[k][2]=std::atan2(crPos[w][1]-crPos[k][1],crPos[w][0]-crPos[k][0]);
+				/* Whale bites exactly four times: drive the attack clip phase
+				   deterministically from fight progress (4 full passes). */
+				const AbyssSprites::Clip& ac=AbyssSprites::clips[AbyssSprites::WHALE_ATTACK];
+				float t=fightPhase01*4.0f;
+				AbyssSprites::Frame rA,rB;
+				float bl;
+				AbyssSpriteAtlas::frameRects(AbyssSprites::WHALE_ATTACK,t*float(ac.frameCount),rA,rB,bl);
+				sprRectA[w][0]=rA.u0; sprRectA[w][1]=rA.v0; sprRectA[w][2]=rA.u1; sprRectA[w][3]=rA.v1;
+				sprRectB[w][0]=rB.u0; sprRectB[w][1]=rB.v0; sprRectB[w][2]=rB.u1; sprRectB[w][3]=rB.v1;
+				sprBlend[w]=bl;
+				/* Each jaw snap (~55% through each pass) melts a quarter of the
+				   kraken; the drop eases over the snap so chunks vanish smoothly. */
+				float cyc=t-std::floor(t);
+				float ss=(cyc-0.5f)/0.15f;
+				if(ss<0.0f) ss=0.0f;
+				if(ss>1.0f) ss=1.0f;
+				ss=ss*ss*(3.0f-2.0f*ss);
+				float bites=std::floor(t)+ss;
+				if(bites>4.0f) bites=4.0f;
+				sprDissolve[k]=1.0f-0.25f*bites;
 				}
 			int numFish=abyssGame->getNumFish();
 			for(int i=0;i<numFish&&fishCount<24;++i)
