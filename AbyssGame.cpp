@@ -1840,14 +1840,45 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 					return;
 				}
 
-			/* Close in. */
+			/* Close in — around terrain, not over it. Beyond lunge range the
+			   whale follows the kraken flood-field gradient, which threads
+			   through navigable water; each step is navigability-guarded, and
+			   when pinched it slides along the most open bearing instead.
+			   Only the final lunge keeps the old relaxed rule so fights can
+			   still trigger against a kraken hugging a basin edge. */
 			float d=std::sqrt(d2);
 			if(d>0.0f)
 				{
-				c.heading=std::atan2(dy,dx);
+				float dirX=dx/d,dirY=dy/d;
+				bool lunge=(d<=FIGHT_RADIUS*1.5f);
+				float gx,gy;
+				if(!lunge&&navField.getGradient(c.x,c.y,gx,gy))
+					{
+					dirX=gx;
+					dirY=gy;
+					}
 				float speed=WHALE_SPEED_ENGAGE;
-				c.x+=dx/d*speed*static_cast<float>(dt);
-				c.y+=dy/d*speed*static_cast<float>(dt);
+				float nx=c.x+dirX*speed*static_cast<float>(dt);
+				float ny=c.y+dirY*speed*static_cast<float>(dt);
+				if(lunge||navField.isNavigable(nx,ny)||!navField.isNavigable(c.x,c.y))
+					{
+					c.x=nx;
+					c.y=ny;
+					c.heading=std::atan2(dirY,dirX);
+					}
+				else
+					{
+					/* Blocked: slide along the most open bearing for now. */
+					float a=steerBestClearance(navField,c.x,c.y,std::atan2(dirY,dirX),false);
+					nx=c.x+std::cos(a)*speed*static_cast<float>(dt);
+					ny=c.y+std::sin(a)*speed*static_cast<float>(dt);
+					if(navField.isNavigable(nx,ny))
+						{
+						c.x=nx;
+						c.y=ny;
+						c.heading=a;
+						}
+					}
 				c.animPhase+=speed*static_cast<float>(dt);
 				}
 			c.glow=DESCEND_GLOW;
