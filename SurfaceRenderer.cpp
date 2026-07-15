@@ -513,7 +513,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		   5 Shadertoy uniforms, abyss creature uniforms, 6 abyss sprite uniforms,
 		   the ambient-fish sprite rect, 2 gull-shadow uniforms, reactionSampler,
 		   three reaction color uniforms, physarumSampler, two physarum color uniforms). */
-		shader.setNumUniforms(55);
+		shader.setNumUniforms(56);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -595,6 +595,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				shader.setUniformLocation("abyssFishRect");
 				shader.setUniformLocation("abyssGullPos");
 				shader.setUniformLocation("abyssGullRect");
+				shader.setUniformLocation("abyssTurtleSlot");
 				}
 
 			/* Query the reaction-diffusion overlay uniform (registered inside the water block, after the abyss creature uniforms — order matches the uploads in renderSinglePass): */
@@ -723,7 +724,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
 	 abyssEnabled(false),numCreatures(0),numFish(0),
-	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0),numGulls(0)
+	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0),numGulls(0),abyssTurtleSlot(-1)
 	{
 	for(int i=0;i<8;++i)
 		for(int j=0;j<4;++j)
@@ -1013,6 +1014,11 @@ void SurfaceRenderer::setFish(int count,const GLfloat (*positions)[4],const GLfl
 			fishParams[i][j]=params[i][j];
 			fishRects[i][j]=rects[i][j];
 			}
+	}
+
+void SurfaceRenderer::setTurtleSlot(int slot)
+	{
+	abyssTurtleSlot=slot;
 	}
 
 void SurfaceRenderer::setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4])
@@ -1317,6 +1323,7 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 			dataItem->heightMapShader.uploadUniform4v(24,&fishRects[0][0]);
 			dataItem->heightMapShader.uploadUniform4v(3,&gullPositions[0][0]);
 			dataItem->heightMapShader.uploadUniform4v(3,&gullRects[0][0]);
+			dataItem->heightMapShader.uploadUniform(abyssTurtleSlot);
 			}
 
 		/* Bind the reaction-diffusion state texture (matches the reactionSampler registration inside the water block, after the abyss creature uniforms): */

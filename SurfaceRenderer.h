@@ -134,6 +134,7 @@ class SurfaceRenderer:public GLObject
 	GLfloat abyssSprDissolve[7]; // Dissolve weight per creature (1=solid, 0=gone)
 	GLfloat fishRects[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1); single frame (no crossfade)
 	int numGulls; // Number of active circling-gull shadows (0..3)
+	int abyssTurtleSlot; // Fish slot carrying the beach turtle (-1 = none; darkness-gate exempt)
 	GLfloat gullPositions[3][4]; // xy=position (water-grid texel space), z=heading (radians), w=scale (water-grid cells)
 	GLfloat gullRects[3][4]; // Per-gull sprite atlas UV rect (u0,v0,u1,v1)
 
@@ -176,6 +177,7 @@ class SurfaceRenderer:public GLObject
 	void setCreatures(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*extras)[4]); // Sets active abyss creatures (water-grid texel space)
 	void setFish(int count,const GLfloat (*positions)[4],const GLfloat (*params)[4],const GLfloat (*rects)[4]); // Sets active abyss prey fish (water-grid texel space) with per-fish sprite atlas rects
 	void setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4]); // Sets circling-gull shadow state (position + sprite atlas rect)
+	void setTurtleSlot(int slot); // Marks the fish slot carrying the beach turtle (-1 = none)
 	void setAbyssSpriteAtlas(AbyssSpriteAtlas* newAbyssSpriteAtlas); // Sets the sprite atlas for the abyss creature overlay; NULL disables the sprite path
 	void setCreatureSprites(int count,bool useSprites,const GLfloat (*rectA)[4],const GLfloat (*rectB)[4],const GLfloat* blend,const GLfloat* dissolve); // Sets per-creature sprite flipbook state (parallels setCreatures order)
 	void renderSinglePass(const Rect& viewport,const PTransform& projection,const OGTransform& modelview,GLContextData& contextData,TextureTracker& textureTracker) const; // Renders the surface in a single pass using the current surface settings

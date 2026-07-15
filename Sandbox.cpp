@@ -1615,6 +1615,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 		for(int i=0;i<24;++i)
 			abyssFishSprPhase[i]=0.0f;
 		abyssGullsInit=false;
+		abyssTurtleInit=false;
 
 		/* Create the hand extractor object: */
 		handExtractor=new HandExtractor(frameSize,pixelDepthCorrection,cameraIps.depthProjection);
@@ -2613,6 +2614,7 @@ void Sandbox::frame(void)
 		GLfloat crExtra[8][4];
 		GLfloat fishPos[24][4];
 		GLfloat fishParam[24][4];
+		int turtleSlot=-1; // synthetic ambient slot carrying the beach turtle
 		GLfloat fishRect[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1)
 		int crCount=0;
 		int fishCount=0;
@@ -3164,7 +3166,9 @@ void Sandbox::frame(void)
 				   crossfade for these short 3-frame cycles; the CPU steps the
 				   phase). Phase keyed on the raw fish index i so it persists per
 				   slot across frames (i==fishCount here — the loop never skips). */
-				AbyssSprites::ClipId fclip=AbyssSprites::ClipId(int(AbyssSprites::AMB_FISH_GREEN)+(i%6));
+				/* Schools are fish only (owner request 2026-07-14): alternate the
+				   two fish species; rays/crabs left in the atlas for future use. */
+				AbyssSprites::ClipId fclip=(i%2)==0?AbyssSprites::AMB_FISH_GREEN:AbyssSprites::AMB_FISH_BLUE;
 				abyssFishSprPhase[i]=AbyssSpriteAtlas::advancePhase(abyssFishSprPhase[i],fclip,float(Vrui::getFrameTime()));
 				AbyssSprites::Frame frA,frB;
 				float frBlend;
@@ -3172,6 +3176,116 @@ void Sandbox::frame(void)
 				fishRect[fishCount][0]=frA.u0; fishRect[fishCount][1]=frA.v0;
 				fishRect[fishCount][2]=frA.u1; fishRect[fishCount][3]=frA.v1;
 
+				++fishCount;
+				}
+
+			/* --- Beach turtle (purely visual): swims, hauls out on dry sand
+			   once in a while, rests, then returns. Uses a synthetic ambient
+			   fish slot; the shader exempts that slot from the darkness gate
+			   so the turtle stays visible ashore. Never touches water. */
+			if(navField!=0&&fishCount<24)
+				{
+				double tdt=Vrui::getFrameTime();
+				AbyssTurtleState& T=abyssTurtle;
+				if(!abyssTurtleInit)
+					{
+					T.x=float(navField->getWidth())*0.5f;
+					T.y=float(navField->getHeight())*0.5f;
+					T.heading=0.7f;
+					T.phase=0.0f;
+					T.mode=0;
+					T.timer=30.0;
+					T.seekGuard=0.0;
+					abyssTurtleInit=true;
+					}
+				const float TURTLE_SPEED=1.1f;
+				float tmaxX=float(navField->getWidth()-1);
+				float tmaxY=float(navField->getHeight()-1);
+				if(T.mode==2)
+					{
+					/* Resting on the beach: frozen pose, count down, then head
+					   back the way it came (standard guard lets it re-enter). */
+					T.timer-=tdt;
+					if(T.timer<=0.0)
+						{
+						T.heading+=3.14159265f;
+						T.mode=0;
+						T.timer=40.0+double(std::rand()%40);
+						}
+					}
+				else
+					{
+					if(T.mode==0)
+						{
+						/* Swim: gentle meander, navigability-guarded. */
+						T.timer-=tdt;
+						if(T.timer<=0.0)
+							{
+							T.mode=1; /* time to find a beach */
+							T.seekGuard=30.0;
+							}
+						else if((std::rand()%1000)<int(tdt*220.0))
+							T.heading+=float(std::rand()%629-314)*0.002f;
+						}
+					else
+						{
+						/* Seeking shore: hold course until aground, then settle. */
+						T.seekGuard-=tdt;
+						if(T.seekGuard<=0.0)
+							{
+							T.mode=0; /* open water everywhere — swim on */
+							T.timer=30.0;
+							}
+						}
+					float tnx=T.x+std::cos(T.heading)*TURTLE_SPEED*float(tdt);
+					float tny=T.y+std::sin(T.heading)*TURTLE_SPEED*float(tdt);
+					if(tnx<1.0f) { tnx=1.0f; T.heading=3.14159265f-T.heading; }
+					if(tnx>tmaxX-1.0f) { tnx=tmaxX-1.0f; T.heading=3.14159265f-T.heading; }
+					if(tny<1.0f) { tny=1.0f; T.heading=-T.heading; }
+					if(tny>tmaxY-1.0f) { tny=tmaxY-1.0f; T.heading=-T.heading; }
+					bool nextNav=navField->isNavigable(tnx,tny);
+					if(T.mode==1&&!nextNav)
+						{
+						/* Aground: crawl a body length up the beach and rest. */
+						T.x=tnx;
+						T.y=tny;
+						float bx=T.x+std::cos(T.heading)*2.0f;
+						float by=T.y+std::sin(T.heading)*2.0f;
+						if(bx>1.0f&&bx<tmaxX-1.0f&&by>1.0f&&by<tmaxY-1.0f)
+							{
+							T.x=bx;
+							T.y=by;
+							}
+						T.mode=2;
+						T.timer=20.0+double(std::rand()%20);
+						}
+					else if(nextNav||!navField->isNavigable(T.x,T.y))
+						{
+						T.x=tnx;
+						T.y=tny;
+						T.phase=AbyssSpriteAtlas::advancePhase(T.phase,AbyssSprites::AMB_TURTLE,float(tdt));
+						}
+					else
+						{
+						/* Swimming and blocked: lazy turn away from the wall. */
+						T.heading+=1.9f*float(tdt);
+						}
+					}
+				/* Upload as a synthetic fish entry: */
+				fishPos[fishCount][0]=T.x*navToWaterX;
+				fishPos[fishCount][1]=T.y*navToWaterY;
+				fishPos[fishCount][2]=T.heading;
+				fishPos[fishCount][3]=T.phase;
+				fishParam[fishCount][0]=abyssCreatureSize*0.34f;
+				fishParam[fishCount][1]=0.4f;
+				fishParam[fishCount][2]=1.0f; /* turtle marker (CPU-side bookkeeping) */
+				fishParam[fishCount][3]=0.0f;
+				AbyssSprites::Frame tfrA,tfrB;
+				float tblend;
+				AbyssSpriteAtlas::frameRects(AbyssSprites::AMB_TURTLE,T.phase,tfrA,tfrB,tblend);
+				fishRect[fishCount][0]=tfrA.u0; fishRect[fishCount][1]=tfrA.v0;
+				fishRect[fishCount][2]=tfrA.u1; fishRect[fishCount][3]=tfrA.v1;
+				turtleSlot=fishCount;
 				++fishCount;
 				}
 
@@ -3388,6 +3502,7 @@ void Sandbox::frame(void)
 		rsIt->surfaceRenderer->setFish(fishCount,fishPos,fishParam,fishRect);
 		rsIt->surfaceRenderer->setCreatureSprites(crCount,abyssSpritesEnabled,sprRectA,sprRectB,sprBlend,sprDissolve);
 		rsIt->surfaceRenderer->setGulls(gullCount,gullPos,gullRect);
+		rsIt->surfaceRenderer->setTurtleSlot(turtleSlot);
 		}
 	
 	/* Check if there is a control command on the control pipe: */

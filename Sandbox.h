@@ -286,6 +286,21 @@ class Sandbox:public Vrui::Application,public GLObject
 	float abyssSprRollWait[7]; // Whale display-roll: seconds until the next lazy teeth-baring roll (calm states only)
 	float abyssSprRollLeft[7]; // Whale display-roll: seconds remaining in the current roll (0 = not rolling)
 	float abyssFishSprPhase[24]; // Per-ambient-fish sprite clip phase in frames (indexed by AbyssGame fish index)
+	// Beach turtle (purely visual): swims the shallows, periodically hauls out
+	// onto dry sand to rest, then returns to the water. Rides a synthetic
+	// ambient-fish slot flagged darkness-gate-exempt so it stays visible ashore.
+	struct AbyssTurtleState
+		{
+		float x,y;       // nav-grid coordinates
+		float heading;   // radians
+		float phase;     // sprite clip phase (frozen while resting)
+		int   mode;      // 0 = swim, 1 = seeking shore, 2 = resting
+		double timer;    // seconds until the next mode change
+		double seekGuard;// abort seek if no shore found in time
+		};
+	bool abyssTurtleInit;
+	AbyssTurtleState abyssTurtle;
+
 	// Self-contained circling-gull shadow state (purely visual: no water/terrain interaction, never adds water):
 	struct AbyssGullState
 		{

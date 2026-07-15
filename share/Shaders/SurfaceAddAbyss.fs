@@ -67,6 +67,9 @@ uniform float abyssSprDissolve[7];    /* 1 = fully visible, 0 = gone */
    these short 3-frame cycles; the CPU steps the flipbook frame).  Sampled in
    the fish loop below when abyssUseSprites==1, in place of the SDF fish. */
 uniform vec4  abyssFishRect[24];      /* current-frame UV rect (u0,v0,u1,v1) per fish */
+uniform int   abyssTurtleSlot;        /* fish slot carrying the beach turtle (-1 = none);
+                                         exempt from the darkness gate so it stays
+                                         visible while hauled out on bright sand */
 
 /* Gull shadows — 3 birds circling above the water, composited last as pure
    darkening (no colour contribution).  Sprite path only; no SDF fallback. */
@@ -378,9 +381,33 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 	float darknessGate = 1.0 - smoothstep(0.5, 0.8, luma);
 
 	/* Early-out: nothing to draw if we are over a bright surface AND
-	   there are no creatures (avoids all uniform reads on shallow sand). */
+	   there are no creatures (avoids all uniform reads on shallow sand).
+	   Exception: the hauled-out turtle stays visible on bright sand, so
+	   sample just that one slot before bailing. */
 	if(darknessGate < 0.002)
+		{
+		if(abyssUseSprites == 1 && abyssTurtleSlot >= 0 && abyssTurtleSlot < fishCount)
+			{
+			vec4 tp = fishPos[abyssTurtleSlot];
+			vec4 tq = fishParam[abyssTurtleSlot];
+			float tscale = tq.x;
+			vec2 tdelta = fragWaterTexCoord - tp.xy;
+			if(dot(tdelta,tdelta) <= tscale * tscale * 1.8225)
+				{
+				vec2 tlp = rotateInv(tdelta,tp.z) / tscale;
+				vec2 tUV = vec2(0.5 + 0.5 * tlp.x, 0.5 - 0.5 * tlp.y);
+				if(tUV.x >= 0.0 && tUV.x <= 1.0 && tUV.y >= 0.0 && tUV.y <= 1.0)
+					{
+					vec4 tfr  = abyssFishRect[abyssTurtleSlot];
+					vec4 tspr = texture2D(abyssAtlas, mix(tfr.xy, tfr.zw, tUV));
+					tspr.rgb *= tspr.a;
+					tspr     *= 0.85; /* slight settle so it beds into the sand */
+					baseColor.rgb = tspr.rgb + (1.0 - tspr.a) * baseColor.rgb;
+					}
+				}
+			}
 		return;
+		}
 
 	/* Accumulate creature glow contributions into separate dark/rim buckets
 	   so multiple overlapping creatures blend correctly. */
@@ -417,7 +444,9 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 				vec2 uv  = mix(fr.xy, fr.zw, fUV);
 				vec4 spr = texture2D(abyssAtlas, uv);
 				spr.rgb *= spr.a;          /* premultiply */
-				spr     *= darknessGate;   /* same water-depth gate as the SDF fish */
+				/* Turtle is exempt from the depth gate (visible on shore): */
+				float fishGate = (fi == abyssTurtleSlot) ? max(darknessGate, 0.85) : darknessGate;
+				spr     *= fishGate;
 				baseColor.rgb = spr.rgb + (1.0 - spr.a) * baseColor.rgb;
 				}
 			continue;                      /* skip the SDF silhouette below */
