@@ -1820,6 +1820,24 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				return;
 				}
 
+			/* Opportunistic retarget: with several squids, the nav gradient can
+			   deliver the whale to a DIFFERENT kraken than its original partner;
+			   fight the one actually reached instead of hovering forever. */
+			for(int k=numWhales;k<numWhales+numKrakens&&k<static_cast<int>(creatures.size());++k)
+				{
+				if(k==p.fightPartner||creatures[k].state==KRAKEN_RESPAWN||creatures[k].state==KRAKEN_FIGHT)
+					continue;
+				float rdx=creatures[k].x-c.x;
+				float rdy=creatures[k].y-c.y;
+				float pdx=creatures[p.fightPartner].x-c.x;
+				float pdy=creatures[p.fightPartner].y-c.y;
+				if(rdx*rdx+rdy*rdy<FIGHT_RADIUS*FIGHT_RADIUS&&rdx*rdx+rdy*rdy<pdx*pdx+pdy*pdy)
+					{
+					p.fightPartner=k;
+					break;
+					}
+				}
+
 			const Creature& target=creatures[p.fightPartner];
 			float dx=target.x-c.x;
 			float dy=target.y-c.y;
@@ -1889,8 +1907,14 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 				float gx,gy;
 				if(!lunge&&navField.getGradient(c.x,c.y,gx,gy))
 					{
-					dirX=gx;
-					dirY=gy;
+					/* Follow the flood gradient only while it agrees with the
+					   bearing to OUR partner — the multi-source field otherwise
+					   drags the whale to whichever kraken is nearest. */
+					if(gx*dirX+gy*dirY>0.15f)
+						{
+						dirX=gx;
+						dirY=gy;
+						}
 					}
 				float speed=WHALE_SPEED_ENGAGE;
 				float nx=c.x+dirX*speed*static_cast<float>(dt);
