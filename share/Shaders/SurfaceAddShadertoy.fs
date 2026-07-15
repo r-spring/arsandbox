@@ -14,6 +14,13 @@ the Augmented Reality Sandbox (SARndbox).
 
 varying vec2 waterTexCoord;
 
+/* For the "warp" blend mode: re-declare the height color map plumbing
+   (same names as the main shader, so they link to the same resources).
+   Requires the height color map to be active (-uhm), which the exhibit
+   always runs with. */
+varying float heightColorMapTexCoord;
+uniform sampler1D heightColorMapSampler;
+
 uniform sampler2D shadertoySampler;
 uniform vec2 shadertoyWaterGridSize;  // Usually water grid size in cells
 uniform float shadertoyOpacity;       // 0..1
@@ -62,6 +69,29 @@ void addShadertoyColor(in vec2 fragCoord,inout vec4 baseColor)
 		{
 		/* Multiply: rare, but nice for contour-like shadow patterns. */
 		baseColor.rgb=mix(baseColor.rgb,baseColor.rgb*toy,alpha);
+		}
+	else if(shadertoyBlendMode==6)
+		{
+		/* Warp: the toy displaces the elevation-palette lookup itself, so
+		   the colormap's own bands bend and ripple with the pattern (same
+		   trick the fistbump shockwaves use on heightColorMapTexCoord).
+		   The warp follows the pattern's local structure (gradient), so
+		   flat toy regions leave the map untouched; opacity = warp depth. */
+		vec2 d=vec2(5.0)/shadertoyWaterGridSize;
+		vec3 lw=vec3(0.2126,0.7152,0.0722);
+		float lpx=dot(texture2D(shadertoySampler,uv+vec2(d.x,0.0)).rgb,lw);
+		float lmx=dot(texture2D(shadertoySampler,uv-vec2(d.x,0.0)).rgb,lw);
+		float lpy=dot(texture2D(shadertoySampler,uv+vec2(0.0,d.y)).rgb,lw);
+		float lmy=dot(texture2D(shadertoySampler,uv-vec2(0.0,d.y)).rgb,lw);
+		float w=((lpx-lmx)+(lpy-lmy))*0.18+(luminance-0.5)*0.07;
+		w*=shadertoyOpacity;
+		/* Damp the warp on steep slopes (box walls, cliffs), where the
+		   palette packs many bands per pixel and any offset turns to
+		   confetti-like noise: */
+		w/=1.0+fwidth(heightColorMapTexCoord)*60.0;
+		float k=min(smoothstep(0.003,0.045,abs(w)),0.85)*maskRange;
+		vec3 warped=texture1D(heightColorMapSampler,clamp(heightColorMapTexCoord+w,0.0,1.0)).rgb;
+		baseColor.rgb=mix(baseColor.rgb,warped,k);
 		}
 	else if(shadertoyBlendMode==5)
 		{

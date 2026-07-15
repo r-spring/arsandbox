@@ -19,7 +19,7 @@ done
 
 OP="$(python3 -c "import json; print(json.load(open('$DIR/arcade-map.json'))['params'].get('toy_opacity', 1.0))" 2>/dev/null || echo 1.0)"
 {
-	printf 'toyBlend softlight\n'
+	printf 'toyBlend warp\n'
 	printf 'toyOpacity %s\n' "$OP"
 	printf 'toyLoad %s\n' "$NAME"
 	printf 'toy on\n'

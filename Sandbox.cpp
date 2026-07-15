@@ -1908,6 +1908,8 @@ ShadertoyAdapter::BlendMode parseToyBlendMode(const std::string& value)
 		return ShadertoyAdapter::BLEND_PORTAL;
 	else if(strcasecmp(value.c_str(),"softlight")==0)
 		return ShadertoyAdapter::BLEND_SOFTLIGHT;
+	else if(strcasecmp(value.c_str(),"warp")==0)
+		return ShadertoyAdapter::BLEND_WARP;
 	else
 		{
 		std::cerr<<"Unknown Shadertoy blend mode "<<value<<"; using screen"<<std::endl;
@@ -3878,7 +3880,7 @@ void Sandbox::frame(void)
 							std::cerr<<"shadertoy adapter not available (no water table)"<<std::endl;
 						}
 					else
-						std::cerr<<"Wrong number of arguments for toyBlend control pipe command (expected add|screen|mix|multiply|portal|softlight)"<<std::endl;
+						std::cerr<<"Wrong number of arguments for toyBlend control pipe command (expected add|screen|mix|multiply|portal|softlight|warp)"<<std::endl;
 					}
 				else if(isToken(tokens[0],"toyMouse"))
 					{
