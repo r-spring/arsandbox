@@ -24,7 +24,7 @@ WORLDS_LIST="$ROOT/etc/worlds.list"
 WORLDS_LIST_BAK="$ROOT/etc/worlds.list.bak"
 WORLDS_LIST_PREV="$ROOT/etc/worlds.list.prev"
 PLAYLISTS_DIR="$ROOT/etc/playlists"
-STATE_FILE="/tmp/arsandbox-current-world"
+STATE_FILE="/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-world"
 
 # ---------------------------------------------------------------------------
 # Helpers

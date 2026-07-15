@@ -2,7 +2,7 @@
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORLDS_LIST="$ROOT/etc/worlds.list"
-STATE_FILE="/tmp/arsandbox-current-world"
+STATE_FILE="/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-world"
 
 if [ ! -f "$WORLDS_LIST" ]; then
 	echo "Error: World list file not found: $WORLDS_LIST"

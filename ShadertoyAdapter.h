@@ -44,7 +44,8 @@ class ShadertoyAdapter:public GLObject
 		BLEND_MIX,
 		BLEND_MULTIPLY,
 		BLEND_PORTAL,
-		BLEND_SOFTLIGHT
+		BLEND_SOFTLIGHT,
+		BLEND_WARP
 		};
 	
 	enum MouseMode

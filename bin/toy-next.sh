@@ -6,7 +6,7 @@
 # over the max-bright palettes, so the layer always starts in "mix".
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PIPE="$DIR/pipe.fifo"
-STATE=/tmp/arsandbox-current-toy
+STATE="/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-toy"
 [ -p "$PIPE" ] || exit 0
 # pipe_send: write stdin to the FIFO, but never hang if the app is down
 # (an unread FIFO blocks writers forever; timeout covers that).
@@ -27,7 +27,7 @@ echo "$IDX" > "$STATE"
 {
 	if [ "$FIRST" = 1 ]; then
 		OP="$(python3 -c "import json; print(json.load(open('$DIR/arcade-map.json'))['params'].get('toy_opacity', 0.85))" 2>/dev/null || echo 0.85)"
-		printf 'toyBlend softlight\n'
+		printf 'toyBlend warp\n'
 		printf 'toyOpacity %s\n' "$OP"
 	fi
 	printf 'toyLoad %s\n' "${TOYS[$IDX]}"

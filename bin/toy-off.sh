@@ -9,5 +9,5 @@ PIPE="$DIR/pipe.fifo"
 pipe_send() { timeout 2 bash -c 'cat > "$1"' _ "$PIPE" || echo "$(basename "$0"): pipe write timed out — is SARndbox running?" >&2; }
 
 printf 'toy off\n' | pipe_send
-echo "-1" > /tmp/arsandbox-current-toy
+echo "-1" > "/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-toy"
 echo "toy-off"

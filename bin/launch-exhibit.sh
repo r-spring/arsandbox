@@ -57,7 +57,7 @@ if [ -z "$(lsof -t bin/pipe.fifo 2>/dev/null)" ]; then
 	exit 1
 fi
 sleep 2
-echo "3" > /tmp/arsandbox-current-world
+echo "3" > "/tmp/arsandbox-$(basename "$DIR")-current-world"
 bin/coral-lagoon.sh >> "$LOG" 2>&1 || true
 say "exhibit up — resting world: coral lagoon"
 exit 0

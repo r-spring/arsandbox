@@ -69,11 +69,15 @@ place_window_on_output()
 	dims="$(printf '%s\n' "$mon" | sed -E 's#^([0-9]+)/[0-9]+x([0-9]+)/[0-9]+\+(-?[0-9]+)\+(-?[0-9]+)$#\1 \2 \3 \4#')"
 	[ "$dims" != "$mon" ] || return 0
 
+	# Only consider windows that appear after this point, so a parallel
+	# instance's existing window is never moved:
+	local before
+	before="$(xwininfo -root -tree 2>/dev/null | awk '/"SARndbox"/ {print $1}' | tr '\n' ' ')"
 	(
 		set -- $dims
 		local w="$1" h="$2" x="$3" y="$4" wid
 		for _ in $(seq 1 80); do
-			wid="$(xwininfo -root -tree 2>/dev/null | awk '/"SARndbox"/ {print $1; exit}')"
+			wid="$(xwininfo -root -tree 2>/dev/null | awk -v skip="$before" 'BEGIN{n=split(skip,a," ");for(i=1;i<=n;i++)s[a[i]]=1} /"SARndbox"/ && !($1 in s) {print $1; exit}')"
 			if [ -n "$wid" ]; then
 				python3 - "$wid" "$x" "$y" "$w" "$h" >/dev/null 2>&1 <<'PY' || true
 import ctypes
@@ -174,6 +178,43 @@ cleanup()
 	exec 9>&- 2>/dev/null || true
 }
 trap cleanup EXIT
+
+# Name this launch's window "SARndbox [<worktree>:<scene>]" so parallel
+# instances from different worktrees are tellable apart, and record its
+# X window id for capture/automation. Only windows that appear AFTER this
+# point are considered, so a pre-existing instance is never touched.
+name_window_when_up()
+{
+	command -v xwininfo >/dev/null || return 0
+	command -v python3 >/dev/null || return 0
+	local title="$1" widfile="$2" before
+	before="$(xwininfo -root -tree 2>/dev/null | awk '/"SARndbox"/ {print $1}' | tr '\n' ' ')"
+	(
+		local wid=""
+		for _ in $(seq 1 120); do
+			wid="$(xwininfo -root -tree 2>/dev/null | awk -v skip="$before" 'BEGIN{n=split(skip,a," ");for(i=1;i<=n;i++)s[a[i]]=1} /"SARndbox"/ && !($1 in s) {print $1; exit}')"
+			[ -n "$wid" ] && break
+			sleep 0.5
+		done
+		[ -n "$wid" ] || exit 0
+		echo "$wid" > "$widfile"
+		python3 - "$wid" "$title" <<'PY' 2>/dev/null || true
+import sys
+from Xlib import display
+d=display.Display()
+w=d.create_resource_object('window',int(sys.argv[1],0))
+w.set_wm_name(sys.argv[2])
+try:
+    w.change_property(d.intern_atom('_NET_WM_NAME'),d.intern_atom('UTF8_STRING'),8,sys.argv[2].encode())
+except Exception:
+    pass
+d.flush()
+PY
+	) &
+}
+
+INSTANCE="$(basename "$DIR")"
+name_window_when_up "SARndbox [$INSTANCE:$SCENE]" "/tmp/arsandbox-$INSTANCE.wid"
 
 place_window_on_output
 ./bin/SARndbox -f "$PFX" -uhm -slf "$DIR/$PFX-boxlayout.txt" -cp bin/pipe.fifo "$@" <&9
