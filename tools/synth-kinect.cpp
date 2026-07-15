@@ -258,6 +258,59 @@ static double islandsElevation(int x,int y)
 	return e;
 	}
 
+/* ---- "volcano" scene: one huge central mountain with a wide summit
+   caldera, ringed by a below-sea-level moat (reads as open sea on the
+   colormaps, and holds real poured water) plus the islands scene's
+   perimeter ridge. Static. Radial profile from the box center:
+     0..VOL_CALDERA_R        flat caldera floor (+1cm)
+     ..VOL_RIM_R             climb to the +20cm rim crest
+     ..VOL_RIM_R+VOL_RIM_W   flat crest ring
+     ..VOL_BASE_R            flank descent to the -10cm sea floor
+     >VOL_BASE_R             sea floor (moat rings the whole mountain)
+   All transitions smootherStep-eased. Elevations in cm. */
+static const double VOL_FLOOR     = -10.0; // sea floor around the mountain
+static const double VOL_RIM_TOP   = 20.0;  // caldera rim crest (cm)
+static const double VOL_CALDERA_E = 1.0;   // caldera floor elevation (cm)
+static const double VOL_CALDERA_R = 6.0;   // caldera floor radius (cm)
+static const double VOL_RIM_R     = 11.0;  // radius where the rim crest starts
+static const double VOL_RIM_W     = 2.0;   // flat crest ring width (cm)
+static const double VOL_BASE_R    = 30.0;  // flank foot: back at the sea floor
+
+static double volcanoElevation(int x,int y)
+	{
+	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
+	double halfW=BOX_W/2.0, halfD=BOX_D/2.0;
+	double d=std::sqrt(xc*xc+yc*yc);
+
+	double e;
+	if(d<VOL_CALDERA_R)
+		e=VOL_CALDERA_E;
+	else if(d<VOL_RIM_R)
+		e=VOL_CALDERA_E+(VOL_RIM_TOP-VOL_CALDERA_E)*smootherStep((d-VOL_CALDERA_R)/(VOL_RIM_R-VOL_CALDERA_R));
+	else if(d<VOL_RIM_R+VOL_RIM_W)
+		e=VOL_RIM_TOP;
+	else if(d<VOL_BASE_R)
+		e=VOL_RIM_TOP+(VOL_FLOOR-VOL_RIM_TOP)*smootherStep((d-VOL_RIM_R-VOL_RIM_W)/(VOL_BASE_R-VOL_RIM_R-VOL_RIM_W));
+	else
+		e=VOL_FLOOR;
+
+	/* Same perimeter ridge as the islands scene, so poured water stays in: */
+	double edge=std::min(halfW-std::fabs(xc),halfD-std::fabs(yc));
+	if(edge<ISL_WALL_CREST+ISL_WALL_RAMP)
+		{
+		double wall;
+		if(edge<ISL_WALL_CREST)
+			wall=ISL_WALL_TOP;
+		else
+			{
+			double s=(edge-ISL_WALL_CREST)/ISL_WALL_RAMP;
+			wall=ISL_WALL_TOP+(VOL_FLOOR-ISL_WALL_TOP)*s;
+			}
+		e=std::max(e,wall);
+		}
+	return e;
+	}
+
 /* ---- "islandmorph" scene: three small islands slowly become two big ones ----
    Over the WHOLE stream (progress p: 0->1), the lower-centre island C drifts
    up and to the left and MERGES with the upper-left island A into one big
@@ -377,10 +430,11 @@ int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), or "deeppit" (EGG-5 test)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), or "deeppit" (EGG-5 test)
 	bool abyssScene=strcmp(scene,"abyss")==0;
 	bool islandsScene=strcmp(scene,"islands")==0;
 	bool islandMorphScene=strcmp(scene,"islandmorph")==0;
+	bool volcanoScene=strcmp(scene,"volcano")==0;
 	bool craterScene=strcmp(scene,"crater")==0;
 	bool twinPeaksScene=strcmp(scene,"twinpeaks")==0;
 	bool flatScene=strcmp(scene,"flat")==0;
@@ -448,6 +502,7 @@ int main(int argc,char** argv)
 				double e=islandMorphScene?islandMorphElevation(x,y,0.0)
 				        :islandsScene?islandsElevation(x,y)
 				        :abyssScene?abyssElevation(x,y,0.0)
+				        :volcanoScene?volcanoElevation(x,y)
 				        :craterScene?craterElevation(x,y)
 				        :twinPeaksScene?twinPeaksElevation(x,y)
 				        :flatScene?flatElevation(x,y)

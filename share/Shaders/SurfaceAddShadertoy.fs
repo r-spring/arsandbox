@@ -63,6 +63,16 @@ void addShadertoyColor(in vec2 fragCoord,inout vec4 baseColor)
 		/* Multiply: rare, but nice for contour-like shadow patterns. */
 		baseColor.rgb=mix(baseColor.rgb,baseColor.rgb*toy,alpha);
 		}
+	else if(shadertoyBlendMode==5)
+		{
+		/* Soft light: the toy relights and tints the terrain instead of
+		   replacing it, so the colormap below stays readable. Tone-map
+		   first so overbright toy cores cannot clip the surface to white
+		   (pegtop soft-light: tm=0.5 leaves the surface untouched). */
+		vec3 tm=toy/(1.0+luminance);
+		vec3 soft=(vec3(1.0)-2.0*tm)*baseColor.rgb*baseColor.rgb+2.0*tm*baseColor.rgb;
+		baseColor.rgb=mix(baseColor.rgb,soft,alpha);
+		}
 	else
 		{
 		/* Portal/default fallback. Treat bright toy areas as windows. */

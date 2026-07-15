@@ -75,7 +75,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     vec2 grad = vec2(eX - e, eY - e);
 
     float t = iTime;
-    float high = smoothstep(0.55, 0.88, e);
+    float high = smoothstep(0.30, 0.75, e);
     float summit = smoothstep(0.74, 1.0, e);
     vec2 tilt = grad * 22.0;
 
@@ -87,8 +87,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     float streakNoise = acFbm4(vec2(curtainX * 9.5, t * 0.27));
     float bars = 0.5 + 0.5 * sin(curtainX * 42.0 + streakNoise * 8.5 + t * 0.9);
     float rays = pow(smoothstep(0.46, 1.0, bars), 3.0);
-    float veil = smoothstep(-0.95, 0.50, p.y + e * 0.65);
-    veil *= 1.0 - smoothstep(0.78, 1.34, p.y - e * 0.18);
+    /* Veil follows elevation, not screen height: curtains hug every
+       ridgeline no matter where it sits in the box. */
+    float veil = 0.55 + 0.45 * smoothstep(0.25, 0.90, e);
     float breathe = 0.72 + 0.28 * sin(t * 1.15 + warpB * 6.0);
 
     float core = rays * high * veil * breathe * (0.72 + summit * 1.35);
@@ -104,9 +105,17 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     star *= 0.45 + 0.55 * sin(t * (1.2 + starSeed * 4.0) + starSeed * 9.0);
 
     vec3 col = acPalette(core, fringe, summit);
-    col += vec3(0.08, 0.20, 0.42) * below * 0.055;
-    col += vec3(0.40, 0.80, 1.00) * star * below * 0.42;
-    col *= 0.18 + high * 1.25 + below * 0.28;
+
+    /* Ground shimmer: aurora-green ribbons locked to elevation contours,
+       flowing across the mid-ground so the toy reads on every slope. */
+    float contour = 0.5 + 0.5 * sin(e * 80.0 - t * 1.2 + warpA * 3.0);
+    float ribbon = pow(smoothstep(0.55, 1.0, contour), 3.0);
+    ribbon *= smoothstep(0.06, 0.28, e) * (1.0 - summit * 0.6);
+    col += vec3(0.10, 0.90, 0.70) * ribbon * (0.40 + high * 0.35);
+
+    col += vec3(0.08, 0.20, 0.42) * below * 0.30;
+    col += vec3(0.40, 0.80, 1.00) * star * below * 0.95;
+    col *= 0.45 + high * 1.60 + below * 0.55;
 
     fragColor = vec4(col, 1.0);
 }

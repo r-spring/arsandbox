@@ -416,13 +416,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			/* Compile the water handling shader: */
 			shader.addShader(compileFragmentShader("SurfaceAddWaterColor"));
 			
-			/* Call water coloring function from fragment shader's main function: */
-			fragmentMain+="\
-				/* Modulate the base color with water color: */\n\
-				addWaterColor(gl_FragCoord.xy,baseColor);\n\
-				\n";
-
-			/* Composite the offscreen Shadertoy output after water and before gameplay overlays: */
+			/* Composite the offscreen Shadertoy output before water so water and
+			   the gameplay overlays (creatures) draw on top and stay visible;
+			   only the main-call order moves — declaration/compile order stays
+			   matched to the uniform queries and uploads: */
 			if(shadertoyAdapter!=0)
 				{
 				fragmentDeclarations+="\
@@ -433,6 +430,12 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 					addShadertoyColor(gl_FragCoord.xy,baseColor);\n\
 					\n";
 				}
+
+			/* Call water coloring function from fragment shader's main function: */
+			fragmentMain+="\
+				/* Modulate the base color with water color: */\n\
+				addWaterColor(gl_FragCoord.xy,baseColor);\n\
+				\n";
 
 			/* Add the crust bloom ("sparkling crustaceans") overlay on top of the water color: */
 			if(crustField!=0)
@@ -933,6 +936,17 @@ void SurfaceRenderer::setReactionColors(const GLfloat body[3],const GLfloat rim[
 		reactionBodyColor[i]=body[i];
 		reactionRimColor[i]=rim[i];
 		reactionAccentColor[i]=accent[i];
+		}
+	}
+
+void SurfaceRenderer::invertReactionColors(void)
+	{
+	/* Invert the reaction-diffusion overlay colors: */
+	for(int i=0;i<3;++i)
+		{
+		reactionBodyColor[i]=1.0f-reactionBodyColor[i];
+		reactionRimColor[i]=1.0f-reactionRimColor[i];
+		reactionAccentColor[i]=1.0f-reactionAccentColor[i];
 		}
 	}
 

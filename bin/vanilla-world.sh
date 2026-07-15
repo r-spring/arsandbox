@@ -12,7 +12,7 @@ world_reset
 send "colorMap VanillaTopo.cpt"
 send "colorCycle 0"
 send "worldLabel Vanilla"
-water_profile 0.0 0.0 1.0  1.0 1.0 1.0  1.0 0.0078125 0.0 0.0 0.0 0.25
+water_profile 0.0 0.0 1.0 1.0 1.0 1.0 1.0 0.0078125 0.0 0.0 0.0 0.125
 send "crust off"
 send "physarum off"
 send "abyss off"

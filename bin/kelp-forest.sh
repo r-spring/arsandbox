@@ -6,13 +6,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 world_reset
 send "colorMap KelpForest.cpt"
 send "worldLabel Kelp Forest"
-water_profile 0.03 0.20 0.18 0.46 0.56 0.28 0.55 0.986 0.42 0.30 -0.08 0.16
+water_profile 0.00 0.27 0.43 0.78 0.50 1.00 0.55 0.93 0.42 0.30 -0.08 0.08
 send "crust off"
 send "toy off"
 send "physarum on"
 send "abyss off"
 send "rd on"
-reaction_profile 0.04 0.22 0.10 1.00 0.75 0.30 0.55 0.95 0.70 "rdRegime custom 0.016 0.086 0.039 0.064 0.050 0.068" 8 0.040
+send "rd off"
+send "rdClear"
 # color cycling is button-triggered, not a world default (2026-07-09):
 #send "colorCycle 7 30"
 send "useContourLines on"

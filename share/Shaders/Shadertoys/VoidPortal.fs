@@ -63,12 +63,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     float e = texture2D(iChannel1, uv).r;
     float t = iTime;
 
-    float depth = clamp((0.25 - e) / 0.25, 0.0, 1.0);
+    float depth = clamp((0.32 - e) / 0.32, 0.0, 1.0);
     float edgeWarp = (vpFbm(p * 4.4 + vec2(t * 0.06, -t * 0.04)) - 0.5) * 0.075;
-    float portal = smoothstep(0.25 + edgeWarp, 0.055 + edgeWarp * 0.25, e);
+    float portal = smoothstep(0.32 + edgeWarp, 0.07 + edgeWarp * 0.25, e);
     portal *= smoothstep(0.0, 0.18, depth);
 
-    float r = clamp(e / 0.25, 0.0, 1.0);
+    float r = clamp(e / 0.32, 0.0, 1.0);
     float centerPull = 1.0 - r;
     float violence = 0.35 + depth * 1.65;
     vec2 warpedP = p + (vpFbm(p * 2.7 + vec2(-t * 0.05, t * 0.07)) - 0.5) * 0.18;
@@ -81,23 +81,31 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     iris += pow(smoothstep(0.50, 1.0, ringB), 3.0) * 0.70;
     iris *= 0.35 + centerPull * 1.45;
 
-    float maw = smoothstep(0.23, 0.01, e) * (0.65 + 0.35 * sin(t * 2.2 * violence + ang * 5.0));
-    float edgeLine = 1.0 - smoothstep(0.012, 0.082, abs(e - (0.25 + edgeWarp)));
+    float maw = smoothstep(0.28, 0.02, e) * (0.65 + 0.35 * sin(t * 2.2 * violence + ang * 5.0));
+    float edgeLine = 1.0 - smoothstep(0.012, 0.082, abs(e - (0.32 + edgeWarp)));
     float tendrilPhase = 0.5 + 0.5 * sin(ang * 11.0 + vpFbm(p * 7.5 - t * 0.12) * 8.0 - t * 1.4);
     float tendrils = edgeLine * smoothstep(0.35, 1.0, tendrilPhase);
 
-    vec3 col = vpPalette(iris * portal * 0.86 + tendrils * 0.55,
-                         ringB * portal * 0.42 + tendrils * 0.80,
-                         maw * portal * 0.62);
-    col *= portal;
+    vec3 col = vpPalette(iris * portal * 1.10 + tendrils * 0.55,
+                         ringB * portal * 0.60 + tendrils * 0.80,
+                         maw * portal * 0.80);
     col += vec3(0.11, 0.90, 0.30) * tendrils * (0.35 + depth);
+
+    /* Void energy field on the land above the portals: violet rings
+       locked to elevation contours, crawling with the same fbm warp, so
+       the toy visibly tracks the terrain everywhere. */
+    float eRing = 0.5 + 0.5 * sin(e * 70.0 - t * 1.6 + vpFbm(p * 5.0 + t * 0.03) * 4.0);
+    float field = pow(smoothstep(0.60, 1.0, eRing), 2.5);
+    field *= smoothstep(0.30, 0.45, e);
+    col += vec3(0.55, 0.12, 0.95) * field * 0.55;
+    col += vec3(0.16, 0.95, 0.30) * field * field * 0.25;
 
     vec2 sporeGrid = floor(uv * vec2(88.0, 66.0) + vec2(t * 0.10, -t * 0.05));
     vec2 sporeUv = fract(uv * vec2(88.0, 66.0) + vec2(t * 0.10, -t * 0.05)) - 0.5;
     float sporeSeed = vpHash(sporeGrid);
     float spore = smoothstep(0.993, 1.0, sporeSeed);
     spore *= smoothstep(0.025, 0.0, dot(sporeUv, sporeUv));
-    col += vec3(0.10, 0.85, 0.42) * spore * (1.0 - portal) * 0.24;
+    col += vec3(0.10, 0.85, 0.42) * spore * (1.0 - portal) * 0.60;
 
     vec2 prevUv = 0.5 + vpRotate(uv - 0.5, 0.012 + depth * 0.028);
     vec3 prev = texture2D(iChannel3, prevUv).rgb;
