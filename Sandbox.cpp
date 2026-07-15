@@ -2869,7 +2869,8 @@ void Sandbox::frame(void)
 			   mouthOpen = value/0.45; 1.0 = kraken. All shader species tests use
 			   "< 0.5", so the encoding stays transparent to them. */
 			crParam[crCount][0]=c.species==0?GLfloat(c.mouth*0.45f):GLfloat(1.0f);
-			crParam[crCount][1]=abyssCreatureSize*c.scale;
+			/* Whale renders 30% larger than its game scale (owner request 2026-07-14): */
+			crParam[crCount][1]=abyssCreatureSize*c.scale*(c.species==0?1.3f:1.0f);
 			crParam[crCount][2]=c.glow;
 			crParam[crCount][3]=c.fightFlash;
 			crExtra[crCount][0]=c.fightPhase;
