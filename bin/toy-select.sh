@@ -4,7 +4,7 @@
 # to the toy's rotation index so the key-7 cycle continues from here.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PIPE="$DIR/pipe.fifo"
-STATE=/tmp/arsandbox-current-toy
+STATE="/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-toy"
 NAME="$1"
 [ -n "$NAME" ] || { echo "usage: toy-select.sh <ToyStem>" >&2; exit 1; }
 [ -p "$PIPE" ] || exit 0

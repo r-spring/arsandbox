@@ -6,7 +6,7 @@
 # over the max-bright palettes, so the layer always starts in "mix".
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PIPE="$DIR/pipe.fifo"
-STATE=/tmp/arsandbox-current-toy
+STATE="/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-toy"
 [ -p "$PIPE" ] || exit 0
 # pipe_send: write stdin to the FIFO, but never hang if the app is down
 # (an unread FIFO blocks writers forever; timeout covers that).
