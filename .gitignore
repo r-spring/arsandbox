@@ -18,3 +18,12 @@ assets/sprites-src/Giant Squid Boss/
 assets/sprites-src/Ocean Creatures *.png
 assets/sprites-src/PixelCreatures.png.PNG
 assets/sprites-src/SharkandOrangeFishSprites.png
+
+# Local AI-agent files and machine-specific handoffs: kept on disk, not published
+CLAUDE.md
+.claude/
+docs/*HANDOFF*.md
+docs/workspace-fix-guide*.md
+docs/planning/*.out
+docs/planning/*.footprint.json
+AR-Sandbox-KnowledgeBase.odt
