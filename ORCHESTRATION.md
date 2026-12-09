@@ -16,7 +16,7 @@ Already known (not redone here):
 
 ## Steps
 
-1. Dependency and surface inventory (card not opened yet, claude sonnet high). Files: `docs/rewrite/01-inventory.md` only.
+1. Dependency and surface inventory (card 6616fb, claude sonnet high). Files: `docs/rewrite/01-inventory.md` only.
     - after: none
     - Content: every Vrui/GLMotif/Misc/Geometry/Math/IO/Threads/Comm/Kinect/Images/Video/Realtime/sys use, by
       subsystem, with file:line examples and counts; every runtime surface that must survive (pipe commands, CLI
@@ -24,7 +24,7 @@ Already known (not redone here):
       Kinect per-serial calibration, stream files); Linux-only code; GL/GLSL feature use per shader; perf
       numbers already measured.
     - Evidence: the file exists, each claim has a file:line or command, counts reproduce with the grep shown.
-2. Windows platform landscape, late 2026 (card not opened yet, claude sonnet high; web fetches through Haiku subagents).
+2. Windows platform landscape, late 2026 (card 1c561b, claude sonnet high; web fetches through Haiku subagents).
    Files: `docs/rewrite/02-windows-landscape.md` only.
     - after: none
     - Content: depth cameras on Windows (Kinect v1, v2, Azure Kinect and Orbbec Femto, RealSense, Orbbec Gemini):
@@ -48,8 +48,8 @@ Already known (not redone here):
 
 | Step | Card | Model | State | Outcome |
 |---|---|---|---|---|
-| 1 | - | claude sonnet high | open | |
-| 2 | - | claude sonnet high | open | |
+| 1 | 6616fb | claude sonnet high | open | |
+| 2 | 1c561b | claude sonnet high | open | |
 | 4 | - | claude opus high | open | |
 
 ## Limits
