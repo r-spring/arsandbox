@@ -111,6 +111,7 @@ class CalibrateProjector:public Vrui::Application
 	int tiePointIndex; // Index of the next tie point to be collected
 	int tiePointX,tiePointY; // Screen-space position of the next tie point to be captured
 	Geometry::AffineCombiner<Scalar,3> diskCombiner; // Combiner to calculate the average disk position during a tie point extraction
+	unsigned int numDiskPoints; // Number of disk positions added to diskCombiner (Vrui 14.1's AffineCombiner has no isValid())
 	bool haveProjection; // Flag if a projection matrix has been computed
 	Math::Matrix projection; // The current projection matrix
 	

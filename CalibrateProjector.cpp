@@ -157,7 +157,7 @@ CalibrateProjector::CalibrateProjector(int& argc,char**& argv)
 	 numTiePointFrames(60),numBackgroundFrames(120),
 	 camera(0),diskExtractor(0),projector(0),
 	 capturingBackground(false),capturingTiePoint(false),numCaptureFrames(0),
-	 tiePointIndex(0),
+	 tiePointIndex(0),numDiskPoints(0),
 	 haveProjection(false),projection(4,4)
 	{
 	/* Process command line parameters: */
@@ -448,13 +448,14 @@ void CalibrateProjector::frame(void)
 			{
 			/* Accumulate the new disk center: */
 			diskCombiner.addPoint(disk.center);
+			++numDiskPoints;
 			}
 		
 		/* Check if all frames were captured: */
 		if(--numCaptureFrames==0)
 			{
 			/* Get the accumulated disk center: */
-			if(diskCombiner.isValid())
+			if(numDiskPoints>0)
 				{
 				/* Store the just-captured tie point: */
 				TiePoint tp;
@@ -712,6 +713,7 @@ void CalibrateProjector::startTiePointCapture(void)
 	capturingTiePoint=true;
 	numCaptureFrames=numTiePointFrames;
 	diskCombiner.reset();
+	numDiskPoints=0;
 	std::cout<<"CalibrateProjector: Capturing "<<numTiePointFrames<<" tie point frames..."<<std::flush;
 	}
 
