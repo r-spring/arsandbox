@@ -38,7 +38,7 @@ Already known (not redone here):
       customization works (data-driven worlds, effect plug-ins, quality presets, live tuning UI, shader hot
       reload); optimization options; parity gates for "same performance" (baseline from the Linux build on the
       synthetic stream); phased migration so the exhibit keeps running; effort and risks; licence (GPL-2+).
-4. Independent review (card not opened yet, claude opus high, after 3). Files: `docs/rewrite/03-review.md` only.
+4. Independent review (card 416690, claude opus high, after 3). Files: `docs/rewrite/03-review.md` only.
     - Content: wrong or unsupported claims, missing subsystems, risks the plan underrates, checked against the
       code and the two evidence files.
     - Evidence: each finding cites the plan section and the code or source that contradicts it.
@@ -48,9 +48,9 @@ Already known (not redone here):
 
 | Step | Card | Model | State | Outcome |
 |---|---|---|---|---|
-| 1 | 6616fb | claude sonnet high | open | |
-| 2 | 1c561b | claude sonnet high | open | |
-| 4 | - | claude opus high | open | |
+| 1 | 6616fb | claude sonnet high | done | 01-inventory.md, integrated 4c39e21 |
+| 2 | 1c561b | claude sonnet high | done | 02-windows-landscape.md, integrated 5ac463b |
+| 4 | 416690 | claude opus high | open | |
 
 ## Limits
 
