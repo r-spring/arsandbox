@@ -50,9 +50,16 @@ Already known (not redone here):
 |---|---|---|---|---|
 | 1 | 6616fb | claude sonnet high | done | 01-inventory.md, integrated 4c39e21 |
 | 2 | 1c561b | claude sonnet high | done | 02-windows-landscape.md, integrated 5ac463b |
-| 4 | 416690 | claude opus high | open | |
+| 4 | 416690 | claude opus high | done | 03-review.md, integrated 0147d81; all 12 findings taken into the plan |
 
 ## Limits
 
 Caps: 3 open, 6 total, depth 1. Policy: write only under `docs/rewrite/` (and this file); no source, build,
 config or script changes; no installs; no push, merge or PR; never run SARndbox on the live display `:0`.
+
+## Outcome
+
+- Step 3: `docs/rewrite/WINDOWS-REWRITE-PLAN.md` first version 9ca0dde; revised after the review (step 5).
+- Step 5: plan revised; its last table maps each of the 12 review findings to the section that takes it up.
+- Main change from the review: the rig camera is a Kinect v1 per commit 085d0b4 (checked by b181df with
+  `git show 085d0b4`), so the first camera backend is Kinect v1 via libfreenect reading Kreylos's intrinsics file.
