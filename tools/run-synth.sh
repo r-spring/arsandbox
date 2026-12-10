@@ -19,8 +19,8 @@
 #   SANDBOX_OUTPUT=VGA-1 output to pin SARndbox to when present; unset = VGA-1
 #
 # Examples:
-#   tools/run-synth.sh                 # 60s islands stream (generated if missing), run
-#   tools/run-synth.sh regen 120       # regenerate a 120s islands stream, then run
+#   tools/run-synth.sh                 # 60s natural-islands stream (generated if missing), run
+#   tools/run-synth.sh regen 120       # regenerate a 120s natural-islands stream, then run
 #   SYNTH_SCENE=abyss tools/run-synth.sh   # run the whale/squid abyss test stream
 #   SANDBOX_GPU=nvidia tools/run-synth.sh   # run on the NVIDIA GPU via PRIME
 ###############################################################################
@@ -33,12 +33,20 @@ REGEN=0
 if [ "${1:-}" = "regen" ]; then REGEN=1; shift; fi
 SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
 
-# Scene selection: SYNTH_SCENE=islands (default), ramp, abyss, islandmorph,
+# Scene selection: SYNTH_SCENE=natural (default: three natural-looking islands),
+# islands (the older uniform three), ramp, abyss, islandmorph, volcano,
 # or the easter-egg test scenes crater/twinpeaks/flat/deeppit (EGG-1/2/4/5;
 # EGG-3 Lagoon needs poured water -- use crater + the rain tool).
 # Each scene keeps its own stream files.
-SCENE="${SYNTH_SCENE:-islands}"
+SCENE="${SYNTH_SCENE:-natural}"
 if [ "$SCENE" = "ramp" ]; then PFX=tools/synth; else PFX="tools/synth-$SCENE"; fi
+
+# Rebuild the generator when its source is newer: an old binary silently falls back to the ramp scene for a scene it does not know.
+if [ ! -x tools/synth-kinect ] || [ tools/synth-kinect.cpp -nt tools/synth-kinect ]; then
+	echo "Building tools/synth-kinect..."
+	g++ -O2 -o tools/synth-kinect tools/synth-kinect.cpp $(pkg-config --cflags Vrui) $(pkg-config --libs Vrui) \
+		-L/usr/local/lib/x86_64-linux-gnu/Vrui-14.1 -lKinect -lVideo
+fi
 
 if [ ! -f "$PFX.depth" ] || [ ! -f "$PFX.color" ] || [ "$REGEN" = "1" ]; then
 	echo "Generating ${SECS}s synthetic stream ($PFX.color/.depth, scene=$SCENE)..."

@@ -5,9 +5,11 @@
 SARndbox can run **without a physical Kinect and without calibration**.
 
 The generator uses a straight-down depth camera over a sandbox and can emit
-several scenes. The run-script default is `islands`: a +14 cm perimeter ridge,
-three +13 cm islands with 20 cm side runs, and a -10 cm floor. Set
-`SYNTH_SCENE=ramp`, `abyss`, or `islandmorph` to use another scene. Streams run
+several scenes. The run-script default is `natural`: three natural-looking
+islands (peaks about +15, +12 and +9.5 cm, irregular coastlines, rough slopes,
+a side summit and a small islet) in a -10 cm sea inside a +14 cm perimeter
+ridge. `islands` is the older scene with three identical +13 cm islands. Set
+`SYNTH_SCENE=islands`, `ramp`, `abyss`, or `islandmorph` to use another scene. Streams run
 at 30 fps with mild per-pixel sensor noise, so they behave like real replay
 data rather than a static frame. The generator also emits a matching
 fake `BoxLayout.txt`: a centered 512x384 active crop inside the Kinect 512x424
@@ -23,20 +25,20 @@ g++ -O2 -o tools/synth-kinect tools/synth-kinect.cpp \
 
 ## Run (easiest)
 ```
-tools/run-synth.sh                 # generate a 60s islands stream (if missing) + launch, windowed
-tools/run-synth.sh regen 120       # force a fresh 120s islands stream, then launch
+tools/run-synth.sh                 # generate a 60s natural-islands stream (if missing) + launch, windowed
+tools/run-synth.sh regen 120       # force a fresh 120s natural-islands stream, then launch
 SYNTH_SCENE=abyss tools/run-synth.sh regen 120
 ```
-It launches `SARndbox -f tools/synth-islands -uhm -cp bin/pipe.fifo` by
+It launches `SARndbox -f tools/synth-natural -uhm -cp bin/pipe.fifo` by
 default (windowed — no projector calibration needed; Esc quits, F11 toggles
 fullscreen). If `VGA-1` is present, `run-synth.sh` pins the window there;
 override with `SANDBOX_OUTPUT=<xrandr-name>`.
 
 ## Run (manual)
 ```
-tools/synth-kinect 120 tools/synth-islands islands
-cp tools/synth-islands-boxlayout.txt etc/BoxLayout.txt
-./bin/SARndbox -f tools/synth-islands -uhm -cp bin/pipe.fifo
+tools/synth-kinect 120 tools/synth-natural natural
+cp tools/synth-natural-boxlayout.txt etc/BoxLayout.txt
+./bin/SARndbox -f tools/synth-natural -uhm -cp bin/pipe.fifo
 ```
 
 ## Test features through the control pipe
