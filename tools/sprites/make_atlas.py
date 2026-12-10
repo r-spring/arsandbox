@@ -185,38 +185,31 @@ def iter_gull_frames(gull_glob: str) -> list[tuple[str, Image.Image]]:
     return frames
 
 
-def dilate_transparent_rgb(img: Image.Image, passes: int = 8) -> Image.Image:
+def dilate_transparent_rgb(img: Image.Image) -> Image.Image:
+    # One pass: filled pixels keep alpha 0, so they never become sources and more passes change nothing.
     if img.mode != "RGBA":
         raise ValueError("RGB dilation expects RGBA images")
     width, height = img.size
     pixels = list(img.getdata())
-    for _ in range(passes):
-        next_pixels = pixels[:]
-        changed = False
-        for y in range(height):
-            for x in range(width):
-                idx = y * width + x
-                if pixels[idx][3] != 0:
-                    continue
-                rs = gs = bs = count = 0
-                for ny in range(max(0, y - 1), min(height, y + 2)):
-                    for nx in range(max(0, x - 1), min(width, x + 2)):
-                        if nx == x and ny == y:
-                            continue
-                        nr, ng, nb, na = pixels[ny * width + nx]
-                        if na > 0:
-                            rs += nr
-                            gs += ng
-                            bs += nb
-                            count += 1
-                if count:
-                    next_pixels[idx] = (rs // count, gs // count, bs // count, 0)
-                    changed = True
-        pixels = next_pixels
-        if not changed:
-            break
+    out_pixels = pixels[:]
+    for y in range(height):
+        for x in range(width):
+            idx = y * width + x
+            if pixels[idx][3] != 0:
+                continue
+            rs = gs = bs = count = 0
+            for ny in range(max(0, y - 1), min(height, y + 2)):
+                for nx in range(max(0, x - 1), min(width, x + 2)):
+                    nr, ng, nb, na = pixels[ny * width + nx]
+                    if na > 0:
+                        rs += nr
+                        gs += ng
+                        bs += nb
+                        count += 1
+            if count:
+                out_pixels[idx] = (rs // count, gs // count, bs // count, 0)
     out = Image.new("RGBA", img.size)
-    out.putdata(pixels)
+    out.putdata(out_pixels)
     return out
 
 

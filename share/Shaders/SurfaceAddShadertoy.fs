@@ -25,7 +25,6 @@ uniform sampler2D shadertoySampler;
 uniform vec2 shadertoyWaterGridSize;  // Usually water grid size in cells
 uniform float shadertoyOpacity;       // 0..1
 uniform int shadertoyBlendMode;       // Matches ShadertoyAdapter::BlendMode
-uniform vec4 shadertoyMaskParams;     // Optional terrain/depth masking
 
 vec3 screenBlend(vec3 base,vec3 layer)
 	{
@@ -34,6 +33,10 @@ vec3 screenBlend(vec3 base,vec3 layer)
 
 void addShadertoyColor(in vec2 fragCoord,inout vec4 baseColor)
 	{
+	/* Toy off (opacity 0): every blend mode below is a no-op, so skip the fetches: */
+	if(shadertoyOpacity<=0.0)
+		return;
+
 	/* Convert cell-centered water texture coordinates into normalized UVs.
 	   Clamp here so the toy does not wrap at sandbox edges unless desired. */
 	vec2 uv=clamp(waterTexCoord/shadertoyWaterGridSize,vec2(0.0),vec2(1.0));
@@ -44,11 +47,6 @@ void addShadertoyColor(in vec2 fragCoord,inout vec4 baseColor)
 	   This keeps dark background areas from muddying the terrain. */
 	float luminance=dot(toy,vec3(0.2126,0.7152,0.0722));
 	float alpha=shadertoyOpacity*smoothstep(0.02,0.20,luminance);
-
-	/* Keep shadertoyMaskParams active for the frozen integration contract.
-	   Default low/high values of 0/1 leave alpha unchanged. */
-	float maskRange=clamp(shadertoyMaskParams.y-shadertoyMaskParams.x,0.0,1.0);
-	alpha*=maskRange;
 
 	if(shadertoyBlendMode==0)
 		{
@@ -89,7 +87,7 @@ void addShadertoyColor(in vec2 fragCoord,inout vec4 baseColor)
 		   palette packs many bands per pixel and any offset turns to
 		   confetti-like noise: */
 		w/=1.0+fwidth(heightColorMapTexCoord)*60.0;
-		float k=min(smoothstep(0.003,0.045,abs(w)),0.85)*maskRange;
+		float k=min(smoothstep(0.003,0.045,abs(w)),0.85);
 		vec3 warped=texture1D(heightColorMapSampler,clamp(heightColorMapTexCoord+w,0.0,1.0)).rgb;
 		baseColor.rgb=mix(baseColor.rgb,warped,k);
 		}

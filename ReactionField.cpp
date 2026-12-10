@@ -404,7 +404,7 @@ void ReactionField::reset(void)
 	++resetVersion;
 	}
 
-void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureTracker) const
+void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureTracker,bool wantSnapshot) const
 	{
 	/* Get the data item: */
 	DataItem* dataItem=contextData.retrieveDataItem<DataItem>(this);
@@ -472,62 +472,65 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 		return;
 		}
 
+	/* Install the update shader and upload its uniforms once; they are the same
+	   for every substep (only the state texture on unit 0 changes, see below): */
+	dataItem->updateShader.use();
+	textureTracker.reset();
+
+	/* Uniform 0: current reaction state (previous step), always texture unit 0: */
+	dataItem->updateShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->stateTextures[dataItem->current]));
+
+	/* Uniform 1: read-only terrain from the water table: */
+	dataItem->updateShader.uploadUniform(waterTable->bindBathymetryTexture(contextData,textureTracker,false));
+
+	/* Uniform 2: live water surface height; wet cells wipe the activator: */
+	dataItem->updateShader.uploadUniform(waterTable->bindQuantityTexture(contextData,textureTracker,false));
+
+	/* Uniform 3: abyss squid attractor for deep-water worm growth: */
+	dataItem->updateShader.uploadUniform4v(1,squidTarget);
+
+	/* Uniforms 4..5: land-anchored worm path and its elevation thresholds: */
+	dataItem->updateShader.uploadUniform4v(1,squidWorm);
+	dataItem->updateShader.uploadUniform3v(1,wormElevations);
+
+	/* Uniforms 6..10: elevation mapping and Gray-Scott parameters: */
+	GLfloat range=elevationRange[1]-elevationRange[0];
+	if(range<1.0e-6f)
+		range=1.0e-6f;
+	dataItem->updateShader.uploadUniform(elevationRange[0]);
+	dataItem->updateShader.uploadUniform(1.0f/range);
+	dataItem->updateShader.uploadUniform3v(1,feedRates);
+	dataItem->updateShader.uploadUniform3v(1,killRates);
+	dataItem->updateShader.uploadUniform(timeScale);
+
+	/* Uniforms 11..14: optional Physarum trail coupling. Keep the sampler
+	   bound even when inactive so the shader never sees an unbound texture. */
+	bool usePhysarum=physarumField!=0&&physarumField->isEnabled();
+	GLfloat physarumScale[2]={0.0f,0.0f};
+	GLfloat activeTrailFeed=0.0f;
+	GLfloat activeTrailGraze=0.0f;
+	if(usePhysarum)
+		{
+		const Size& physarumSize=physarumField->getSize();
+		physarumScale[0]=GLfloat(physarumSize[0])/GLfloat(size[0]);
+		physarumScale[1]=GLfloat(physarumSize[1])/GLfloat(size[1]);
+		dataItem->updateShader.uploadUniform(physarumField->bindStateTexture(contextData,textureTracker,false));
+		activeTrailFeed=trailFeed;
+		activeTrailGraze=trailGraze;
+		}
+	else
+		dataItem->updateShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->blackTexture));
+	dataItem->updateShader.uploadUniform2v(1,physarumScale);
+	dataItem->updateShader.uploadUniform(activeTrailFeed);
+	dataItem->updateShader.uploadUniform(activeTrailGraze);
+
 	/* Run the requested number of reaction substeps: */
 	for(unsigned int step=0;step<numStepsPerFrame;++step)
 		{
-		/* Render into the non-current slot: */
+		/* Render into the non-current slot, reading the current one: */
 		glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT+(1-dataItem->current));
-
-		/* Install the update shader and prepare to upload uniforms in registration order: */
-		dataItem->updateShader.use();
-		textureTracker.reset();
-
-		/* Uniform 0: current reaction state (previous step): */
-		dataItem->updateShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->stateTextures[dataItem->current]));
-
-		/* Uniform 1: read-only terrain from the water table: */
-		dataItem->updateShader.uploadUniform(waterTable->bindBathymetryTexture(contextData,textureTracker,false));
-
-		/* Uniform 2: live water surface height; wet cells wipe the activator: */
-		dataItem->updateShader.uploadUniform(waterTable->bindQuantityTexture(contextData,textureTracker,false));
-
-		/* Uniform 3: abyss squid attractor for deep-water worm growth: */
-		dataItem->updateShader.uploadUniform4v(1,squidTarget);
-
-		/* Uniforms 4..5: land-anchored worm path and its elevation thresholds: */
-		dataItem->updateShader.uploadUniform4v(1,squidWorm);
-		dataItem->updateShader.uploadUniform3v(1,wormElevations);
-
-		/* Uniforms 6..10: elevation mapping and Gray-Scott parameters: */
-		GLfloat range=elevationRange[1]-elevationRange[0];
-		if(range<1.0e-6f)
-			range=1.0e-6f;
-		dataItem->updateShader.uploadUniform(elevationRange[0]);
-		dataItem->updateShader.uploadUniform(1.0f/range);
-		dataItem->updateShader.uploadUniform3v(1,feedRates);
-		dataItem->updateShader.uploadUniform3v(1,killRates);
-		dataItem->updateShader.uploadUniform(timeScale);
-
-		/* Uniforms 11..14: optional Physarum trail coupling. Keep the sampler
-		   bound even when inactive so the shader never sees an unbound texture. */
-		bool usePhysarum=physarumField!=0&&physarumField->isEnabled();
-		GLfloat physarumScale[2]={0.0f,0.0f};
-		GLfloat activeTrailFeed=0.0f;
-		GLfloat activeTrailGraze=0.0f;
-		if(usePhysarum)
-			{
-			const Size& physarumSize=physarumField->getSize();
-			physarumScale[0]=GLfloat(physarumSize[0])/GLfloat(size[0]);
-			physarumScale[1]=GLfloat(physarumSize[1])/GLfloat(size[1]);
-			dataItem->updateShader.uploadUniform(physarumField->bindStateTexture(contextData,textureTracker,false));
-			activeTrailFeed=trailFeed;
-			activeTrailGraze=trailGraze;
-			}
-		else
-			dataItem->updateShader.uploadUniform(textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->blackTexture));
-		dataItem->updateShader.uploadUniform2v(1,physarumScale);
-		dataItem->updateShader.uploadUniform(activeTrailFeed);
-		dataItem->updateShader.uploadUniform(activeTrailGraze);
+		textureTracker.reset(); // rebinds unit 0 only; the other units keep their textures
+		textureTracker.bindTexture(GL_TEXTURE_RECTANGLE_ARB,dataItem->stateTextures[dataItem->current]);
 
 		/* Draw a full-screen quad in normalized device coordinates: */
 		glBegin(GL_QUADS);
@@ -543,8 +546,7 @@ void ReactionField::runSteps(GLContextData& contextData,TextureTracker& textureT
 
 	/* Refresh the CPU-facing V-channel snapshot on a bounded cadence. The
 	   transfer is full-resolution RGBA32F, then reduced 4x per axis here. */
-	++snapshotCounter;
-	if(snapshotCounter%snapshotEvery==0)
+	if(wantSnapshot&&++snapshotCounter%snapshotEvery==0)
 		{
 		std::size_t fullCount=std::size_t(size[0])*std::size_t(size[1])*4;
 		if(snapshotReadback.size()!=fullCount)

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 
+# Optional arg: step through the rotation (default +1; previous-world.sh passes -1).
+STEP="${1:-1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORLDS_LIST="$ROOT/etc/worlds.list"
-STATE_FILE="/tmp/arsandbox-$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")-current-world"
+STATE_FILE="/tmp/arsandbox-${ROOT##*/}-current-world"
 
 if [ ! -f "$WORLDS_LIST" ]; then
 	echo "Error: World list file not found: $WORLDS_LIST"
@@ -23,14 +25,14 @@ fi
 
 CURRENT_INDEX=0
 if [ -f "$STATE_FILE" ]; then
-	CURRENT_INDEX="$(cat "$STATE_FILE" 2>/dev/null || echo 0)"
+	CURRENT_INDEX="$(<"$STATE_FILE")" 2>/dev/null
 	if ! [[ "$CURRENT_INDEX" =~ ^[0-9]+$ ]]; then
 		CURRENT_INDEX=0
 	fi
 fi
 CURRENT_INDEX=$(( CURRENT_INDEX % ${#WORLDS[@]} ))
 
-NEXT_INDEX=$(( (CURRENT_INDEX + 1) % ${#WORLDS[@]} ))
+NEXT_INDEX=$(( ((CURRENT_INDEX + STEP) % ${#WORLDS[@]} + ${#WORLDS[@]}) % ${#WORLDS[@]} ))
 echo "$NEXT_INDEX" > "$STATE_FILE"
 
 ENTRY="${WORLDS[$NEXT_INDEX]}"

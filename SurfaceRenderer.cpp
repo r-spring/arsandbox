@@ -52,59 +52,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ShaderHelper.h"
 #include "Config.h"
 
-namespace {
-
-template <class T,GLfloat T::*MemberParam>
-struct FloatMember
-	{
-	};
-
-template <class T>
-char hasTerrainMaskLow(FloatMember<T,&T::terrainMaskLow>*);
-
-template <class T>
-int hasTerrainMaskLow(...);
-
-template <class T>
-char hasTerrainMaskHigh(FloatMember<T,&T::terrainMaskHigh>*);
-
-template <class T>
-int hasTerrainMaskHigh(...);
-
-template <bool hasLow,bool hasHigh>
-struct ShadertoyTerrainMask
-	{
-	template <class ConfigParam>
-	static GLfloat low(const ConfigParam&)
-		{
-		return 0.0f;
-		}
-
-	template <class ConfigParam>
-	static GLfloat high(const ConfigParam&)
-		{
-		return 1.0f;
-		}
-	};
-
-template <>
-struct ShadertoyTerrainMask<true,true>
-	{
-	template <class ConfigParam>
-	static GLfloat low(const ConfigParam& config)
-		{
-		return config.terrainMaskLow;
-		}
-
-	template <class ConfigParam>
-	static GLfloat high(const ConfigParam& config)
-		{
-		return config.terrainMaskHigh;
-		}
-	};
-
-}
-
 /******************************************
 Methods of class SurfaceRenderer::DataItem:
 ******************************************/
@@ -318,13 +265,15 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 	   by the ring's own expansion, and a faint luminous wake inside the disc.
 	   Hand halos (small radius, low amplitude) share the profile and read as
 	   soft breathing rings. No new uniforms. */
-		fragmentVaryings+="float shockwaveWarp(vec3 pos)\n\t{\n\tfloat d=0.0;\n\tfor(int i=0;i<8;++i)\n\t\t{\n\t\tif(i>=shockwaveCount)\n\t\t\tbreak;\n\t\tvec3 dv=pos-shockwaves[i].xyz;float h=dot(shockwaveBasePlane.xyz,pos)+shockwaveBasePlane.w;float dd=sqrt(max(0.0,dot(dv,dv)-h*h))-shockwaves[i].w;\n\t\tfloat lw=dd>0.0?shockwaveRingWidth*0.6:shockwaveRingWidth*1.6;\n\t\tif(abs(dd)<lw)\n\t\t\td+=sign(dd)*cos(dd/lw*1.5707963)*shockwaveColor[i].a*0.1;\n\t\tfloat d2=dd+shockwaveRingWidth*1.2;\n\t\tif(abs(d2)<shockwaveRingWidth*0.7)\n\t\t\td+=sign(d2)*cos(d2/(shockwaveRingWidth*0.7)*1.5707963)*shockwaveColor[i].a*0.04;\n\t\t}\n\treturn d;\n\t}\n";
-		fragmentVaryings+="vec3 shockwaveGlow(vec3 pos)\n\t{\n\tvec3 c=vec3(0.0);\n\tfor(int i=0;i<8;++i)\n\t\t{\n\t\tif(i>=shockwaveCount)\n\t\t\tbreak;\n\t\tvec3 dv=pos-shockwaves[i].xyz;float h=dot(shockwaveBasePlane.xyz,pos)+shockwaveBasePlane.w;float dd=sqrt(max(0.0,dot(dv,dv)-h*h))-shockwaves[i].w;\n\t\tfloat w=shockwaveRingWidth;\n\t\tfloat lw=dd>0.0?w*0.6:w*1.6;\n\t\tfloat f=0.0;\n\t\tif(abs(dd)<lw)\n\t\t\t{\n\t\t\tf=cos(dd/lw*1.5707963);\n\t\t\tf*=f;\n\t\t\t}\n\t\tfloat d2=dd+w*1.2;\n\t\tif(abs(d2)<w*0.7)\n\t\t\t{\n\t\t\tfloat g=cos(d2/(w*0.7)*1.5707963);\n\t\t\tf+=g*g*0.45;\n\t\t\t}\n\t\tfloat sp=fract(sin(dot(pos.xy,vec2(12.9898,78.233))+shockwaves[i].w*9.0)*43758.5453);\n\t\tf*=0.8+0.45*sp;\n\t\tif(dd<0.0&&shockwaves[i].w>0.0)\n\t\t\tf+=0.07*max(0.0,1.0+dd/max(shockwaves[i].w,1.0));\n\t\tc+=shockwaveColor[i].rgb*(f*shockwaveColor[i].a);\n\t\t}\n\treturn min(c,vec3(1.0));\n\t}\n";
+		fragmentVaryings+="float shockwaveFx(vec3 pos,out vec3 glow)\n\t{\n\tfloat d=0.0;\n\tvec3 c=vec3(0.0);\n\tfloat w=shockwaveRingWidth;\n\tfloat h=dot(shockwaveBasePlane.xyz,pos)+shockwaveBasePlane.w;\n\tfor(int i=0;i<8;++i)\n\t\t{\n\t\tif(i>=shockwaveCount)\n\t\t\tbreak;\n\t\tvec3 dv=pos-shockwaves[i].xyz;float dd=sqrt(max(0.0,dot(dv,dv)-h*h))-shockwaves[i].w;\n\t\tfloat lw=dd>0.0?w*0.6:w*1.6;\n\t\tfloat f=0.0;\n\t\tif(abs(dd)<lw)\n\t\t\t{\n\t\t\tf=cos(dd/lw*1.5707963);\n\t\t\td+=sign(dd)*f*shockwaveColor[i].a*0.1;\n\t\t\tf*=f;\n\t\t\t}\n\t\tfloat d2=dd+w*1.2;\n\t\tif(abs(d2)<w*0.7)\n\t\t\t{\n\t\t\tfloat g=cos(d2/(w*0.7)*1.5707963);\n\t\t\td+=sign(d2)*g*shockwaveColor[i].a*0.04;\n\t\t\tf+=g*g*0.45;\n\t\t\t}\n\t\tfloat sp=fract(sin(dot(pos.xy,vec2(12.9898,78.233))+shockwaves[i].w*9.0)*43758.5453);\n\t\tf*=0.8+0.45*sp;\n\t\tif(dd<0.0&&shockwaves[i].w>0.0)\n\t\t\tf+=0.07*max(0.0,1.0+dd/max(shockwaves[i].w,1.0));\n\t\tc+=shockwaveColor[i].rgb*(f*shockwaveColor[i].a);\n\t\t}\n\tglow=min(c,vec3(1.0));\n\treturn d;\n\t}\n";
 
 		/* Assemble the fragment shader's main function: */
 		std::string fragmentMain="\
 			void main()\n\
-				{\n";
+				{\n\
+				/* Shockwave palette warp and glow share one pass over the shockwaves: */\n\
+				vec3 shockwaveGlowColor;\n\
+				float shockwaveWarpOffset=shockwaveFx(shockwaveCc,shockwaveGlowColor);\n";
 		
 		if(elevationColorMap!=0)
 			{
@@ -337,7 +286,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			/* Add height mapping code to the fragment shader's main function: */
 			fragmentMain+="\
 				/* Get the fragment's color from the height color map: */\n\
-				float hcmTC=heightColorMapTexCoord+shockwaveWarp(shockwaveCc);\n\
+				float hcmTC=heightColorMapTexCoord+shockwaveWarpOffset;\n\
 				vec4 baseColor=texture1D(heightColorMapSampler,hcmTC);\n\
 				\n";
 			}
@@ -492,7 +441,7 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 			}
 
 		/* Finish the fragment shader's main function: */
-		fragmentMain+="\t\t\t\tbaseColor.rgb+=shockwaveGlow(shockwaveCc);\n";
+		fragmentMain+="\t\t\t\tbaseColor.rgb+=shockwaveGlowColor;\n";
 		fragmentMain+="\
 			/* Assign the final color to the fragment: */\n\
 			gl_FragColor=baseColor;\n\
@@ -510,10 +459,10 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 		
 		/* Override the shader's number of uniform variables to avoid problems if variables aren't used in a specific external shader: */
 		/* Must cover the worst-case lockstep walk below (incl. crustSampler,
-		   5 Shadertoy uniforms, abyss creature uniforms, 6 abyss sprite uniforms,
+		   4 Shadertoy uniforms, abyss creature uniforms, 6 abyss sprite uniforms,
 		   the ambient-fish sprite rect, 2 gull-shadow uniforms, reactionSampler,
 		   three reaction color uniforms, physarumSampler, two physarum color uniforms). */
-		shader.setNumUniforms(56);
+		shader.setNumUniforms(55);
 		
 		/* Query common uniform variables: */
 		shader.setUniformLocation("depthSampler");
@@ -563,7 +512,6 @@ void SurfaceRenderer::updateSinglePassSurfaceShader(const GLLightTracker& lt,Sur
 				shader.setUniformLocation("shadertoyWaterGridSize");
 				shader.setUniformLocation("shadertoyOpacity");
 				shader.setUniformLocation("shadertoyBlendMode");
-				shader.setUniformLocation("shadertoyMaskParams");
 				}
 
 			/* Query the crust bloom overlay uniform (registered inside the water block, after the water uniforms): */
@@ -724,7 +672,7 @@ SurfaceRenderer::SurfaceRenderer(const DepthImageRenderer* sDepthImageRenderer)
 	 animationTime(0.0),
 	 numShockwaves(0),shockwaveRingWidth(3.0f),
 	 abyssEnabled(false),numCreatures(0),numFish(0),
-	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0),numGulls(0),abyssTurtleSlot(-1)
+	 abyssSpriteAtlas(0),abyssUseSprites(true),abyssSpriteWarned(false),numSprites(0),abyssTurtleSlot(-1)
 	{
 	for(int i=0;i<8;++i)
 		for(int j=0;j<4;++j)
@@ -847,8 +795,11 @@ void SurfaceRenderer::initContext(GLContextData& contextData) const
 
 void SurfaceRenderer::setDrawContourLines(bool newDrawContourLines)
 	{
-	drawContourLines=newDrawContourLines;
-	++surfaceSettingsVersion;
+	if(drawContourLines!=newDrawContourLines)
+		{
+		drawContourLines=newDrawContourLines;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setContourLineDistance(GLfloat newContourLineDistance)
@@ -869,8 +820,11 @@ void SurfaceRenderer::setElevationColorMap(ElevationColorMap* newElevationColorM
 
 void SurfaceRenderer::setDrawDippingBed(bool newDrawDippingBed)
 	{
-	drawDippingBed=newDrawDippingBed;
-	++surfaceSettingsVersion;
+	if(drawDippingBed!=newDrawDippingBed)
+		{
+		drawDippingBed=newDrawDippingBed;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setDippingBedPlane(const SurfaceRenderer::Plane& newDippingBedPlane)
@@ -907,26 +861,38 @@ void SurfaceRenderer::setDippingBedThickness(GLfloat newDippingBedThickness)
 
 void SurfaceRenderer::setIlluminate(bool newIlluminate)
 	{
-	illuminate=newIlluminate;
-	++surfaceSettingsVersion;
+	if(illuminate!=newIlluminate)
+		{
+		illuminate=newIlluminate;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setWaterTable(WaterTable2* newWaterTable)
 	{
-	waterTable=newWaterTable;
-	++surfaceSettingsVersion;
+	if(waterTable!=newWaterTable)
+		{
+		waterTable=newWaterTable;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setCrustField(CrustField* newCrustField)
 	{
-	crustField=newCrustField;
-	++surfaceSettingsVersion;
+	if(crustField!=newCrustField)
+		{
+		crustField=newCrustField;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setReactionField(ReactionField* newReactionField)
 	{
-	reactionField=newReactionField;
-	++surfaceSettingsVersion;
+	if(reactionField!=newReactionField)
+		{
+		reactionField=newReactionField;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setReactionColors(const GLfloat body[3],const GLfloat rim[3],const GLfloat accent[3])
@@ -953,8 +919,11 @@ void SurfaceRenderer::invertReactionColors(void)
 
 void SurfaceRenderer::setPhysarumField(PhysarumField* newPhysarumField)
 	{
-	physarumField=newPhysarumField;
-	++surfaceSettingsVersion;
+	if(physarumField!=newPhysarumField)
+		{
+		physarumField=newPhysarumField;
+		++surfaceSettingsVersion;
+		}
 	}
 
 void SurfaceRenderer::setShadertoyAdapter(ShadertoyAdapter* newShadertoyAdapter)
@@ -1021,14 +990,10 @@ void SurfaceRenderer::setTurtleSlot(int slot)
 	abyssTurtleSlot=slot;
 	}
 
-void SurfaceRenderer::setGulls(int count,const GLfloat (*positions)[4],const GLfloat (*rects)[4])
+void SurfaceRenderer::setGulls(int,const GLfloat (*positions)[4],const GLfloat (*rects)[4])
 	{
-	numGulls=count;
-	if(numGulls>3)
-		numGulls=3;
-	if(numGulls<0)
-		numGulls=0;
-	for(int i=0;i<numGulls;++i)
+	/* Always copy all 3 slots: the caller zeroes unused ones, so a falling count clears stale gulls: */
+	for(int i=0;i<3;++i)
 		for(int j=0;j<4;++j)
 			{
 			gullPositions[i][j]=positions[i][j];
@@ -1257,7 +1222,7 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 		/* Upload the Shadertoy overlay uniforms (matches registration after water uniforms and before gameplay overlays): */
 		if(shadertoyAdapter!=0)
 			{
-			dataItem->heightMapShader.uploadUniform(shadertoyAdapter->bindOutputTexture(contextData,textureTracker,true));
+			dataItem->heightMapShader.uploadUniform(shadertoyAdapter->bindOutputTexture(contextData,textureTracker));
 
 			GLfloat shadertoyWaterGridSize[2]=
 				{
@@ -1269,21 +1234,6 @@ void SurfaceRenderer::renderSinglePass(const SurfaceRenderer::Rect& viewport,con
 			const ShadertoyAdapter::Config& shadertoyConfig=shadertoyAdapter->getConfig();
 			dataItem->heightMapShader.uploadUniform(shadertoyAdapter->isEnabled()?shadertoyConfig.opacity:0.0f);
 			dataItem->heightMapShader.uploadUniform(GLint(shadertoyConfig.blendMode));
-
-			typedef ShadertoyAdapter::Config ShadertoyConfig;
-			enum
-				{
-				terrainMaskLowAvailable=sizeof(hasTerrainMaskLow<ShadertoyConfig>(0))==sizeof(char),
-				terrainMaskHighAvailable=sizeof(hasTerrainMaskHigh<ShadertoyConfig>(0))==sizeof(char)
-				};
-			GLfloat shadertoyMaskParams[4]=
-				{
-				ShadertoyTerrainMask<terrainMaskLowAvailable,terrainMaskHighAvailable>::low(shadertoyConfig),
-				ShadertoyTerrainMask<terrainMaskLowAvailable,terrainMaskHighAvailable>::high(shadertoyConfig),
-				0.0f,
-				0.0f
-				};
-			dataItem->heightMapShader.uploadUniform4v(1,shadertoyMaskParams);
 			}
 
 		/* Bind the crust bloom state texture (matches the crustSampler registration inside the water block): */

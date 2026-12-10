@@ -128,6 +128,7 @@ class Sim
 	std::vector<Vec2> agentPos; // numAgents positions, cell-space
 	std::vector<double> agentHeading; // numAgents headings, radians
 	std::vector<Node> nodes; // Currently active nodes (already capped)
+	std::vector<float> attraction; // width*height summed node attraction at each cell center; rebuilt by setNodes() (all zeros with no nodes)
 	std::uint64_t rngState; // xorshift64 state, seeded from config.rngSeed
 	double simTime; // Accumulated dt across all step() calls
 	double lastNodeChangeTime; // simTime at the last setNodes() call that actually changed the node list
@@ -139,7 +140,6 @@ class Sim
 	float sampleElevation(const float* elevation,int elevW,int elevH,double x,double y) const;
 	float sampleWater(const float* waterDepth,int waterW,int waterH,double x,double y) const;
 	float sampleReaction(const float* reactionSnapshot,int reactionW,int reactionH,double x,double y) const;
-	double senseNodeAttraction(double x,double y) const;
 
 	/* Constructors and destructors: */
 	public:

@@ -149,7 +149,6 @@ class AbyssGame
 		int    fightPartner; // index of the opponent during FIGHT/RESPAWN
 		float  wanderAngle;  // current wander-turn target (radians)
 		double wanderTimer;  // seconds until next wander direction change
-		float  hintX,hintY; // cached DIG_HINT position
 		float  spawnX,spawnY;// home spawn point (re-used on respawn)
 
 		/* Fight choreography (upgrade 1): cached orbit centre at fight start
@@ -176,10 +175,6 @@ class AbyssGame
 		float  stuckRefX,stuckRefY;
 		double stuckTimer;
 		int    stuckStrikes;
-
-		/* Dig-hint nose bump (upgrade 4): free-running phase accumulator that
-		   drives the small oscillation toward/away from the gap. */
-		float  bumpPhase;
 
 		/* Deep-Hunt ecosystem: whale hunt cadence + squid capture ink. */
 		double huntTimer;      // whale: seconds until the next dive-hunt
@@ -239,8 +234,6 @@ class AbyssGame
 	bool  pendingPing;
 	float pingX_,pingY_;
 
-	/* True when kraken positions have changed and navField needs recompute. */
-	bool navDirty;
 
 	/* False until the first population happened with a usable nav field;
 	   creatures placed before any terrain arrived are re-homed once. */
@@ -274,12 +267,6 @@ class AbyssGame
 	/* Find a spawn position in the deep basins (maximally distant navigable
 	   cell from all edges, or lowest elevation cell if terrain hint present). */
 	bool findDeepSpawn(NavField& navField,float& outX,float& outY);
-
-	/* Compute whale fighting strength: f(channel bottleneck + depth drop). */
-	float whaleStrength(int wIdx,NavField& navField) const;
-
-	/* Compute kraken fighting strength: f(lair depth + enclosure fraction). */
-	float krakenStrength(int kIdx,NavField& navField) const;
 
 	/* Resolve fight between whale wIdx and kraken kIdx.
 	   Kills one, schedules respawn for the other. */

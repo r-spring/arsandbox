@@ -7,11 +7,8 @@ world_reset
 send "colorMap Abyss.cpt"
 send "worldLabel The Abyss"
 water_profile 0.14 0.00 0.35 0.77 0.53 1.00 0.35 0.95 0.24 0.62 -0.03 0.04
-send "crust off"
 send "toy off"
-send "physarum off"
 send "abyss on"
-send "rd on"
 reaction_profile 0.08 0.04 0.16 0.75 0.65 1.00 0.55 0.80 1.00 "rdRegime custom 0.008 0.092 0.026 0.065 0.040 0.071" 8 0.035
 # color cycling is button-triggered, not a world default (2026-07-09):
 #send "colorCycle 5 30"

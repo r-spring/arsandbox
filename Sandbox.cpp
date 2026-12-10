@@ -307,16 +307,6 @@ void Sandbox::addWater(GLContextData& contextData) const
 		glPushAttrib(GL_ENABLE_BIT);
 		glDisable(GL_CULL_FACE);
 		
-		/* Create a local coordinate frame to render rain disks: */
-		Vector z=waterTable->getBaseTransform().inverseTransform(Vector(0,0,1));
-		Vector x=Geometry::normal(z);
-		Vector y=Geometry::cross(z,x);
-		x.normalize();
-		y.normalize();
-		
-		GLfloat rain=rainStrength/waterSpeed;
-		glVertexAttrib1fARB(1,rain);
-		
 		for(HandExtractor::HandList::const_iterator hIt=handExtractor->getLockedExtractedHands().begin();hIt!=handExtractor->getLockedExtractedHands().end();++hIt)
 			{
 			/* Render a rain disk approximating the hand: */
@@ -798,7 +788,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 heartsEnabled(true),heartsMinFists(4),heartsFistConfidence(0.55),heartsGroupRadius(14.0),heartsCenterRadius(25.0),heartsHoldSec(0.4),heartsCooldownSec(15.0),heartsDurationSec(12.0),heartsOpacity(0.9f),
 	 heartsHoldStartTime(-1.0),heartsLastFireTime(-1.0e30),heartsRestoreTime(0.0),heartsSavedEnabled(false),heartsSavedOpacity(0.0f),
 	 heartsMouseValid(false),heartsMouseX(0.0f),heartsMouseY(0.0f),waveRingWidth(3.0f),waveWaterStrength(0.0f),globalWaterRate(0.0f),
-	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),crustBloomCPU(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),crustBloomNextReadTime(0.0),crustBloomReady(false),
+	 physarumBathymetry(0),physarumWaterLevel(0),physarumWaterDepth(0),crustBloomCPU(0),physarumBathymetryReady(false),physarumNextReadbackTime(0.0),physarumTerrainChanged(false),crustBloomNextReadTime(0.0),crustBloomReady(false),physarumTexStale(true),physarumUpload(false),
 	 eggEngine(0),eggScanInterval(0.75),eggBathymetry(0),eggWaterLevel(0),eggWaterDepth(0),eggNextScanTime(0.0),eggGridsFresh(false),
 	 eggVolcanoRevertTime(0.0),eggFlatRevertTime(0.0),eggKrakenDespawnTime(0.0),eggPulseNextTime(0.0),eggPulseCount(0),
 	 eggPulseAx(0.0f),eggPulseAy(0.0f),eggPulseBx(0.0f),eggPulseBy(0.0f),
@@ -3368,18 +3358,14 @@ void Sandbox::frame(void)
 			crustBloomReady?crustBloomCPU:0,physarumCrustSuppress,
 			reactionSnapshot,reactionSnapW,reactionSnapH,physarumSenseWeight);
 		physarumTerrainChanged=false;
-		}
 
-	/* Re-detect basin nodes on a slow tick (basins don't need per-frame
-	   re-scanning - digging/filling happens on human timescales): */
-	if(physarumField!=0&&physarumField->isEnabled()&&physarumBathymetryReady)
-		{
+		/* Re-detect basin nodes on a slow tick (basins don't need per-frame
+		   re-scanning - digging/filling happens on human timescales): */
 		double now=Vrui::getApplicationTime();
 		if(now>=physarumNextNodeScanTime)
 			{
 			physarumNextNodeScanTime=now+0.5;
 
-			const Size& wts=waterTable->getSize();
 			std::vector<Physarum::Basin> basins=Physarum::findBasins(
 				physarumBathymetry,int(wts[0])-1,int(wts[1])-1,
 				float(physarumNodeDepthThreshold),/*minCellCount*/4);
@@ -3932,6 +3918,7 @@ void Sandbox::frame(void)
 						{
 						physarumField->setEnabled(false);
 						physarumField->clear();
+						physarumTexStale=true;
 						}
 
 					/* Disable and reset the abyss game, and tell every surface renderer to
@@ -4519,7 +4506,10 @@ void Sandbox::frame(void)
 					{
 					/* physarum on|off */
 					if(tokens.size()==2&&physarumField!=0)
+						{
 						physarumField->setEnabled(isToken(tokens[1],"on"));
+						physarumTexStale=true;
+						}
 					else if(tokens.size()!=2)
 						std::cerr<<"Wrong number of arguments for physarum control pipe command (expected on|off)"<<std::endl;
 					}
@@ -4527,6 +4517,7 @@ void Sandbox::frame(void)
 					{
 					if(physarumField!=0)
 						physarumField->clear();
+					physarumTexStale=true;
 					}
 				else if(isToken(tokens[0],"physarumSeed"))
 					{
@@ -4781,9 +4772,6 @@ void Sandbox::frame(void)
 			worldLabel->setForeground(GLColor<GLfloat,4>(pal[0],pal[1],pal[2],1.0f));
 			worldLabel->setBackground(GLColor<GLfloat,4>(pal[3],pal[4],pal[5],1.0f));
 			}
-
-		/* Keep frames coming so the color cycle animates even over a still scene: */
-		Vrui::scheduleUpdate(Vrui::getApplicationTime()+1.0/30.0);
 		}
 
 	if(frameRateTextField!=0&&Vrui::getWidgetManager()->isVisible(waterControlDialog))
@@ -4796,8 +4784,14 @@ void Sandbox::frame(void)
 	   requestUpdate() (paused, a recorded/synth stream has reached its end, or
 	   the source hardware stalls) -- otherwise Vrui's event loop blocks in
 	   select() with no timeout until an unrelated X event (e.g. mouse motion)
-	   wakes it, which looks like the whole application freezing solid: */
+	   wakes it, which looks like the whole application freezing solid
+	   (this also keeps the world-label color cycle animating): */
 	Vrui::scheduleUpdate(Vrui::getApplicationTime()+1.0/30.0);
+
+	/* Upload the slime texture in display() only when it can have changed: it is
+	   static while disabled, but needs one upload after a toggle or clear: */
+	physarumUpload=physarumField!=0&&(physarumField->isEnabled()||physarumTexStale);
+	physarumTexStale=false;
 	}
 
 void Sandbox::display(GLContextData& contextData) const
@@ -4905,7 +4899,7 @@ void Sandbox::display(GLContextData& contextData) const
 			crustField->runSteps(contextData,textureTracker,GLfloat(Vrui::getFrameTime()));
 
 		/* Throttled crust-bloom readback for crust->slime CPU suppression. */
-		if(crustField!=0&&physarumField!=0&&crustBloomCPU!=0)
+		if(crustField!=0&&physarumField!=0&&physarumField->isEnabled()&&crustBloomCPU!=0)
 			{
 			double now=Vrui::getApplicationTime();
 			if(now>=crustBloomNextReadTime)
@@ -4920,10 +4914,10 @@ void Sandbox::display(GLContextData& contextData) const
 
 		/* Advance the reaction-diffusion overlay (reads fresh bathymetry and water): */
 		if(reactionField!=0)
-			reactionField->runSteps(contextData,textureTracker);
+			reactionField->runSteps(contextData,textureTracker,physarumField!=0&&physarumField->isEnabled()&&physarumSenseWeight!=0.0); // CPU snapshot only feeds slime sensing
 
 		/* Upload the Physarum overlay's CPU-simulated trail state for this context: */
-		if(physarumField!=0)
+		if(physarumUpload)
 			physarumField->updateTexture(contextData);
 
 		/* Mark the water simulation state as up-to-date for this frame: */

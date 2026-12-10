@@ -165,6 +165,11 @@ def sent_commands(root: Path, script: Path) -> tuple[list[str], list[str]]:
             words = shlex_words(line)
             if not words:
                 continue
+            # A sourced sibling world script (e.g. alist sources default-world.sh) sends its commands first:
+            sourced = script.parent / words[-1].rsplit("/", 1)[-1]
+            if words[0] in {".", "source"} and sourced.name != "world-lib.sh" and sourced.is_file():
+                commands.extend(sent_commands(root, sourced)[0])
+                continue
             if words[0].startswith("#") or words[0] in {"set", ".", "source"}:
                 continue
             if "=" in words[0] and not words[0].startswith(("send=", "world_reset=")):

@@ -133,7 +133,6 @@ class SurfaceRenderer:public GLObject
 	GLfloat abyssSprBlend[7]; // A->B crossfade weight per creature (0..1)
 	GLfloat abyssSprDissolve[7]; // Dissolve weight per creature (1=solid, 0=gone)
 	GLfloat fishRects[24][4]; // Per-ambient-fish sprite atlas UV rect (u0,v0,u1,v1); single frame (no crossfade)
-	int numGulls; // Number of active circling-gull shadows (0..3)
 	int abyssTurtleSlot; // Fish slot carrying the beach turtle (-1 = none; darkness-gate exempt)
 	GLfloat gullPositions[3][4]; // xy=position (water-grid texel space), z=heading (radians), w=scale (water-grid cells)
 	GLfloat gullRects[3][4]; // Per-gull sprite atlas UV rect (u0,v0,u1,v1)

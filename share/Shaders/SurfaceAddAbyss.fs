@@ -90,20 +90,6 @@ vec2 rotateInv(in vec2 p, in float angle)
 	}
 
 /*--------------------------------------------------------------------
-  sdCapsule — signed distance to a 2-D line-segment capsule.
-    p  : query point (local frame, centred on the midpoint)
-    ax : half-extent along the long axis
-    r  : radius (perpendicular half-width)
-  Returns negative inside, 0 on the boundary, positive outside.
---------------------------------------------------------------------*/
-float sdCapsule(in vec2 p, in float ax, in float r)
-	{
-	float px = clamp(p.x, -ax, ax);
-	vec2  d  = p - vec2(px, 0.0);
-	return length(d) - r;
-	}
-
-/*--------------------------------------------------------------------
   sdEllipse — approximate signed distance to an axis-aligned ellipse
   centred at the origin (Quilez approximation, good for rx/ry < ~4).
     p  : query point
@@ -536,13 +522,6 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 		float trail    = tg * behind * glowParam * 0.6;
 		totalRim += rimColor * trail;
 
-		/* --- Per-creature activity/gait modulation ---
-		   Sway amplitude scales with glow (activity proxy): a lively,
-		   brightly-lit creature beats its tail harder.  Body roll is a slow
-		   sine that banks the silhouette by scaling its lateral half-width. */
-		float swayGain = 0.09 + 0.10 * glowParam;    /* 0.09..0.19 */
-		float rollW    = 1.0 + 0.14 * sin(waterAnimationTime * 0.8 + animPhase);
-
 		/* ---- SPRITE PATH ----
 		   Bitmap flipbook drawn in place of the SDF silhouette below.
 		   Reuse lp (creature-local, heading+scale applied): the [-1,1]
@@ -578,6 +557,13 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 				}
 			continue;                          /* skip the SDF silhouette below */
 			}
+
+		/* --- Per-creature activity/gait modulation ---
+		   Sway amplitude scales with glow (activity proxy): a lively,
+		   brightly-lit creature beats its tail harder.  Body roll is a slow
+		   sine that banks the silhouette by scaling its lateral half-width. */
+		float swayGain = 0.09 + 0.10 * glowParam;    /* 0.09..0.19 */
+		float rollW    = 1.0 + 0.14 * sin(waterAnimationTime * 0.8 + animPhase);
 
 		/* Evaluate the appropriate SDF in body-unit space. Squid ingest uses
 		   a true SDF coordinate shrink, then a front-biased dissolve below so
@@ -800,6 +786,11 @@ void addAbyssColor(in vec2 fragWaterTexCoord, inout vec4 baseColor)
 			vec4  gPos   = abyssGullPos[gi];
 			float gScale = gPos.w;
 			vec2  gDelta = fragWaterTexCoord - gPos.xy;
+			/* Cheap reject: the sprite box is |local|<=gScale on both axes,
+			   so nothing beyond the box diagonal (gScale*sqrt(2)) is visible;
+			   also culls the zeroed (scale 0) inactive slots. */
+			if(dot(gDelta, gDelta) > 2.0 * gScale * gScale)
+				continue;
 			/* Same rotate-by-heading math as creatures (+X = heading). */
 			vec2  glp    = rotateInv(gDelta, gPos.z) / gScale;
 			vec2  gUV    = vec2(0.5 + 0.5 * glp.x, 0.5 - 0.5 * glp.y);

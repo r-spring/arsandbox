@@ -9,9 +9,6 @@ send "worldLabel Arctic Crystal"
 water_profile 0.00 0.24 0.71 1.00 0.81 0.35 0.45 0.93 0.12 0.10 -0.02 0.06
 send "crust on"
 send "toy off"
-send "physarum off"
-send "abyss off"
-send "rd on"
 reaction_profile 0.16 0.34 0.48 0.60 0.95 1.00 0.45 1.00 0.75 "rdRegime custom 0.009 0.091 0.033 0.067 0.048 0.070" 8 0.035
 # color cycling is button-triggered, not a world default (2026-07-09):
 #send "colorCycle 9 30"

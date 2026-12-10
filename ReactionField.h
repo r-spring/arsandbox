@@ -139,7 +139,7 @@ class ReactionField:public GLObject
 	void seedRandom(GLfloat radius=4.0f); // Requests a seed stamp at a random grid spot (with a border margin); shared by the rdSeed pipe verb, the random-seed key, and the auto-seeder
 	void seedRandom(int count,GLfloat radius); // Requests multiple random seed stamps, clamped to the pending-seed ring
 	void reset(void); // Requests that the reaction state be cleared on the next step
-	void runSteps(GLContextData& contextData,TextureTracker& textureTracker) const; // Advances the reaction simulation; no-op if disabled
+	void runSteps(GLContextData& contextData,TextureTracker& textureTracker,bool wantSnapshot) const; // Advances the reaction simulation; no-op if disabled. wantSnapshot: refresh the CPU snapshot (a GPU stall) on its cadence
 	GLint bindStateTexture(GLContextData& contextData,TextureTracker& textureTracker,bool linearSampling) const; // Binds the current state texture to the next available texture unit; returns the used unit's index
 	};
 

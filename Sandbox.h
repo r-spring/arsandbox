@@ -396,6 +396,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	mutable bool physarumTerrainChanged; // True for the one step() following a fresh Physarum readback, so Sim can rebuild its cached walkability mask only when terrain actually changed; mutable because display() (const) is where a fresh readback is detected and this flag gets set
 	mutable double crustBloomNextReadTime; // Wall-clock time of the next throttled crust bloom readback
 	mutable bool crustBloomReady; // True once crustBloomCPU holds valid data
+	bool physarumTexStale,physarumUpload; // Slime texture changed while disabled (toggle/clear); upload it in display() this frame
 	/* Easter-egg trigger watcher (pure-logic engine in EggTriggers.h; real visual payoffs -
 	   waterless shockwave ring, crust ember band, reaction-diffusion seeds, slow color-cycle,
 	   kraken cameo - all auto-reverting on a cached-state timer; no path ever adds water): */

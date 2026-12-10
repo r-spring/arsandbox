@@ -13,10 +13,6 @@ send "colorMap VanillaTopo.cpt"
 send "colorCycle 0"
 send "worldLabel Vanilla"
 water_profile 0.0 0.0 1.0 1.0 1.0 1.0 1.0 0.0078125 0.0 0.0 0.0 0.125
-send "crust off"
-send "physarum off"
-send "abyss off"
-send "rd off"
 # Reaction overlay stays off; restore its shader-default hues anyway so a
 # later manual "rd on" shows the stock palette:
 send "rdColor 0.5 0.45 0.6 0.9 0.8 0.4 0.3 0.8 0.7"

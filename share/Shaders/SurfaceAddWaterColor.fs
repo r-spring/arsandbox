@@ -120,22 +120,6 @@ float snoise(vec3 v)
                                 dot(p2,x2), dot(p3,x3) ) );
   }
 
-/**********************************************************
-Helper function to calculate turbulence, i.e., 1/f |noise|:
-**********************************************************/
-
-float turb(in vec3 pos)
-	{
-	float result=0.0;
-	result+=abs(snoise(pos));
-	result+=abs(snoise(pos*2.0)/2.0);
-	result+=abs(snoise(pos*4.0)/4.0);
-	result+=abs(snoise(pos*8.0)/8.0);
-	result+=abs(snoise(pos*16.0)/16.0);
-	result+=abs(snoise(pos*32.0)/32.0);
-	return result;
-	}
-
 /**********************
 Water shading function:
 **********************/
@@ -168,9 +152,8 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 	#else
 	float b=texture2DRect(bathymetrySampler,vec2(waterTexCoord.x-0.5,waterTexCoord.y-0.5)).r;
 	#endif
-	/* Fetch the full water quantity (r = water surface height w, gb = partial discharges hu,hv): */
-	vec3 quantity=texture2DRect(quantitySampler,waterTexCoord).rgb;
-	float waterLevel=quantity.r-b;
+	/* Fetch the water surface height w (r channel of the water quantity): */
+	float waterLevel=texture2DRect(quantitySampler,waterTexCoord).r-b;
 	
 	/* Retrieve the snow height above this fragment: */
 	float snowLevel=texture2DRect(snowSampler,waterTexCoord).r;
@@ -200,7 +183,6 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		{
 		/* Calculate the water color: */
 		// float colorW=max(snoise(vec3(fragCoord*0.05,waterAnimationTime*0.25)),0.0); // Simple noise function
-		// float colorW=max(turb(vec3(fragCoord*0.05,waterAnimationTime*0.25)),0.0); // Turbulence noise
 		
 		vec3 wn=normalize(vec3((texture2DRect(quantitySampler,vec2(waterTexCoord.x-1.0,waterTexCoord.y)).r-
 		                        texture2DRect(quantitySampler,vec2(waterTexCoord.x+1.0,waterTexCoord.y)).r)*waterCellSize.y,
@@ -209,8 +191,8 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		                       2.0*waterCellSize.x*waterCellSize.y));
 		float specular=pow(dot(wn,normalize(vec3(0.075,0.075,1.0))),100.0);
 
-		/* Effective water color / specular, possibly modified by the effects below.
-		   Both effects are exact no-ops when inactive (still water, non-red waterColor). */
+		/* Effective water color / specular, possibly modified by the lava effect below
+		   (an exact no-op for a non-red waterColor). */
 		vec3 effectiveWaterColor=waterColor;
 		float effectiveSpecular=specular;
 
@@ -219,54 +201,6 @@ void addWaterColor(in vec2 fragCoord,inout vec4 baseColor)
 		water into lava mode. Derived purely from existing uniforms.
 		*******************************************************************/
 		float lavaness=smoothstep(0.15,0.35,waterColor.r-max(waterColor.g,waterColor.b));
-
-		/*******************************************************************
-		Feature 1: Bioluminescent Wake - moving water glows toward the
-		reflection color; still water keeps the configured waterColor.
-		*******************************************************************/
-		/* Convert the flow flux (hu,hv) to velocity with a safe divide: */
-		float depth=max(waterLevel,0.05);
-		vec2 vel=quantity.gb/depth;
-		float speed=length(vel);
-		/* TUNE: glow ramps in between speed 2.0 (start) and 12.0 (full): */
-		float flowGlow=smoothstep(2.0,12.0,speed);
-		/* Fade the glow at the wet/dry boundary so thin films don't flicker: */
-		flowGlow*=smoothstep(0.0,0.3,waterLevel);
-		/* Lava must not glow like bioluminescence: */
-		flowGlow*=1.0-lavaness;
-		/* TUNE master switch: 0.0 = bioluminescent wake OFF, 1.0 = on. */
-		const float wakeEnabled=0.0;
-		flowGlow*=wakeEnabled;
-		if(flowGlow>0.0)
-			{
-			/* Coarse sparkle octave: base shimmer tied to flow direction.
-			   At high speed, shear the sample coords along the flow to
-			   create streaky foam elongated in the velocity direction.
-			   TUNE: 0.25 = spatial scale, 1.5 = shimmer speed. */
-			float speedNorm=clamp(speed/12.0,0.0,1.0);
-			vec2 flowDir=(speed>0.01) ? vel/speed : vec2(1.0,0.0);
-			/* Shear: project coords onto flow direction scaled by speed.
-			   At low speed shearAmt~0 (round cells); high speed~1.8 (streaks). */
-			float shearAmt=speedNorm*1.8;
-			vec2 shearCoord=waterTexCoord+flowDir*dot(waterTexCoord,flowDir)*shearAmt;
-			float sparkleCoarse=snoise(vec3(shearCoord*0.25,waterAnimationTime*1.5))*0.5+0.5;
-
-			/* Fine sparkle octave: smaller cells, faster twinkle (1 extra snoise).
-			   TUNE: 0.6 = fine spatial scale, 3.2 = faster twinkle speed. */
-			float sparkleFine=snoise(vec3(waterTexCoord*0.6,waterAnimationTime*3.2))*0.5+0.5;
-
-			/* Blend fine over coarse; weight fine more at higher speed for fizzing foam: */
-			float sparkle=mix(sparkleCoarse,sparkleFine,speedNorm*0.5);
-
-			/* Speed-hue shift: slow flow keeps reflection color;
-			   high speed whitens toward a hot bright core.
-			   TUNE: 0.6/0.9 = speed range where hue bleaches. */
-			float whitenT=smoothstep(0.6,0.9,speedNorm);
-			vec3 glowTarget=mix(waterReflectionColor,vec3(1.0),whitenT);
-
-			/* Brighten the water toward the glow color: */
-			effectiveWaterColor=mix(effectiveWaterColor,glowTarget,flowGlow*(0.6+0.4*sparkle));
-			}
 
 		/*******************************************************************
 		Feature 2: Living Lava - dark crust with incandescent cracks,

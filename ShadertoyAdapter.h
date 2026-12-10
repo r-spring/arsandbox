@@ -162,7 +162,7 @@ class ShadertoyAdapter:public GLObject
 	void noteClick(float x,float y);
 	void holdPreviousMouse(void);
 	void renderFrame(GLContextData& contextData,TextureTracker& textureTracker,double appTime,float frameTime) const;
-	GLint bindOutputTexture(GLContextData& contextData,TextureTracker& textureTracker,bool linearSampling) const;
+	GLint bindOutputTexture(GLContextData& contextData,TextureTracker& textureTracker) const;
 	const Config& getConfig(void) const
 		{
 		return config;

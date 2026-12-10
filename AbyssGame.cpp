@@ -60,7 +60,6 @@ static const float FIGHT_FLASH_FREQ      = 4.0f;  // Hz; fightFlash pulse freque
 static const float RESPAWN_DELAY         = 5.0f;  // seconds before loser respawns
 static const float WANDER_TURN_INTERVAL  = 2.5f;  // seconds between wander direction changes
 static const float WANDER_TURN_RANGE     = 0.8f;  // radians, half-range of random turn
-static const float DIG_HINT_GLOW         = 0.7f;  // glow intensity when in DIG_HINT state
 static const float REVEALED_GLOW         = 0.85f; // glow intensity when kraken is REVEALED
 static const float FIGHT_GLOW            = 1.0f;  // glow during FIGHT
 static const float WANDER_GLOW           = 0.4f;  // baseline glow when wandering (bright enough to read over water)
@@ -71,16 +70,6 @@ static const float WHALE_TELEGRAPH_DURATION = 1.5f; // seconds of surface spout 
 static const float SQUID_INK_DURATION       = 1.5f; // seconds the capture ink-puff lingers
 static const float WHALE_MANUAL_SPEED       = 7.0f; // nav-cells/s while joystick-steered
 static const float WHALE_MANUAL_HOLD        = 1.2f; // seconds of manual control per whaleControl command
-
-/* Fight formula weights: */
-static const float WHALE_BOTTLENECK_WEIGHT = 0.5f;  // contribution of channel bottleneck
-static const float WHALE_DEPTH_WEIGHT      = 0.5f;  // contribution of descent depth drop
-static const float KRAKEN_DEPTH_WEIGHT     = 0.6f;  // contribution of lair depth
-static const float KRAKEN_ENCLOSURE_WEIGHT = 0.4f;  // contribution of lair enclosure
-static const float FIGHT_RNG_SCALE         = 0.3f;  // max drama-RNG additive to loser score
-
-/* Enclosure scan radius around kraken lair (nav cells): */
-static const int   ENCLOSURE_RADIUS        = 3;
 
 /* ---- Fight choreography (upgrade 1) ---- */
 static const float FIGHT_ORBIT_RADIUS      = 1.5f;  // nav-cells; circling-duel orbit radius
@@ -122,10 +111,6 @@ static const float KRAKEN_FLARE_DURATION   = 0.8f;  // seconds; length of a tent
 static const float KRAKEN_FLARE_GLOW_PEAK  = 0.8f;  // peak glow during a tentacle flare
 static const float KRAKEN_FLARE_GLOW_BASE  = 0.45f; // baseline lurk glow (bright enough the squid school reads clearly in the deep)
 
-/* ---- Dig-hint nose bump (upgrade 4) ---- */
-static const float DIG_BUMP_PERIOD         = 2.0f;  // seconds per nudge-and-recoil cycle
-static const float DIG_BUMP_AMOUNT         = 1.0f;  // nav-cells; peak nudge toward the gap
-
 /* Shared pi constants (file scope; the per-function TWO_PI locals below
    pre-date this and are left untouched to keep diffs local). */
 static const float ABYSS_PI     = 3.14159265358979f;
@@ -146,7 +131,7 @@ AbyssGame::AbyssGame(unsigned int randomSeed)
 	 rng(randomSeed),
 	 hintW(0),hintH(0),
 	 pendingPing(false),pingX_(0.0f),pingY_(0.0f),
-	 navDirty(true),spawnsValid(false)
+	 spawnsValid(false)
 	{
 	}
 
@@ -468,14 +453,11 @@ void AbyssGame::initWhale(int index,NavField& navField)
 	p.stuckStrikes=0;
 	p.eatTimer=15.0+double(std::rand()%20);
 	p.strikeTimer=0.0;
-	p.hintX=0.0f;
-	p.hintY=0.0f;
 	p.orbitCx=0.0f;
 	p.orbitCy=0.0f;
 	p.orbitAngle=0.0f;
 	p.victoryTimer=0.0;
 	p.microActive =0.0;
-	p.bumpPhase   =0.0f;
 
 	std::uniform_real_distribution<float> angleDist(0.0f,
 	    2.0f*3.14159265358979f);
@@ -560,14 +542,11 @@ void AbyssGame::initKraken(int index,NavField& navField)
 	p.stuckStrikes=0;
 	p.eatTimer=15.0+double(std::rand()%20);
 	p.strikeTimer=0.0;
-	p.hintX=0.0f;
-	p.hintY=0.0f;
 	p.orbitCx=0.0f;
 	p.orbitCy=0.0f;
 	p.orbitAngle=0.0f;
 	p.victoryTimer=0.0;
 	p.microActive =0.0;
-	p.bumpPhase   =0.0f;
 
 	std::uniform_real_distribution<float> angleDist(0.0f,
 	    2.0f*3.14159265358979f);
@@ -826,119 +805,6 @@ void AbyssGame::updateFish(double dt,NavField& navField)
 		f.heading=std::atan2(fp.vy,fp.vx);
 		f.animPhase+=static_cast<float>(dt)*(5.0f+3.0f*v/FISH_SPEED);
 		}
-	}
-
-/* ---------------------------------------------------------------
-   Fight strength heuristics
-   --------------------------------------------------------------- */
-
-float AbyssGame::whaleStrength(int wIdx,NavField& navField) const
-	{
-	/* Estimate channel bottleneck width by counting navigable cells in a
-	   small cross-shaped sample around the whale's current position and
-	   comparing the minimum channel count across cardinal axes.
-	   Normalise to [0..1] over expected range 1..5 cells. */
-	float wx=creatures[wIdx].x;
-	float wy=creatures[wIdx].y;
-
-	int navW=navField.getWidth();
-	int navH=navField.getHeight();
-
-	/* Count navigable cells in each cardinal direction up to 5 steps. */
-	int minCount=5;
-	static const int axDx[4]={ 1,-1, 0, 0};
-	static const int axDy[4]={ 0, 0, 1,-1};
-	for(int ax=0;ax<4;++ax)
-		{
-		int cnt=0;
-		for(int step=1;step<=5;++step)
-			{
-			float tx=wx+static_cast<float>(axDx[ax]*step);
-			float ty=wy+static_cast<float>(axDy[ax]*step);
-			if(tx<0||tx>=static_cast<float>(navW)) break;
-			if(ty<0||ty>=static_cast<float>(navH)) break;
-			if(!navField.isNavigable(tx,ty)) break;
-			++cnt;
-			}
-		if(cnt<minCount) minCount=cnt;
-		}
-	float bottleneck=static_cast<float>(minCount)/5.0f; // 0..1
-
-	/* Descent quality: NavField distance at whale position (higher = whale
-	   navigated a longer path, meaning deeper penetration). Normalise over
-	   half the nav diagonal. */
-	float d=navField.getDistance(wx,wy);
-	float navDiag=std::sqrt(static_cast<float>(
-	    navField.getWidth()*navField.getWidth()+
-	    navField.getHeight()*navField.getHeight()));
-	float descent=(d>0.0f)?(d/(navDiag*0.5f)):0.0f;
-	if(descent>1.0f) descent=1.0f;
-
-	return WHALE_BOTTLENECK_WEIGHT*bottleneck + WHALE_DEPTH_WEIGHT*descent;
-	}
-
-float AbyssGame::krakenStrength(int kIdx,NavField& navField) const
-	{
-	float kx=creatures[kIdx].x;
-	float ky=creatures[kIdx].y;
-
-	/* Lair depth: NavField reports distance from krakens; a kraken at
-	   distance 0 is a source (itself).  Use terrain hint elevation if
-	   available; otherwise proxy via max distance of any neighbour cell
-	   (deeper basins have higher surrounding distances — inverted proxy). */
-	float depthScore=0.0f;
-	if(!terrainHint.empty()&&hintW>0&&hintH>0)
-		{
-		float scaleX=static_cast<float>(hintW)/static_cast<float>(navField.getWidth());
-		float scaleY=static_cast<float>(hintH)/static_cast<float>(navField.getHeight());
-		int hx=static_cast<int>(kx*scaleX);
-		int hy=static_cast<int>(ky*scaleY);
-		if(hx>=hintW) hx=hintW-1;
-		if(hy>=hintH) hy=hintH-1;
-		if(hx<0) hx=0;
-		if(hy<0) hy=0;
-		float elev=terrainHint[hy*hintW+hx];
-		/* Lower elevation = deeper = stronger; normalise over [-40..0] cm range. */
-		depthScore=(elev< -40.0f)?1.0f:(elev>0.0f?0.0f:(-elev/40.0f));
-		}
-	else
-		{
-		/* Proxy: average distance of navigable neighbours — large = deep basin. */
-		float sum=0.0f; int cnt=0;
-		static const int dxOff[4]={ 1,-1, 0, 0};
-		static const int dyOff[4]={ 0, 0, 1,-1};
-		for(int k=0;k<4;++k)
-			{
-			float nx=kx+static_cast<float>(dxOff[k]);
-			float ny=ky+static_cast<float>(dyOff[k]);
-			float nd=navField.getDistance(nx,ny);
-			if(nd>0.0f) { sum+=nd; ++cnt; }
-			}
-		float navDiag=std::sqrt(static_cast<float>(
-		    navField.getWidth()*navField.getWidth()+
-		    navField.getHeight()*navField.getHeight()));
-		depthScore=(cnt>0)?(sum/cnt)/(navDiag*0.3f):0.0f;
-		if(depthScore>1.0f) depthScore=1.0f;
-		}
-
-	/* Enclosure: fraction of cells within ENCLOSURE_RADIUS that are
-	   non-navigable (sand walls around the lair make the kraken stronger). */
-	int totalCells=0,nonNavCells=0;
-	for(int dy=-ENCLOSURE_RADIUS;dy<=ENCLOSURE_RADIUS;++dy)
-		for(int dx=-ENCLOSURE_RADIUS;dx<=ENCLOSURE_RADIUS;++dx)
-			{
-			if(dx==0&&dy==0) continue;
-			float nx=kx+static_cast<float>(dx);
-			float ny=ky+static_cast<float>(dy);
-			if(nx<0||nx>=static_cast<float>(navField.getWidth())) continue;
-			if(ny<0||ny>=static_cast<float>(navField.getHeight())) continue;
-			++totalCells;
-			if(!navField.isNavigable(nx,ny)) ++nonNavCells;
-			}
-	float enclosure=(totalCells>0)?(static_cast<float>(nonNavCells)/
-	    static_cast<float>(totalCells)):0.0f;
-
-	return KRAKEN_DEPTH_WEIGHT*depthScore + KRAKEN_ENCLOSURE_WEIGHT*enclosure;
 	}
 
 /* ---------------------------------------------------------------
@@ -1744,70 +1610,6 @@ void AbyssGame::updateWhale(int i,double dt,NavField& navField)
 			return;
 			}
 
-		case WHALE_DIG_HINT:
-			{
-			/* Check whether a path has opened. */
-			if(navField.getDistance(c.x,c.y)>=0.0f)
-				{
-				c.state=WHALE_DESCEND;
-				c.glow =DESCEND_GLOW;
-				return;
-				}
-
-			/* Pulse glow to attract attention (animPhase accumulates over
-			   time below; dt alone would be a constant, not a pulse). */
-			float pulse=0.5f+0.5f*std::sin(c.animPhase*5.0f);
-			c.glow=DIG_HINT_GLOW*(0.7f+0.3f*pulse);
-
-			/* Direction toward the gap (unit vector). */
-			float dx=p.hintX-c.x;
-			float dy=p.hintY-c.y;
-			float d2=dx*dx+dy*dy;
-			float ux=1.0f,uy=0.0f;
-			if(d2>1.0e-6f)
-				{
-				float d=std::sqrt(d2);
-				ux=dx/d;
-				uy=dy/d;
-				c.heading=std::atan2(dy,dx);
-				}
-
-			/* Nose bump (upgrade 4): oscillate ~DIG_BUMP_AMOUNT cells along the
-			   gap direction with period DIG_BUMP_PERIOD, so the whale visibly
-			   nudges toward the gap and recoils — 'trying to dig'. Drive it by
-			   the phase derivative (velocity) so no anchor point is needed:
-			   x(t)=A*sin(w t)  =>  dx/dt = A*w*cos(w t). */
-			float omega=ABYSS_TWO_PI/DIG_BUMP_PERIOD;
-			p.bumpPhase+=omega*static_cast<float>(dt);
-			while(p.bumpPhase>ABYSS_TWO_PI) p.bumpPhase-=ABYSS_TWO_PI;
-			float bumpVel=DIG_BUMP_AMOUNT*omega*std::cos(p.bumpPhase);
-			float nx=c.x+ux*bumpVel*static_cast<float>(dt);
-			float ny=c.y+uy*bumpVel*static_cast<float>(dt);
-			/* Clamp to grid; the bump may cross the non-navigable gap edge like
-			   a nose poking at sand, so navigability is relaxed here. */
-			float maxX=static_cast<float>(navField.getWidth() -1);
-			float maxY=static_cast<float>(navField.getHeight()-1);
-			if(nx<0.0f) nx=0.0f;
-			if(nx>maxX) nx=maxX;
-			if(ny<0.0f) ny=0.0f;
-			if(ny>maxY) ny=maxY;
-			c.x=nx;
-			c.y=ny;
-
-			/* Periodically refresh hint. */
-			p.wanderTimer-=dt;
-			if(p.wanderTimer<=0.0)
-				{
-				float hx=c.x,hy=c.y;
-				navField.findNearestGap(c.x,c.y,hx,hy);
-				p.hintX=hx;
-				p.hintY=hy;
-				p.wanderTimer=2.0;
-				}
-			c.animPhase+=WHALE_SPEED_WANDER*0.3f*static_cast<float>(dt);
-			return;
-			}
-
 		case WHALE_ENGAGE:
 			{
 			/* Validate partner still alive. */
@@ -1975,7 +1777,6 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 				c.glow =0.1f;
 				c.fightFlash=0.0f;
 				c.state=KRAKEN_LURK;
-				navDirty=true; // kraken moved, nav needs recompute
 				}
 			return;
 			}
@@ -2026,7 +1827,6 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 					{
 					c.x=rx;
 					c.y=ry;
-					navDirty=true;
 						}
 					}
 
@@ -2038,34 +1838,6 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 					c.animPhase+=KRAKEN_SPEED_DRIFT*0.15f*static_cast<float>(dt);
 					return;
 					}
-
-				/* Victory lap (upgrade 2): a just-won kraken circles tightly and
-				   brightly for VICTORY_DURATION before sinking back to lurking.
-			   Runs before the reveal/drift logic so it isn't interrupted. */
-			if(p.victoryTimer>0.0)
-				{
-				p.victoryTimer-=dt;
-				c.heading+=VICTORY_TURN_RATE*static_cast<float>(dt);
-				while(c.heading> 3.14159265f) c.heading-=TWO_PI;
-				while(c.heading<-3.14159265f) c.heading+=TWO_PI;
-				float vspeed=VICTORY_SPEED;
-				float vnx=c.x+std::cos(c.heading)*vspeed*static_cast<float>(dt);
-				float vny=c.y+std::sin(c.heading)*vspeed*static_cast<float>(dt);
-				float vmaxX=static_cast<float>(navField.getWidth() -1);
-				float vmaxY=static_cast<float>(navField.getHeight()-1);
-				if(vnx<0.0f) vnx=0.0f;
-				if(vnx>vmaxX) vnx=vmaxX;
-				if(vny<0.0f) vny=0.0f;
-				if(vny>vmaxY) vny=vmaxY;
-				bool vmoved=(vnx!=c.x||vny!=c.y);
-				c.x=vnx;
-				c.y=vny;
-				if(vmoved) navDirty=true; // kraken moved, nav needs recompute
-				c.animPhase+=vspeed*static_cast<float>(dt);
-				c.glow=VICTORY_GLOW;
-				c.fightFlash=0.0f;
-				return;
-				}
 
 			/* Check whether any whale is nearby to REVEAL. */
 			bool anyNearby=false;
@@ -2244,10 +2016,8 @@ void AbyssGame::updateKraken(int i,double dt,NavField& navField)
 			if(navField.isNavigable(nx,ny)||
 			   !navField.isNavigable(c.x,c.y))
 				{
-				bool moved=(nx!=c.x||ny!=c.y);
 				c.x=nx;
 				c.y=ny;
-				if(moved) navDirty=true;
 				}
 			if(kick>0.0f)
 				{
@@ -2275,7 +2045,6 @@ void AbyssGame::reset(void)
 	fish.clear();
 	fishPriv.clear();
 	pendingPing=false;
-	navDirty=true;
 	}
 
 void AbyssGame::update(double timeStep,NavField& navField)
@@ -2467,7 +2236,6 @@ void AbyssGame::update(double timeStep,NavField& navField)
 		lastSrcCells.swap(srcCells);
 		}
 	navField.recompute(); // no-op unless sources or terrain marked it dirty
-	navDirty=false;
 	}
 
 	/* Manual-control hold decays each frame; when it reaches 0 the whale reverts
@@ -2551,7 +2319,6 @@ void AbyssGame::spawnKraken(void)
 	if(total<maxCreatures)
 		{
 		++numKrakens;
-		navDirty=true;
 		}
 	else
 		{

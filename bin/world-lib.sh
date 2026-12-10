@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 export PIPE="$SCRIPT_DIR/pipe.fifo"
 
+# Commands are queued and written to the pipe in ONE write when the script
+# exits: the app reads many lines per frame, so the old per-command 0.12 s
+# sleeps made every world switch take ~3 s and show half-built worlds.
+CMDS=""
 send() {
+	CMDS+="$*"$'\n'
+}
+
+flush() {
+	[ -n "$CMDS" ] || return 0
 	if [ ! -p "$PIPE" ]; then
 		echo "Control pipe not found: $PIPE"
 		echo "Start the sandbox first, e.g.:  cd \"$SCRIPT_DIR\" && ./SARndbox -uhm -fpv -cp pipe.fifo"
 		exit 1
 	fi
-	timeout 1 bash -c 'printf "%s\n" "$1" > "$PIPE"' _ "$*" 2>/dev/null \
-		|| echo "  (warning: could not send '$*' within 1s - is the sandbox running?)"
-	sleep 0.12
+	timeout 1 bash -c 'printf "%s" "$1" > "$PIPE"' _ "$CMDS" 2>/dev/null \
+		|| echo "  (warning: could not send world commands within 1s - is the sandbox running?)"
+	CMDS=""
 }
+trap flush EXIT
 
 world_reset() {
 	send "worldReset"

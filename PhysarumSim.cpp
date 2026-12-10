@@ -125,11 +125,8 @@ void diffuseAndDecay(float* density,float* scratch,int w,int h,double diffusePer
 	if(w<=0||h<=0)
 		return;
 
-	double blend=diffusePerSecond*dt;
-	if(blend<0.0) blend=0.0;
-	if(blend>1.0) blend=1.0;
-	double decayFactor=1.0-decayPerSecond*dt;
-	if(decayFactor<0.0) decayFactor=0.0;
+	float blend=float(std::min(std::max(diffusePerSecond*dt,0.0),1.0));
+	float decayFactor=float(std::max(1.0-decayPerSecond*dt,0.0));
 
 	std::copy(density,density+std::size_t(w)*std::size_t(h),scratch);
 	const float* src=scratch;
@@ -138,16 +135,21 @@ void diffuseAndDecay(float* density,float* scratch,int w,int h,double diffusePer
 		for(int x=0;x<w;++x)
 			{
 			std::size_t idx=std::size_t(y)*std::size_t(w)+std::size_t(x);
-			double sum=0.0;
+			float s=src[idx],sum=0.0f;
 			int n=0;
-			if(x>0)   { sum+=double(src[idx-1]); ++n; }
-			if(x<w-1) { sum+=double(src[idx+1]); ++n; }
-			if(y>0)   { sum+=double(src[idx-std::size_t(w)]); ++n; }
-			if(y<h-1) { sum+=double(src[idx+std::size_t(w)]); ++n; }
-			double neighborAvg=n>0?sum/double(n):double(src[idx]);
-			double blended=double(src[idx])*(1.0-blend)+neighborAvg*blend;
-			density[idx]=float(blended*decayFactor);
+			if(x>0)   { sum+=src[idx-1]; ++n; }
+			if(x<w-1) { sum+=src[idx+1]; ++n; }
+			if(y>0)   { sum+=src[idx-std::size_t(w)]; ++n; }
+			if(y<h-1) { sum+=src[idx+std::size_t(w)]; ++n; }
+			float neighborAvg=n>0?sum/float(n):s; // n==0 only on a 1x1 grid
+			density[idx]=(s+(neighborAvg-s)*blend)*decayFactor;
 			}
+	}
+
+static inline float agedValue(float age,float density,double settledThreshold,double growPerSecond,double decayPerSecond,double dt) // One cell of updateAge(); shared with Sim::step's fused age/mask pass
+	{
+	double a=double(age)+(double(density)>=settledThreshold?growPerSecond*dt:-decayPerSecond*dt);
+	return float(std::min(std::max(a,0.0),1.0));
 	}
 
 void updateAge(float* age,const float* density,int w,int h,double settledThreshold,double growPerSecond,double decayPerSecond,double dt)
@@ -156,16 +158,7 @@ void updateAge(float* age,const float* density,int w,int h,double settledThresho
 		return;
 
 	for(std::size_t idx=0;idx<std::size_t(w)*std::size_t(h);++idx)
-		{
-		double a=double(age[idx]);
-		if(double(density[idx])>=settledThreshold)
-			a+=growPerSecond*dt;
-		else
-			a-=decayPerSecond*dt;
-		if(a<0.0) a=0.0;
-		if(a>1.0) a=1.0;
-		age[idx]=float(a);
-		}
+		age[idx]=agedValue(age[idx],density[idx],settledThreshold,growPerSecond,decayPerSecond,dt);
 	}
 
 double steerHeading(double centerSense,double leftSense,double rightSense,double currentHeading,double turnRatePerSecond,double dt)
@@ -190,6 +183,7 @@ Sim::Sim(const Config& cfg)
 	 maskValid(false),
 	 agentPos(cfg.numAgents),
 	 agentHeading(cfg.numAgents),
+	 attraction(std::size_t(cfg.width)*std::size_t(cfg.height),0.0f),
 	 rngState(cfg.rngSeed!=0?cfg.rngSeed:1),
 	 simTime(0.0),lastNodeChangeTime(0.0)
 	{
@@ -250,18 +244,6 @@ float Sim::sampleReaction(const float* reactionSnapshot,int reactionW,int reacti
 	return reactionSnapshot[std::size_t(ry)*std::size_t(reactionW)+std::size_t(rx)];
 	}
 
-double Sim::senseNodeAttraction(double x,double y) const
-	{
-	double total=0.0;
-	for(std::size_t i=0;i<nodes.size();++i)
-		{
-		double dx=nodes[i].pos.x-x,dy=nodes[i].pos.y-y;
-		double dist=std::sqrt(dx*dx+dy*dy);
-		total+=nodes[i].strength/(1.0+0.15*dist); // Long-range falloff so distant agents still feel a gradient toward the node
-		}
-	return total;
-	}
-
 static bool nodesEqual(const std::vector<Node>& a,const std::vector<Node>& b)
 	{
 	/* Compare by TOPOLOGY (count + position) only - deliberately NOT strength.
@@ -299,6 +281,22 @@ void Sim::setNodes(const std::vector<Node>& newNodes)
 		nodeBloomed.assign(capped.size(),false); // only clear the per-node bloom latch when the node set truly changes
 		}
 	nodes=capped;
+
+	/* Rebuild the attraction grid every call (strengths jitter even when the
+	   topology is unchanged); step() then reads it per sensor instead of
+	   summing over all nodes per agent per sensor. */
+	std::fill(attraction.begin(),attraction.end(),0.0f);
+	for(const Node& n:nodes)
+		for(int y=0;y<config.height;++y)
+			{
+			float* row=&attraction[std::size_t(y)*std::size_t(config.width)];
+			float dy=float(n.pos.y)-(float(y)+0.5f),strength=float(n.strength);
+			for(int x=0;x<config.width;++x)
+				{
+				float dx=float(n.pos.x)-(float(x)+0.5f);
+				row[x]+=strength/(1.0f+0.15f*std::sqrt(dx*dx+dy*dy)); // Long-range falloff so distant agents still feel a gradient toward the node
+				}
+			}
 	}
 
 void Sim::setLookParams(unsigned int numAgents,double sensorAngle,double sensorDist,
@@ -325,6 +323,7 @@ void Sim::setLookParams(unsigned int numAgents,double sensorAngle,double sensorD
 void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float* waterDepth,int waterW,int waterH,bool terrainChanged,const float* crustBloom,double crustSuppress,const float* reactionSnapshot,int reactionW,int reactionH,double reactionSenseWeight)
 	{
 	double activeCrustSuppress=crustBloom!=0&&crustSuppress>0.0?crustSuppress:0.0;
+	double ca=std::cos(config.sensorAngle),sa=std::sin(config.sensorAngle);
 
 	for(unsigned int i=0;i<config.numAgents;++i)
 		{
@@ -353,12 +352,10 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 
 		/* Sense center/left/right: trail density (bilinear-free nearest lookup)
 		   plus node attraction, minus an uphill-slope cost. */
-		double cx=pos.x+config.sensorDist*std::cos(heading);
-		double cy=pos.y+config.sensorDist*std::sin(heading);
-		double lx=pos.x+config.sensorDist*std::cos(heading-config.sensorAngle);
-		double ly=pos.y+config.sensorDist*std::sin(heading-config.sensorAngle);
-		double rx=pos.x+config.sensorDist*std::cos(heading+config.sensorAngle);
-		double ry=pos.y+config.sensorDist*std::sin(heading+config.sensorAngle);
+		double hc=config.sensorDist*std::cos(heading),hs=config.sensorDist*std::sin(heading);
+		double cx=pos.x+hc,cy=pos.y+hs;
+		double lx=pos.x+hc*ca+hs*sa,ly=pos.y+hs*ca-hc*sa; // rotate by -sensorAngle
+		double rx=pos.x+hc*ca-hs*sa,ry=pos.y+hs*ca+hc*sa; // rotate by +sensorAngle
 
 		auto senseAt=[&](double sx,double sy)->double
 			{
@@ -366,17 +363,15 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 			int iy=sy<0?0:(sy>=double(config.height)?config.height-1:int(sy));
 			std::size_t sidx=std::size_t(iy)*std::size_t(config.width)+std::size_t(ix);
 			double trail=double(density[sidx]);
-			double attraction=senseNodeAttraction(sx,sy);
 			double reaction=0.6*reactionSenseWeight*double(sampleReaction(reactionSnapshot,reactionW,reactionH,sx,sy));
-			double hereElev=double(sampleElevation(elevation,elevW,elevH,pos.x,pos.y));
 			double thereElev=double(sampleElevation(elevation,elevW,elevH,sx,sy));
-			double slopeCost=config.slopeCostWeight*std::max(0.0,thereElev-hereElev);
+			double slopeCost=config.slopeCostWeight*std::max(0.0,thereElev-double(curElev));
 			double crustThere=crustBloom?double(crustBloom[sidx]):0.0;
 			if(crustThere<0.0) crustThere=0.0;
 			if(crustThere>1.0) crustThere=1.0;
 			/* Union of both coupling streams: reaction attraction (prey) and
 			   crust-bloom avoidance, on top of trail/node/slope sensing. */
-			return trail+attraction+reaction-slopeCost-activeCrustSuppress*crustThere;
+			return trail+double(attraction[sidx])+reaction-slopeCost-activeCrustSuppress*crustThere;
 			};
 
 		double centerSense=senseAt(cx,cy);
@@ -418,7 +413,6 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 		}
 
 	diffuseAndDecay(&density[0],&diffuseScratch[0],config.width,config.height,config.diffusePerSecond,config.decayPerSecond,dt);
-	updateAge(&age[0],&density[0],config.width,config.height,config.settledThreshold,config.ageGrowPerSecond,config.ageDecayPerSecond,dt);
 
 	/* Enforce the walkable band on the field itself: diffusion can bleed a
 	   trace of density into blocked cells from walkable neighbours, but the
@@ -426,7 +420,7 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 	   4-tap elevation/water sampling only needs to run when the terrain has
 	   actually changed (or on the very first call) - the mask is cached and
 	   reused every other frame; zeroing blocked cells from the mask is cheap
-	   and still happens every frame. */
+	   and still happens every frame, fused with the age update. */
 	if(terrainChanged||!maskValid)
 		{
 		for(int y=0;y<config.height;++y)
@@ -439,16 +433,13 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 				}
 		maskValid=true;
 		}
-	for(int y=0;y<config.height;++y)
-		for(int x=0;x<config.width;++x)
-			{
-			std::size_t idx=std::size_t(y)*std::size_t(config.width)+std::size_t(x);
-			if(walkableMask[idx]==0)
-				{
-				density[idx]=0.0f;
-				age[idx]=0.0f;
-				}
-			}
+	for(std::size_t idx=0;idx<density.size();++idx)
+		{
+		if(walkableMask[idx]==0)
+			density[idx]=age[idx]=0.0f;
+		else
+			age[idx]=agedValue(age[idx],density[idx],config.settledThreshold,config.ageGrowPerSecond,config.ageDecayPerSecond,dt);
+		}
 
 	simTime+=dt;
 
@@ -473,11 +464,7 @@ void Sim::step(double dt,const float* elevation,int elevW,int elevH,const float*
 			}
 		}
 
-	std::vector<BloomEvent> stillActive;
-	for(std::size_t i=0;i<blooms.size();++i)
-		if(simTime-blooms[i].startTime<config.bloomDuration)
-			stillActive.push_back(blooms[i]);
-	blooms=stillActive;
+	blooms.erase(std::remove_if(blooms.begin(),blooms.end(),[this](const BloomEvent& b){ return simTime-b.startTime>=config.bloomDuration; }),blooms.end());
 	}
 
 void Sim::clear(void)

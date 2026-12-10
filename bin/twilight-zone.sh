@@ -7,11 +7,8 @@ world_reset
 send "colorMap TwilightZone.cpt"
 send "worldLabel Twilight Zone"
 water_profile 0.18 0.00 0.45 0.94 0.35 0.81 0.50 0.95 0.36 0.40 -0.06 0.05
-send "crust off"
 send "toy off"
-send "physarum off"
 send "abyss on"
-send "rd on"
 reaction_profile 0.10 0.06 0.28 0.35 0.90 1.00 0.65 0.70 1.00 "rdRegime custom 0.010 0.090 0.030 0.062 0.040 0.070" 8 0.035
 # color cycling is button-triggered, not a world default (2026-07-09):
 #send "colorCycle 6 30"
