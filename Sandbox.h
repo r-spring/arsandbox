@@ -337,6 +337,7 @@ class Sandbox:public Vrui::Application,public GLObject
 	int rdPrevBathySize;
 	double rdDisturbThreshold;
 	bool rdTerrainAdapt; // false = never reseed the RD on terrain changes
+	bool rdSquidWorm; // false = the RD never grows a worm toward a squid or grabs it
 	float rdWipeRadius; // RD grid cells cleared by a shockwave/catch wipe
 	int rdSquidTargetIndex; // Current squid receiving the RD worm-growth attractor; -1 = none
 	double rdSquidTargetTime; // Seconds that the RD worm has continuously targeted that squid

@@ -789,7 +789,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	 worldAutoCycle(true),worldCycleIntervalSec(300.0),lastWorldCycleTime(0.0),worldCycleClockInitialized(false),worldColorCycleMaxSpeed(30.0f),worldColorCycleDecaySec(30.0f),
 	 kbCycleOn(false),kbCycleSpeed(10.0f),
 		 abyssBathymetry(0),abyssBathymetryReady(false),abyssBathymetryValid(false),abyssBathymetryPending(false),abyssNextTerrainTime(0.0),
-		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
+		 rdPrevBathymetry(0),rdPrevBathySize(0),rdDisturbThreshold(2.0),rdTerrainAdapt(true),rdSquidWorm(false),rdWipeRadius(24.0f),rdSquidTargetIndex(-1),rdSquidTargetTime(0.0),rdSquidFocusX(0.0f),rdSquidFocusY(0.0f),rdSquidAnchorX(0.0f),rdSquidAnchorY(0.0f),rdSquidAnchorValid(false),rdSquidGrowthStrength(0.0f),
 	 handExtractor(0),addWaterFunction(0),addWaterFunctionRegistered(false),
 	 handTracker(0),fistBumpDetector(0),shockwaveManager(0),addShockwaveWaterFunction(0),addGlobalWaterFunction(0),fistBumpEnabled(false),handHalosEnabled(true),
 	 heartsEnabled(true),heartsMinFists(4),heartsFistConfidence(0.55),heartsGroupRadius(14.0),heartsCenterRadius(25.0),heartsHoldSec(0.4),heartsCooldownSec(15.0),heartsDurationSec(12.0),heartsOpacity(0.9f),
@@ -921,6 +921,7 @@ Sandbox::Sandbox(int& argc,char**& argv)
 	bool rdEnabled=cfg.retrieveValue<bool>("./rdEnabled",true);
 	double rdDisturbThresholdCm=cfg.retrieveValue<double>("./rdDisturbThreshold",2.0);
 	rdTerrainAdapt=cfg.retrieveValue<bool>("./rdTerrainAdapt",true);
+	rdSquidWorm=cfg.retrieveValue<bool>("./rdSquidWorm",false);
 	double rdWipeRadiusCells=cfg.retrieveValue<double>("./rdWipeRadius",24.0);
 	unsigned int rdStepsPerFrame=cfg.retrieveValue<unsigned int>("./rdStepsPerFrame",10);
 	/* Elevation band (cm) the pattern regimes are spread across — this should
@@ -2793,7 +2794,7 @@ void Sandbox::frame(void)
 					squidWaterY=c.y*navToWaterYForRd;
 					}
 				}
-				if(reactionField!=0&&reactionField->isEnabled()&&squidTarget>=0&&abyssBathymetryValid&&abyssBathymetry!=0)
+				if(rdSquidWorm&&reactionField!=0&&reactionField->isEnabled()&&squidTarget>=0&&abyssBathymetryValid&&abyssBathymetry!=0)
 					{
 					double dt=Vrui::getFrameTime();
 					GLfloat interactionWidth=abyssCreatureSize*0.45f;
