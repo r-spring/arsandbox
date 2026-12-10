@@ -197,3 +197,15 @@ SARndbox-5.0:
 SARndbox-5.1:
 - Encapsulated remote AR Sandbox client communication code in
   RemoteClient class.
+
+SARndbox-5.2:
+- Added ability to clip surface rendering with OpenGL clipping planes.
+- Added -ctb command line option to SARndbox, and clipToBox
+  configuration file setting to clip surface rendering to the inside of
+  the quadrilateral defined by the four box corners in the sandbox
+  layout file.
+- Changed behavior of WaterTable2 constructor to limit water rendering
+  to a rectangle fitting inside the box corner quadrilateral.
+- Added tie point control tools to CalibrateProjector.
+- Added -hemd option to SARndbox to set the maximum intra-blob depth
+  distance for the hand extractor.
