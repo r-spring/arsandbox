@@ -229,11 +229,23 @@ static double islandElevation(double xc,double yc,double icx,double icy)
 	return ISL_FLOOR;
 	}
 
+/* Perimeter ridge shared by the walled scenes: ISL_WALL_TOP flat crest at the box edge,
+   then an ISL_WALL_RAMP inward drop to the given floor elevation; returns -1e9 inside. */
+static double perimeterWall(double xc,double yc,double floorE)
+	{
+	double edge=std::min(BOX_W/2.0-std::fabs(xc),BOX_D/2.0-std::fabs(yc)); // 0 at edge, grows inward
+	if(edge>=ISL_WALL_CREST+ISL_WALL_RAMP)
+		return -1e9;
+	if(edge<ISL_WALL_CREST)
+		return ISL_WALL_TOP;
+	double s=(edge-ISL_WALL_CREST)/ISL_WALL_RAMP;
+	return ISL_WALL_TOP+(floorE-ISL_WALL_TOP)*s;
+	}
+
 static double islandsElevation(int x,int y)
 	{
 	double xc=depthPixelXToCm(x);  // cm from center, matched to rendered texel center
 	double yc=depthPixelYToCm(y);  // cm from center, matched to rendered texel center
-	double halfW=BOX_W/2.0, halfD=BOX_D/2.0;
 
 	double e=ISL_FLOOR;
 
@@ -242,20 +254,7 @@ static double islandsElevation(int x,int y)
 	e=std::max(e,islandElevation(xc,yc,  0.0,-19.0)); // south
 
 	/* Perimeter ridge: +14cm flat crest, then a 5cm inward drop to the floor. */
-	double edge=std::min(halfW-std::fabs(xc),halfD-std::fabs(yc)); // 0 at edge, grows inward
-	if(edge<ISL_WALL_CREST+ISL_WALL_RAMP)
-		{
-		double wall;
-		if(edge<ISL_WALL_CREST)
-			wall=ISL_WALL_TOP;
-		else
-			{
-			double s=(edge-ISL_WALL_CREST)/ISL_WALL_RAMP;
-			wall=ISL_WALL_TOP+(ISL_FLOOR-ISL_WALL_TOP)*s;
-			}
-		e=std::max(e,wall);
-		}
-	return e;
+	return std::max(e,perimeterWall(xc,yc,ISL_FLOOR));
 	}
 
 /* ---- "volcano" scene: one huge central mountain with a wide summit
@@ -279,7 +278,6 @@ static const double VOL_BASE_R    = 30.0;  // flank foot: back at the sea floor
 static double volcanoElevation(int x,int y)
 	{
 	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
-	double halfW=BOX_W/2.0, halfD=BOX_D/2.0;
 	double d=std::sqrt(xc*xc+yc*yc);
 
 	double e;
@@ -295,20 +293,7 @@ static double volcanoElevation(int x,int y)
 		e=VOL_FLOOR;
 
 	/* Same perimeter ridge as the islands scene, so poured water stays in: */
-	double edge=std::min(halfW-std::fabs(xc),halfD-std::fabs(yc));
-	if(edge<ISL_WALL_CREST+ISL_WALL_RAMP)
-		{
-		double wall;
-		if(edge<ISL_WALL_CREST)
-			wall=ISL_WALL_TOP;
-		else
-			{
-			double s=(edge-ISL_WALL_CREST)/ISL_WALL_RAMP;
-			wall=ISL_WALL_TOP+(VOL_FLOOR-ISL_WALL_TOP)*s;
-			}
-		e=std::max(e,wall);
-		}
-	return e;
+	return std::max(e,perimeterWall(xc,yc,VOL_FLOOR));
 	}
 
 /* ---- "islandmorph" scene: three small islands slowly become two big ones ----
@@ -426,11 +411,97 @@ static double deepPitElevation(int x,int y)
 	return d<DEEPPIT_RADIUS_CM?DEEPPIT_DEPTH*(1.0-d/DEEPPIT_RADIUS_CM):0.0;
 	}
 
+/* ---- "natural" scene: three natural-looking islands of different sizes ----
+   Irregular coastlines (angular lobes), elongated and rotated bodies, rough
+   slopes (fractal value noise), a second summit on the big island and a small
+   islet beside the low one. Same perimeter ridge as the islands scene so
+   poured water stays in. Deterministic: the same stream every run. */
+static const double NAT_FLOOR=-10.0; // sea floor (cm)
+
+static double natHash(int ix,int iy,int seed)
+	{
+	unsigned int h=unsigned(ix)*374761393U+unsigned(iy)*668265263U+unsigned(seed)*2246822519U;
+	h=(h^(h>>13))*1274126177U;
+	h^=h>>16;
+	return double(h&0xffffU)/65535.0*2.0-1.0; // -1..1
+	}
+
+static double natValueNoise(double x,double y,int seed)
+	{
+	int ix=int(std::floor(x)),iy=int(std::floor(y));
+	double fx=smootherStep(x-ix),fy=smootherStep(y-iy);
+	double a=natHash(ix,iy,seed),b=natHash(ix+1,iy,seed),c=natHash(ix,iy+1,seed),d=natHash(ix+1,iy+1,seed);
+	return (a+(b-a)*fx)*(1.0-fy)+(c+(d-c)*fx)*fy;
+	}
+
+static double natFbm(double x,double y,int seed) // about -1..1, 4 octaves
+	{
+	double sum=0.0,amp=0.5;
+	for(int o=0;o<4;++o,amp*=0.5,x*=2.03,y*=2.03)
+		sum+=amp*natValueNoise(x,y,seed+o*101);
+	return sum/0.9375;
+	}
+
+struct NatIsland
+	{
+	double cx,cy;     // center (cm)
+	double peak;      // summit elevation (cm)
+	double rx,ry;     // base radii along the rotated axes (cm)
+	double angle;     // rotation (radians)
+	double lobe[3];   // coastline lobe amplitudes for 2, 3 and 5 lobes
+	double phase[3];  // lobe phases
+	int seed;
+	};
+
+static double natIslandElevation(double xc,double yc,const NatIsland& is)
+	{
+	/* Warp the plane with smooth 2D noise so coastlines and flanks bend without radial streaks: */
+	double dx=xc-is.cx+3.0*natFbm(xc/14.0,yc/14.0,is.seed);
+	double dy=yc-is.cy+3.0*natFbm(xc/14.0+31.7,yc/14.0+17.3,is.seed);
+	double ca=std::cos(is.angle),sa=std::sin(is.angle);
+	double u=(dx*ca+dy*sa)/is.rx,v=(-dx*sa+dy*ca)/is.ry;
+	double theta=std::atan2(v,u);
+	/* Wobble the coastline with low-order lobes: */
+	double wobble=1.0+is.lobe[0]*std::cos(2.0*theta+is.phase[0])+is.lobe[1]*std::cos(3.0*theta+is.phase[1])+is.lobe[2]*std::cos(5.0*theta+is.phase[2]);
+	double r=std::sqrt(u*u+v*v)/wobble;
+	if(r>=1.0)
+		return NAT_FLOOR;
+	/* Concave flanks, rounded top: */
+	double h=std::pow(1.0-r*r,1.6);
+	return NAT_FLOOR+(is.peak-NAT_FLOOR)*h;
+	}
+
+static double naturalElevation(int x,int y)
+	{
+	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
+	static const NatIsland islands[]=
+		{
+		{-22.0, 6.0,15.0,26.0,17.0, 0.55,{0.10,0.08,0.05},{0.3,1.9,4.1},11}, // big, west, elongated
+		{ 22.0,14.0,12.0,15.0,13.0,-0.40,{0.07,0.12,0.04},{2.2,0.6,3.3},23}, // medium, northeast
+		{ 18.0,-17.0,9.5,12.0, 9.0, 1.20,{0.15,0.06,0.07},{1.1,2.8,0.4},37}, // low, southeast
+		};
+	double e=NAT_FLOOR;
+	for(const NatIsland& is:islands)
+		e=std::max(e,natIslandElevation(xc,yc,is));
+	
+	/* Second, lower summit on the big island's northern end, and a small islet off the low island: */
+	NatIsland sub={-30.0,15.0,11.0,9.0,7.0,0.2,{0.08,0.05,0.04},{0.9,2.4,1.7},41};
+	e=std::max(e,natIslandElevation(xc,yc,sub));
+	NatIsland islet={4.0,-24.0,1.5,5.0,3.5,0.8,{0.12,0.10,0.05},{0.2,1.3,2.9},53};
+	e=std::max(e,natIslandElevation(xc,yc,islet));
+	
+	/* Rough slopes: noise grows with height above the floor, so the sea floor stays gentle: */
+	double above=(e-NAT_FLOOR)/25.0;
+	e+=(0.6+2.4*std::min(above,1.0))*natFbm(xc/9.0,yc/9.0,7);
+	
+	return std::max(e,perimeterWall(xc,yc,NAT_FLOOR));
+	}
+
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), or "deeppit" (EGG-5 test)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), "deeppit" (EGG-5 test), or "natural" (three natural-looking islands)
 	bool abyssScene=strcmp(scene,"abyss")==0;
 	bool islandsScene=strcmp(scene,"islands")==0;
 	bool islandMorphScene=strcmp(scene,"islandmorph")==0;
@@ -439,6 +510,7 @@ int main(int argc,char** argv)
 	bool twinPeaksScene=strcmp(scene,"twinpeaks")==0;
 	bool flatScene=strcmp(scene,"flat")==0;
 	bool deepPitScene=strcmp(scene,"deeppit")==0;
+	bool naturalScene=strcmp(scene,"natural")==0;
 	const int fps=30;
 	const int ISLMORPH_REFRESH=4; // recompute the morphing terrain every N frames (the morph is slow)
 	const int nframes=seconds*fps;
@@ -506,7 +578,8 @@ int main(int argc,char** argv)
 				        :craterScene?craterElevation(x,y)
 				        :twinPeaksScene?twinPeaksElevation(x,y)
 				        :flatScene?flatElevation(x,y)
-				        :deepPitScene?deepPitElevation(x,y):hillElevation(x,y);
+				        :deepPitScene?deepPitElevation(x,y)
+				        :naturalScene?naturalElevation(x,y):hillElevation(x,y);
 				baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
 				}
 			}
