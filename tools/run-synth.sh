@@ -34,7 +34,8 @@ if [ "${1:-}" = "regen" ]; then REGEN=1; shift; fi
 SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
 
 # Scene selection: SYNTH_SCENE=maui (default: one island modelled on Maui;
-# "natural" is an alias), islands (three identical islands), ramp, abyss, islandmorph, volcano,
+# "natural" is an alias), maui2 (a looser, steeper Maui with Kahoolawe and
+# Molokini; not shapeable in real sand), islands (three identical islands), ramp, abyss, islandmorph, volcano,
 # or the easter-egg test scenes crater/twinpeaks/flat/deeppit (EGG-1/2/4/5;
 # EGG-3 Lagoon needs poured water -- use crater + the rain tool).
 # Each scene keeps its own stream files.

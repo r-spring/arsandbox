@@ -13,8 +13,10 @@ side. Molokini lies offshore. The sea is shallow to the west and deep to the
 north-east, inside a +14 cm perimeter ridge. Dry sand stands at about 30-35
 degrees (angle of repose, typically ~34), so the generator holds every slope to
 30 degrees and refuses to write a stream that breaks that. `natural` is an alias
-for `maui`; `islands` is the older scene with three identical +13 cm islands. Set
-`SYNTH_SCENE=islands`, `ramp`, `abyss`, or `islandmorph` to use another scene. Streams run
+for `maui`. `maui2` is a looser, more dramatic Maui: deep radial valleys on
+West Maui, Haleakala (+11 cm) with its summit crater and gaps, Kahoolawe and the
+Molokini crescent; its slopes are steeper than real sand holds. `islands` is the
+older scene with three identical +13 cm islands. Set `SYNTH_SCENE=maui2`, `islands`, `ramp`, `abyss`, or `islandmorph` to use another scene. Streams run
 at 30 fps with mild per-pixel sensor noise, so they behave like real replay
 data rather than a static frame. The generator also emits a matching
 fake `BoxLayout.txt`: a centered 512x384 active crop inside the Kinect 512x424

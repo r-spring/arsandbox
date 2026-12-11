@@ -693,11 +693,166 @@ static double mauiElevation(int x,int y)
 	return std::max(grid[size_t(y-ACTIVE_Y0)*W+x],perimeterWall(depthPixelXToCm(x),depthPixelYToCm(y),-10.0));
 	}
 
+/* ---- "maui2" scene: a looser, more dramatic take on Maui (1 cm per km, heights exaggerated) ----
+   Built from coastlines and erosion, not domes: each volcano's coast is a
+   radius-per-direction table around an off-centre summit, the flank profile
+   is steep up top and flat at the coast, and carved valleys cut the flanks.
+   West: old West Maui Mountains, deep radial valleys (Iao to the east).
+   Middle: the low isthmus between Kahului Bay (north) and Maalaea Bay (south).
+   East: Haleakala, a broad shield with long SW and E rift ridges, an
+   elongated summit crater and the Keanae (north) and Kaupo (south-east)
+   gaps draining it. Offshore: Kahoolawe to the SW and the Molokini crescent.
+   Slopes are NOT held to the dry-sand limit (unlike "maui"): it is a look,
+   not something you could shape in real sand. North is +y. Deterministic. */
+static double maui2Smax(double a,double b,double k)
+	{
+	double h=std::max(k-std::fabs(a-b),0.0)/k;
+	return std::max(a,b)+h*h*k*0.25;
+	}
+
+static double maui2Smin(double a,double b,double k)
+	{
+	return -maui2Smax(-a,-b,k);
+	}
+
+static double maui2SegDist(double px,double py,double ax,double ay,double bx,double by,double& t)
+	{
+	double dx=bx-ax,dy=by-ay;
+	t=std::max(0.0,std::min(1.0,((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy)));
+	double ex=px-(ax+t*dx),ey=py-(ay+t*dy);
+	return std::sqrt(ex*ex+ey*ey);
+	}
+
+struct Maui2Volcano
+	{
+	double cx,cy;      // summit (cm)
+	double peak;       // summit elevation above sea level (cm)
+	double concave;    // >0: steeper summit, flatter coast
+	double coast[24];  // summit-to-coast distance every 15 degrees, from east, counter-clockwise (cm)
+	};
+
+/* Land height above sea level: positive inland, negative offshore, smooth through the coast: */
+static double maui2VolcanoHeight(double xc,double yc,const Maui2Volcano& v)
+	{
+	double dx=xc-v.cx,dy=yc-v.cy;
+	double a=std::atan2(dy,dx)*12.0/M_PI; // 0..24 table steps
+	if(a<0.0)
+		a+=24.0;
+	int i1=int(a)%24;
+	double f=a-std::floor(a);
+	double p0=v.coast[(i1+23)%24],p1=v.coast[i1],p2=v.coast[(i1+1)%24],p3=v.coast[(i1+2)%24];
+	double R=p1+0.5*f*(p2-p0+f*(2.0*p0-5.0*p1+4.0*p2-p3+f*(3.0*(p1-p2)+p3-p0))); // Catmull-Rom
+	double r=std::sqrt(dx*dx+dy*dy)/R;
+	double c=v.concave;
+	double g=r<=1.0?(1.0-r)*(1.0+c*(1.0-r))/(1.0+c):-(r-1.0)/(1.0+c)-4.0*(r-1.0)*(r-1.0);
+	return v.peak*g;
+	}
+
+/* Valley from A (head) to B (mouth): floor falls from fa to fb, walls rise at wallSlope beyond the half width: */
+static double maui2Carve(double h,double xc,double yc,double ax,double ay,double bx,double by,double fa,double fb,double halfWidth,double wallSlope)
+	{
+	double t;
+	double d=maui2SegDist(xc,yc,ax,ay,bx,by,t);
+	double floorE=fa+(fb-fa)*t;
+	return maui2Smin(h,floorE+wallSlope*std::max(0.0,d-halfWidth),0.5);
+	}
+
+static double maui2Elevation(int x,int y)
+	{
+	double x0=depthPixelXToCm(x),y0=depthPixelYToCm(y);
+	/* Bend everything a little so coasts and valleys are not ruler-straight: */
+	double xc=x0+1.1*natFbm(x0/8.0,y0/8.0,71);
+	double yc=y0+1.1*natFbm(x0/8.0+19.1,y0/8.0+7.7,71);
+	
+	static const Maui2Volcano haleakala={12.0,-4.0,11.0,0.25,
+		{25.0,22.0,18.0,15.0,14.0,12.5,11.5,12.0,13.0,15.5,19.0,18.5,18.0,18.5,19.5,23.0,18.5,16.0,14.5,14.5,15.0,17.0,20.0,23.0}};
+	static const Maui2Volcano westMaui={-26.5,7.0,7.0,0.35,
+		{9.0,9.3,9.8,10.5,11.3,12.0,12.3,12.0,11.8,11.3,10.5,10.0,10.0,10.5,11.5,12.5,13.0,12.5,12.0,11.2,10.3,9.5,9.0,9.0}};
+	double h=maui2VolcanoHeight(xc,yc,haleakala);
+	h=maui2Smax(h,maui2VolcanoHeight(xc,yc,westMaui),1.5);
+	
+	/* Isthmus: a low plain between the two volcanoes, bitten by two bays: */
+	double t;
+	double di=maui2SegDist(xc,yc,-20.0,0.8,-5.0,-0.5,t);
+	h=maui2Smax(h,1.3-0.9*std::max(0.0,di-4.3),1.0);
+	double bk=std::sqrt((xc+12.0)*(xc+12.0)+(yc-8.8)*(yc-8.8)); // Kahului Bay
+	h=maui2Smin(h,-1.0+0.7*std::max(0.0,bk-2.6),0.8);
+	double bm=std::sqrt((xc+15.0)*(xc+15.0)+(yc+6.8)*(yc+6.8)); // Maalaea Bay
+	h=maui2Smin(h,-1.0+0.7*std::max(0.0,bm-3.0),0.8);
+	
+	/* West Maui: deep radial valleys between knife ridges (head near the summit, mouth at the coast): */
+	static const double wmValleys[][4]=
+		{
+		{-25.0, 6.5,-16.5, 5.5}, // Iao
+		{-25.0, 9.0,-18.0,14.0}, // Waihee
+		{-26.0,10.0,-24.0,18.5}, // Kahakuloa
+		{-28.0, 9.5,-31.5,17.0}, // Honokohau
+		{-29.0, 7.5,-37.5, 9.0}, // Honokowai
+		{-29.0, 5.0,-36.5, 0.0}, // Launiupoko
+		{-28.0, 3.5,-33.0,-4.5}, // Olowalu
+		{-26.5, 3.0,-27.5,-5.5}, // Ukumehame
+		{-25.0, 4.0,-19.5,-2.5}, // Waikapu
+		};
+	for(const double* v:wmValleys)
+		h=maui2Carve(h,xc,yc,v[0],v[1],v[2],v[3],v==wmValleys[0]?2.2:3.2,-0.1,v==wmValleys[0]?0.9:0.5,1.3);
+	
+	/* Haleakala summit crater: an elongated basin east of the summit, flat floor at 6.5 cm: */
+	double ex=(xc-15.0)/5.5,ey=(yc+4.3)/2.1;
+	double er=std::sqrt(ex*ex+ey*ey);
+	h=maui2Smin(h,6.5+3.5*std::max(0.0,er-1.0),0.6);
+	/* ... drained by the Keanae gap (north) and the Kaupo gap (south-east): */
+	h=maui2Carve(h,xc,yc,15.5,-2.5,18.5,8.0,6.5,-0.4,1.3,0.9);
+	h=maui2Carve(h,xc,yc,17.5,-6.0,21.5,-17.5,6.5,-0.4,1.2,0.9);
+	/* Windward gulches on the north and east flanks: */
+	for(int g=0;g<7;++g)
+		{
+		double ang=(-10.0+g*16.0)*M_PI/180.0;
+		double r0=6.0,r1=haleakala.coast[int(std::floor((ang<0?ang+2*M_PI:ang)*12.0/M_PI))%24]+0.5;
+		double ax=12.0+r0*std::cos(ang),ay=-4.0+r0*std::sin(ang);
+		double bx=12.0+r1*std::cos(ang),by=-4.0+r1*std::sin(ang);
+		double hA=maui2VolcanoHeight(ax,ay,haleakala);
+		h=maui2Carve(h,xc,yc,ax,ay,bx,by,hA-0.8,-0.3,0.25,1.0);
+		}
+	/* Cinder cones strung along the south-west rift: */
+	for(int c=0;c<4;++c)
+		{
+		double s=0.25+0.17*c;
+		double cxc=12.0+s*(-16.5),cyc=-4.0+s*(-16.5);
+		double d=std::sqrt((xc-cxc)*(xc-cxc)+(yc-cyc)*(yc-cyc));
+		h+=0.7*std::max(0.0,1.0-d/1.3);
+		}
+	
+	/* Kahoolawe: low, dry, longer east-west than north-south: */
+	{
+	double kx=xc+19.0,ky=yc+27.5;
+	double ca=std::cos(0.35),sa=std::sin(0.35);
+	double u=(kx*ca+ky*sa)/8.5,v=(-kx*sa+ky*ca)/4.2;
+	double r=std::sqrt(u*u+v*v);
+	double kh=r<=1.0?2.4*(1.0-r)*(1.0+0.6*(1.0-r))/1.6:-2.4*((r-1.0)/1.6+4.0*(r-1.0)*(r-1.0));
+	h=maui2Smax(h,kh,1.0);
+	}
+	
+	/* Molokini: a drowned crater rim, a crescent open to the south: */
+	{
+	double mx=x0+8.5,my=y0+21.5; // unwarped, so the crescent stays crisp
+	double d=std::fabs(std::sqrt(mx*mx+my*my)-1.1);
+	double open=std::max(0.0,std::sin(std::atan2(my,mx)) * -1.0); // 1 at due south
+	double rim=0.9-1.4*d-2.5*open*open;
+	h=maui2Smax(h,rim,0.3);
+	}
+	
+	/* Sea floor, then rough slopes that grow with height: */
+	double e=maui2Smax(h,-10.0,2.0);
+	e+=0.35*std::min(std::max(e,0.0)/8.0,1.0)*natFbm(x0/3.5,y0/3.5,97); // land only: the sea floor stays smooth
+	
+	return std::max(e,perimeterWall(x0,y0,-10.0));
+	}
+
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), "deeppit" (EGG-5 test), or "maui" (one island modelled on Maui; "natural" is an alias)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), "deeppit" (EGG-5 test), "maui" (one island modelled on Maui; "natural" is an alias), or "maui2" (a looser Maui with Kahoolawe and Molokini, steeper than sand holds)
 	bool abyssScene=strcmp(scene,"abyss")==0;
 	bool islandsScene=strcmp(scene,"islands")==0;
 	bool islandMorphScene=strcmp(scene,"islandmorph")==0;
@@ -707,6 +862,7 @@ int main(int argc,char** argv)
 	bool flatScene=strcmp(scene,"flat")==0;
 	bool deepPitScene=strcmp(scene,"deeppit")==0;
 	bool mauiScene=strcmp(scene,"maui")==0||strcmp(scene,"natural")==0;
+	bool maui2Scene=strcmp(scene,"maui2")==0;
 	const int fps=30;
 	const int ISLMORPH_REFRESH=4; // recompute the morphing terrain every N frames (the morph is slow)
 	const int nframes=seconds*fps;
@@ -775,7 +931,8 @@ int main(int argc,char** argv)
 				        :twinPeaksScene?twinPeaksElevation(x,y)
 				        :flatScene?flatElevation(x,y)
 				        :deepPitScene?deepPitElevation(x,y)
-				        :mauiScene?mauiElevation(x,y):hillElevation(x,y);
+				        :mauiScene?mauiElevation(x,y)
+				        :maui2Scene?maui2Elevation(x,y):hillElevation(x,y);
 				baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
 				}
 			}
