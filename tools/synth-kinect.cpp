@@ -411,12 +411,16 @@ static double deepPitElevation(int x,int y)
 	return d<DEEPPIT_RADIUS_CM?DEEPPIT_DEPTH*(1.0-d/DEEPPIT_RADIUS_CM):0.0;
 	}
 
-/* ---- "natural" scene: three natural-looking islands of different sizes ----
-   Irregular coastlines (angular lobes), elongated and rotated bodies, rough
-   slopes (fractal value noise), a second summit on the big island and a small
-   islet beside the low one. Same perimeter ridge as the islands scene so
-   poured water stays in. Deterministic: the same stream every run. */
-static const double NAT_FLOOR=-10.0; // sea floor (cm)
+/* ---- "maui" scene (the default; "natural" is an alias): one island modelled on Maui ----
+   West Maui's old, deeply cut volcano is joined by a low isthmus (Kahului Bay to
+   the north, Maalaea Bay to the south) to Haleakala, the big shield whose summit
+   crater opens north (Koolau Gap) and south (Kaupo Gap). Gulches cut its wet
+   north-east side; its dry south-west side stays smooth. Molokini sits offshore.
+   North is +y. The sea is shallow to the west and south-west (the old Maui Nui
+   shelf) and deep to the north and east. Dry sand stands at about 30-35 degrees
+   (angle of repose, typically ~34), so the finished terrain is held to
+   SAND_MAX_SLOPE_DEG everywhere; the perimeter wall stands for the box's wooden
+   wall and is exempt. Deterministic: the same stream every run. */
 
 static double natHash(int ix,int iy,int seed)
 	{
@@ -442,66 +446,258 @@ static double natFbm(double x,double y,int seed) // about -1..1, 4 octaves
 	return sum/0.9375;
 	}
 
-struct NatIsland
+static const double SAND_MAX_SLOPE_DEG=30.0;           // steepest slope dry sand holds, with margin
+static const double MAUI_LON0=-156.335,MAUI_LAT0=20.80; // center of the island's bounding box
+static const double MAUI_SCALE=1.05;                    // sandbox cm per km
+
+struct MauiPt
 	{
-	double cx,cy;     // center (cm)
-	double peak;      // summit elevation (cm)
-	double rx,ry;     // base radii along the rotated axes (cm)
-	double angle;     // rotation (radians)
-	double lobe[3];   // coastline lobe amplitudes for 2, 3 and 5 lobes
-	double phase[3];  // lobe phases
-	int seed;
+	double x,y; // cm, x east, y north
 	};
 
-static double natIslandElevation(double xc,double yc,const NatIsland& is)
+static MauiPt mauiCm(double lon,double lat)
 	{
-	/* Warp the plane with smooth 2D noise so coastlines and flanks bend without radial streaks: */
-	double dx=xc-is.cx+3.0*natFbm(xc/14.0,yc/14.0,is.seed);
-	double dy=yc-is.cy+3.0*natFbm(xc/14.0+31.7,yc/14.0+17.3,is.seed);
-	double ca=std::cos(is.angle),sa=std::sin(is.angle);
-	double u=(dx*ca+dy*sa)/is.rx,v=(-dx*sa+dy*ca)/is.ry;
-	double theta=std::atan2(v,u);
-	/* Wobble the coastline with low-order lobes: */
-	double wobble=1.0+is.lobe[0]*std::cos(2.0*theta+is.phase[0])+is.lobe[1]*std::cos(3.0*theta+is.phase[1])+is.lobe[2]*std::cos(5.0*theta+is.phase[2]);
-	double r=std::sqrt(u*u+v*v)/wobble;
-	if(r>=1.0)
-		return NAT_FLOOR;
-	/* Concave flanks, rounded top: */
-	double h=std::pow(1.0-r*r,1.6);
-	return NAT_FLOOR+(is.peak-NAT_FLOOR)*h;
+	MauiPt p={(lon-MAUI_LON0)*104.1*MAUI_SCALE,(lat-MAUI_LAT0)*110.7*MAUI_SCALE};
+	return p;
 	}
 
-static double naturalElevation(int x,int y)
+/* Coastline (lon, lat), clockwise from Nakalele Point; rounded by Chaikin subdivision at first use. */
+static const double MAUI_COAST[][2]=
 	{
-	double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y);
-	static const NatIsland islands[]=
+	{-156.590,21.030},{-156.560,21.015},{-156.545,21.005},{-156.520,20.975},{-156.500,20.945}, // West Maui north coast
+	{-156.488,20.915},{-156.478,20.898},{-156.465,20.893},{-156.440,20.903},{-156.410,20.910}, // Kahului Bay
+	{-156.380,20.915},{-156.355,20.935},{-156.330,20.938},{-156.290,20.932},{-156.230,20.912}, // Paia to Huelo
+	{-156.185,20.885},{-156.150,20.868},{-156.100,20.835},{-156.050,20.805},{-156.020,20.790}, // Keanae to Waianapanapa
+	{-155.985,20.760},{-155.983,20.720},{-156.020,20.690},{-156.070,20.660},{-156.130,20.635}, // Hana to Kaupo
+	{-156.180,20.620},{-156.230,20.600},{-156.300,20.585},{-156.370,20.583},{-156.415,20.583}, // south coast
+	{-156.425,20.598},{-156.445,20.628},{-156.447,20.665},{-156.445,20.700},{-156.452,20.740}, // Makena to Kihei
+	{-156.460,20.770},{-156.480,20.790},{-156.510,20.792},{-156.528,20.778},{-156.550,20.785}, // Maalaea Bay
+	{-156.590,20.795},{-156.625,20.810},{-156.660,20.840},{-156.680,20.872},{-156.690,20.910}, // Olowalu to Lahaina
+	{-156.695,20.930},{-156.685,20.965},{-156.670,20.995},{-156.640,21.015},                   // Kaanapali to Honolua
+	};
+
+static double segmentDistance(double x,double y,MauiPt a,MauiPt b,double* along=0)
+	{
+	double ex=b.x-a.x,ey=b.y-a.y;
+	double t=std::max(0.0,std::min(1.0,((x-a.x)*ex+(y-a.y)*ey)/(ex*ex+ey*ey)));
+	if(along!=0)
+		*along=t;
+	return std::hypot(x-a.x-t*ex,y-a.y-t*ey);
+	}
+
+static double mauiCoastDistance(double x,double y) // cm to the shore, positive on land
+	{
+	static std::vector<MauiPt> poly;
+	if(poly.empty())
 		{
-		{-22.0, 6.0,15.0,26.0,17.0, 0.55,{0.10,0.08,0.05},{0.3,1.9,4.1},11}, // big, west, elongated
-		{ 22.0,14.0,12.0,15.0,13.0,-0.40,{0.07,0.12,0.04},{2.2,0.6,3.3},23}, // medium, northeast
-		{ 18.0,-17.0,9.5,12.0, 9.0, 1.20,{0.15,0.06,0.07},{1.1,2.8,0.4},37}, // low, southeast
-		};
-	double e=NAT_FLOOR;
-	for(const NatIsland& is:islands)
-		e=std::max(e,natIslandElevation(xc,yc,is));
-	
-	/* Second, lower summit on the big island's northern end, and a small islet off the low island: */
-	NatIsland sub={-30.0,15.0,11.0,9.0,7.0,0.2,{0.08,0.05,0.04},{0.9,2.4,1.7},41};
-	e=std::max(e,natIslandElevation(xc,yc,sub));
-	NatIsland islet={4.0,-24.0,1.5,5.0,3.5,0.8,{0.12,0.10,0.05},{0.2,1.3,2.9},53};
-	e=std::max(e,natIslandElevation(xc,yc,islet));
-	
-	/* Rough slopes: noise grows with height above the floor, so the sea floor stays gentle: */
-	double above=(e-NAT_FLOOR)/25.0;
-	e+=(0.6+2.4*std::min(above,1.0))*natFbm(xc/9.0,yc/9.0,7);
-	
-	return std::max(e,perimeterWall(xc,yc,NAT_FLOOR));
+		for(const auto& c:MAUI_COAST)
+			poly.push_back(mauiCm(c[0],c[1]));
+		for(int pass=0;pass<3;++pass) // Chaikin: cut every corner, three times
+			{
+			std::vector<MauiPt> next;
+			for(size_t i=0;i<poly.size();++i)
+				{
+				const MauiPt &a=poly[i],&b=poly[(i+1)%poly.size()];
+				next.push_back({0.75*a.x+0.25*b.x,0.75*a.y+0.25*b.y});
+				next.push_back({0.25*a.x+0.75*b.x,0.25*a.y+0.75*b.y});
+				}
+			poly.swap(next);
+			}
+		}
+	double best=1e9;
+	bool inside=false;
+	for(size_t i=0,j=poly.size()-1;i<poly.size();j=i++)
+		{
+		const MauiPt &a=poly[j],&b=poly[i];
+		if((a.y>y)!=(b.y>y)&&x<a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y))
+			inside=!inside;
+		best=std::min(best,segmentDistance(x,y,a,b));
+		}
+	return inside?best:-best;
+	}
+
+/* 1 along a valley floor, 0 beyond halfWidth; fades out toward the segment's far end. */
+static double mauiTrench(double x,double y,MauiPt a,MauiPt b,double halfWidth)
+	{
+	double along;
+	double d=segmentDistance(x,y,a,b,&along);
+	return (1.0-smootherStep(d/halfWidth))*(1.0-smootherStep((along-0.6)/0.4));
+	}
+
+/* Radial gulches around a summit: 1 in a gulch, 0 between them. */
+static double mauiGulch(double x,double y,MauiPt s,int seed)
+	{
+	double a=std::atan2(y-s.y,x-s.x),r=std::hypot(x-s.x,y-s.y);
+	double n=natFbm(std::cos(a)*3.5,std::sin(a)*3.5+r/16.0,seed);
+	return 1.0-smootherStep(std::fabs(n)/0.22); // rounded valley floors, no sharp creases
+	}
+
+/* Distance that grows only by lambda per cm along a rift zone, so the volcano's
+   height reaches out along it as a ridge. */
+static double mauiRift(double x,double y,MauiPt a,MauiPt b,double lambda)
+	{
+	double along;
+	double d=segmentDistance(x,y,a,b,&along);
+	return d+lambda*along*std::hypot(b.x-a.x,b.y-a.y);
+	}
+
+static double mauiRaw(double x,double y)
+	{
+	/* A small smooth wobble keeps the shore from tracing the outline exactly: */
+	double d=mauiCoastDistance(x+0.7*natFbm(x/6.0,y/6.0,61),y+0.7*natFbm(x/6.0+9.1,y/6.0+3.7,67));
+
+	if(d<0.0)
+		{
+		double out=-d;
+		double deep=smootherStep((0.6*x+0.8*y+18.0)/45.0); // 0 toward the south-west channels, 1 north-east
+		double e=-(3.0+6.5*deep)*smootherStep(out/(8.0+10.0*deep));
+		e+=0.3*smootherStep(out/5.0)*natFbm(x/14.0,y/14.0,71);
+		/* Molokini: a drowned crater rim, a crescent open to the north-east. */
+		MauiPt m=mauiCm(-156.496,20.633);
+		double mr=std::hypot(x-m.x,y-m.y),ma=std::atan2(y-m.y,x-m.x);
+		double open=smootherStep((std::cos(ma-0.8)-0.35)/0.4); // 1 inside the gap
+		double rim=1.0-smootherStep(std::fabs(mr-1.6)/1.0);
+		return std::max(e,e+(0.9-e)*rim*(1.0-open));
+		}
+
+	/* Each volcano tops out along a crest, not at a point: Haleakala's runs round the
+	   crater from Puu Ulaula, West Maui's north from Puu Kukui. Haleakala's rift
+	   zones reach south-west toward La Perouse and east toward Hana as ridges. */
+	MauiPt sh=mauiCm(-156.253,20.709),shEast=mauiCm(-156.135,20.714);
+	MauiPt sw=mauiCm(-156.592,20.872),swNorth=mauiCm(-156.566,20.945);
+	double rh=std::min({segmentDistance(x,y,sh,shEast),
+	                    mauiRift(x,y,sh,mauiCm(-156.420,20.612),0.55),
+	                    mauiRift(x,y,shEast,mauiCm(-156.012,20.748),0.55)});
+	double rw=segmentDistance(x,y,sw,swNorth);
+	double th=d/(d+rh),tw=d/(d+rw); // 1 on the crest, 0 at the shore
+
+	/* Haleakala: broad shield, gulches on the wet north-east side, summit crater and its two gaps. */
+	double ah=std::atan2(y-sh.y,x-sh.x);
+	double windward=smootherStep((0.45*std::cos(ah)+0.9*std::sin(ah)+0.2)/0.9);
+	double eh=6.6*std::pow(th,1.2);
+	eh*=1.0-(0.03+0.16*windward)*mauiGulch(x,y,sh,73)*4.0*th*(1.0-th);
+	eh*=1.0-0.28*mauiTrench(x,y,mauiCm(-156.165,20.722),mauiCm(-156.150,20.862),4.0*MAUI_SCALE); // Koolau Gap to Keanae
+	eh*=1.0-0.28*mauiTrench(x,y,mauiCm(-156.140,20.700),mauiCm(-156.128,20.642),3.5*MAUI_SCALE); // Kaupo Gap
+	MauiPt c=mauiCm(-156.190,20.713);
+	double q=std::hypot((x-c.x)/(5.5*MAUI_SCALE),(y-c.y)/(2.6*MAUI_SCALE));
+	eh-=0.8*(1.0-smootherStep(q)); // the crater, a broad shallow bowl
+
+	/* West Maui: older and lower, cut all round by deep valleys, Iao Valley the deepest. */
+	double ew=4.0*std::pow(tw,1.15);
+	ew*=1.0-0.25*mauiGulch(x,y,sw,79)*4.0*tw*(1.0-tw);
+	ew*=1.0-0.35*mauiTrench(x,y,mauiCm(-156.568,20.886),mauiCm(-156.500,20.889),3.0*MAUI_SCALE);
+
+	return std::max(eh,ew)+0.15*smootherStep(d/0.6); // max: the isthmus is the low saddle between them
+	}
+
+/* Lower v wherever it stands more than k*distance above another cell, measured along
+   paths of 16 directions (knight moves included, so cut cones stay round), repeating
+   the two raster passes until nothing changes. */
+static void mauiCutToSlope(std::vector<double>& v,int w,int h,double k)
+	{
+	static const int off[8][2]={{-1,0},{-1,-1},{0,-1},{1,-1},{-1,-2},{1,-2},{-2,-1},{2,-1}}; // already visited in raster order
+	double step[8];
+	for(int j=0;j<8;++j)
+		step[j]=k*std::hypot(off[j][0]*SX,off[j][1]*SY);
+	for(bool changed=true;changed;)
+		{
+		changed=false;
+		for(int dir=0;dir<2;++dir)
+			for(int i=0;i<w*h;++i)
+				{
+				int idx=dir==0?i:w*h-1-i,x=idx%w,y=idx/w,s=dir==0?1:-1;
+				double best=v[idx];
+				for(int j=0;j<8;++j)
+					{
+					int nx=x+s*off[j][0],ny=y+s*off[j][1];
+					if(nx>=0&&nx<w&&ny>=0&&ny<h)
+						best=std::min(best,v[size_t(ny)*w+nx]+step[j]);
+					}
+				if(best<v[idx]-1e-9)
+					{
+					v[idx]=best;
+					changed=true;
+					}
+				}
+		}
+	}
+
+static std::vector<double> buildMaui()
+	{
+	const int w=W,h=ACTIVE_H;
+	std::vector<double> land(size_t(w)*h),sea(size_t(w)*h);
+	for(int y=0;y<h;++y)
+		for(int x=0;x<w;++x)
+			{
+			double e=mauiRaw(depthPixelXToCm(x),depthPixelYToCm(y+ACTIVE_Y0));
+			land[size_t(y)*w+x]=std::max(e,0.0);
+			sea[size_t(y)*w+x]=-std::min(e,0.0); // as depth, so cutting it fills the sea floor
+			}
+
+	/* Dry sand slumps past its angle of repose: cut the land down and fill the sea floor
+	   up, each measured from the shore, so no slope is steeper than the limit. Slopes
+	   between the 16 path directions can run up to 2.75% steeper, hence the divisor. */
+	double k=std::tan(SAND_MAX_SLOPE_DEG*M_PI/180.0)/1.0275;
+	mauiCutToSlope(land,w,h,k);
+	mauiCutToSlope(sea,w,h,k);
+
+	/* Gaussian blur (sigma 3 px, about 0.6 cm) rounds cone tips and creases; an average of
+	   slope-limited terrain stays within the same limit. */
+	std::vector<double> e(size_t(w)*h),tmp(size_t(w)*h);
+	for(size_t i=0;i<e.size();++i)
+		e[i]=land[i]-sea[i];
+	double kern[19],ksum=0.0;
+	for(int i=-9;i<=9;++i)
+		ksum+=kern[i+9]=std::exp(-i*i/18.0);
+	for(int pass=0;pass<2;++pass)
+		{
+		for(int y=0;y<h;++y)
+			for(int x=0;x<w;++x)
+				{
+				double s=0.0;
+				for(int i=-9;i<=9;++i)
+					{
+					int xx=pass==0?std::max(0,std::min(w-1,x+i)):x,yy=pass==0?y:std::max(0,std::min(h-1,y+i));
+					s+=kern[i+9]*e[size_t(yy)*w+xx];
+					}
+				tmp[size_t(y)*w+x]=s/ksum;
+				}
+		e.swap(tmp);
+		}
+
+	/* Self-check: steepest slope inside the perimeter wall. */
+	double maxSlope=0.0,top=-1e9;
+	for(int y=1;y<h-1;++y)
+		for(int x=1;x<w-1;++x)
+			{
+			double xc=depthPixelXToCm(x),yc=depthPixelYToCm(y+ACTIVE_Y0);
+			if(std::min(BOX_W/2.0-std::fabs(xc),BOX_D/2.0-std::fabs(yc))<ISL_WALL_CREST+ISL_WALL_RAMP)
+				continue;
+			size_t i=size_t(y)*w+x;
+			double gx=(e[i+1]-e[i-1])/(2.0*SX),gy=(e[i+w]-e[i-w])/(2.0*SY);
+			maxSlope=std::max(maxSlope,std::atan(std::hypot(gx,gy))*180.0/M_PI);
+			top=std::max(top,e[i]);
+			}
+	fprintf(stderr,"maui: summit %.1f cm, steepest slope %.1f deg (dry sand limit %.0f)\n",top,maxSlope,SAND_MAX_SLOPE_DEG);
+	if(maxSlope>SAND_MAX_SLOPE_DEG+0.05)
+		{
+		fprintf(stderr,"maui: terrain steeper than dry sand can hold; not writing it\n");
+		exit(1);
+		}
+	return e;
+	}
+
+static double mauiElevation(int x,int y)
+	{
+	static std::vector<double> grid=buildMaui();
+	return std::max(grid[size_t(y-ACTIVE_Y0)*W+x],perimeterWall(depthPixelXToCm(x),depthPixelYToCm(y),-10.0));
 	}
 
 int main(int argc,char** argv)
 	{
 	int seconds=argc>=2?atoi(argv[1]):60;
 	const char* prefix=argc>=3?argv[2]:"tools/synth";
-	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), "deeppit" (EGG-5 test), or "natural" (three natural-looking islands)
+	const char* scene=argc>=4?argv[3]:"ramp"; // "ramp" (static slope), "abyss" (timed dig), "islands" (walled basin + 3 islands), "islandmorph" (3 islands morph into 2 over the whole stream), "volcano" (huge central caldera mountain in a sea moat), "crater" (EGG-1 Volcano test), "twinpeaks" (EGG-2 test), "flat" (EGG-4 test), "deeppit" (EGG-5 test), or "maui" (one island modelled on Maui; "natural" is an alias)
 	bool abyssScene=strcmp(scene,"abyss")==0;
 	bool islandsScene=strcmp(scene,"islands")==0;
 	bool islandMorphScene=strcmp(scene,"islandmorph")==0;
@@ -510,7 +706,7 @@ int main(int argc,char** argv)
 	bool twinPeaksScene=strcmp(scene,"twinpeaks")==0;
 	bool flatScene=strcmp(scene,"flat")==0;
 	bool deepPitScene=strcmp(scene,"deeppit")==0;
-	bool naturalScene=strcmp(scene,"natural")==0;
+	bool mauiScene=strcmp(scene,"maui")==0||strcmp(scene,"natural")==0;
 	const int fps=30;
 	const int ISLMORPH_REFRESH=4; // recompute the morphing terrain every N frames (the morph is slow)
 	const int nframes=seconds*fps;
@@ -579,7 +775,7 @@ int main(int argc,char** argv)
 				        :twinPeaksScene?twinPeaksElevation(x,y)
 				        :flatScene?flatElevation(x,y)
 				        :deepPitScene?deepPitElevation(x,y)
-				        :naturalScene?naturalElevation(x,y):hillElevation(x,y);
+				        :mauiScene?mauiElevation(x,y):hillElevation(x,y);
 				baseRaw[size_t(y)*W+x]=int((CAM_H-e)*10.0+0.5);
 				}
 			}

@@ -5,62 +5,35 @@ Physical arcade buttons wired to a DragonRise USB encoder (appears as
 
 ---
 
-## Step 1 — Discover button numbers
+## Step 1 — Map buttons (point and click)
 
-Plug in the DragonRise encoder, then run:
+Plug in the DragonRise encoder, then on the exhibit's desktop run:
 
 ```bash
 cd ~/src/arsandbox-shadertoy
-python3 bin/capture-buttons.py
+python3 bin/arcade-mapper.py
 ```
 
-Press each physical button one at a time. The script prints:
+1. Press a physical button. Its row lights green while held (a button that
+   does nothing yet gets a new row).
+2. Pick what it does from the list next to it, or `(does nothing)` to unmap it.
+3. Click **Save**.
 
-```
-BUTTON 3 pressed
-BUTTON 3 released
-```
+Save rewrites only the `buttons` section of `bin/arcade-map.json` (params,
+keys and steering are kept). A running `arcade-buttons.py` notices the change
+within a second, so you don't need to restart it. While you map, the old
+mapping still fires in the sandbox if the daemon is running.
 
-Note which physical button maps to which number.  Press **Ctrl-C** when done.
+The action list comes from `ACTIONS` in `bin/arcade-buttons.py`; a new
+action goes there and in `dispatch()` (the selftest checks they agree).
 
 ---
 
-## Step 2 — Edit arcade-map.json
+## Step 2 — Hand-editing (optional)
 
-The exhibit map is curated as:
-
-```json
-{
-  "buttons": {
-    "0": "next_world",
-    "1": "toy_cycle",
-    "2": "add_water",
-    "3": "drain_water",
-    "4": "ecosystem_cycle",
-    "5": "wave_burst",
-    "6": "color_cycle_toggle"
-  },
-  "params": {
-    "water_step": 0.5,
-    "drain_step": 2.0,
-    "cycle_min": 2.0,
-    "cycle_max": 30.0,
-    "cycle_step": 4.0,
-    "toy_list": ["Template", "ContourFlow", "HexCrystal", "WarpMarble", "OrbitTrap"],
-    "toy_opacity": 0.65,
-    "cycle_toggle_amount": 10,
-    "cycle_toggle_speed": 30,
-    "ecosystem_presets": [
-      {"name": "off", "sense": 0, "graze": 0, "feed": 0},
-      {"name": "predation", "sense": 1.5, "graze": 0.06, "feed": 0},
-      {"name": "aggressive", "sense": 3.0, "graze": 0.12, "feed": 0},
-      {"name": "mutualism", "sense": 1.0, "graze": 0.0, "feed": 0.01}
-    ]
-  }
-}
-```
-
-Each button number may only appear once as a key.
+`bin/capture-buttons.py` still prints raw `BUTTON n pressed` lines, and
+`bin/arcade-map.json` can be edited by hand. The daemon reloads its
+`buttons` section on save; changes to other sections need a restart.
 
 ---
 
@@ -183,6 +156,7 @@ journalctl --user -u arcade-buttons.service -f   # view logs
 
 ```bash
 python3 bin/arcade-buttons.py --selftest
+python3 bin/arcade-mapper.py --selftest
 ```
 
 Feeds synthetic events through the daemon with a mock sender and prints

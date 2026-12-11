@@ -1,9 +1,9 @@
 #!/bin/bash
 ###############################################################################
 # Run SARndbox off a fully SYNTHETIC Kinect stream — no physical Kinect, no
-# calibration. By default, renders the islands test scene: a +14cm perimeter
-# ridge, three +13cm islands with 20cm side runs, and a -10cm floor, as a
-# real 30fps stream. The control pipe is enabled so you can drive worlds / color
+# calibration. By default, renders one island modelled on Maui (West Maui and
+# Haleakala joined by a low isthmus, no slope steeper than dry sand holds) inside
+# a +14cm perimeter ridge, as a real 30fps stream. The control pipe is enabled so you can drive worlds / color
 # animations / fistbump via bin/*.sh scripts and pipe commands.
 # The synthetic box layout is passed via -slf, so the live calibration file
 # etc/BoxLayout.txt is never touched.
@@ -19,8 +19,8 @@
 #   SANDBOX_OUTPUT=VGA-1 output to pin SARndbox to when present; unset = VGA-1
 #
 # Examples:
-#   tools/run-synth.sh                 # 60s natural-islands stream (generated if missing), run
-#   tools/run-synth.sh regen 120       # regenerate a 120s natural-islands stream, then run
+#   tools/run-synth.sh                 # 60s Maui stream (generated if missing or older than the generator), run
+#   tools/run-synth.sh regen 120       # regenerate a 120s Maui stream, then run
 #   SYNTH_SCENE=abyss tools/run-synth.sh   # run the whale/squid abyss test stream
 #   SANDBOX_GPU=nvidia tools/run-synth.sh   # run on the NVIDIA GPU via PRIME
 ###############################################################################
@@ -33,12 +33,13 @@ REGEN=0
 if [ "${1:-}" = "regen" ]; then REGEN=1; shift; fi
 SECS="${1:-60}"; [ $# -ge 1 ] && shift || true
 
-# Scene selection: SYNTH_SCENE=natural (default: three natural-looking islands),
-# islands (the older uniform three), ramp, abyss, islandmorph, volcano,
+# Scene selection: SYNTH_SCENE=maui (default: one island modelled on Maui;
+# "natural" is an alias), islands (three identical islands), ramp, abyss, islandmorph, volcano,
 # or the easter-egg test scenes crater/twinpeaks/flat/deeppit (EGG-1/2/4/5;
 # EGG-3 Lagoon needs poured water -- use crater + the rain tool).
 # Each scene keeps its own stream files.
-SCENE="${SYNTH_SCENE:-natural}"
+SCENE="${SYNTH_SCENE:-maui}"
+[ "$SCENE" = "natural" ] && SCENE=maui
 if [ "$SCENE" = "ramp" ]; then PFX=tools/synth; else PFX="tools/synth-$SCENE"; fi
 
 # Rebuild the generator when its source is newer: an old binary silently falls back to the ramp scene for a scene it does not know.
@@ -48,7 +49,8 @@ if [ ! -x tools/synth-kinect ] || [ tools/synth-kinect.cpp -nt tools/synth-kinec
 		-L/usr/local/lib/x86_64-linux-gnu/Vrui-14.1 -lKinect -lVideo
 fi
 
-if [ ! -f "$PFX.depth" ] || [ ! -f "$PFX.color" ] || [ "$REGEN" = "1" ]; then
+# A stream older than the generator was made by an older scene: regenerate it.
+if [ ! -f "$PFX.depth" ] || [ ! -f "$PFX.color" ] || [ "$REGEN" = "1" ] || [ tools/synth-kinect -nt "$PFX.depth" ]; then
 	echo "Generating ${SECS}s synthetic stream ($PFX.color/.depth, scene=$SCENE)..."
 	tools/synth-kinect "$SECS" "$PFX" "$SCENE"
 fi

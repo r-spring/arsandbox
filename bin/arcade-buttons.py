@@ -122,6 +122,29 @@ class MockSender:
 # Defaults
 # ---------------------------------------------------------------------------
 
+# Every action dispatch() handles, with the wording arcade-mapper.py shows.
+# Add a new action here as well as in dispatch(); the selftest checks both agree.
+ACTIONS = {
+    "next_world":         "Next world",
+    "prev_world":         "Previous world",
+    "add_water":          "Rain water (while held)",
+    "add_water_gentle":   "Gentle rain (while held)",
+    "reduce_water":       "Lower water (while held)",
+    "drain_water":        "Drain water fast (while held)",
+    "wave_burst":         "Sonar wave burst",
+    "toy_next":           "Next shader overlay",
+    "toy_off":            "Shader overlay off",
+    "toy_cycle":          "Shader overlay: next, then off",
+    "color_cycle_toggle": "Colour cycling on/off",
+    "cycle_faster":       "Colour cycling faster",
+    "cycle_slower":       "Colour cycling slower, then off",
+    "ecosystem_cycle":    "Next slime/reaction ecosystem preset",
+    "reaction_cycle":     "Reaction layer: on, invert, reseed, off",
+    "physarum_preset":    "Next slime preset",
+    "crust_disturb":      "Set crust disturb threshold",
+    "reset":              "Reset world overlays",
+}
+
 DEFAULT_BUTTON_MAP = {
     0: "next_world",
     1: "toy_cycle",
@@ -199,8 +222,15 @@ RECONNECT_SETTLE = 1.0    # seconds after (re)connect during which all input is
 # ---------------------------------------------------------------------------
 
 class ArcadeDaemon:
-    def __init__(self, sender, button_map: dict, params: dict, steer: dict = None, key_map: dict = None):
+    def __init__(self, sender, button_map: dict, params: dict, steer: dict = None, key_map: dict = None,
+                 config_path: str = None):
         self._sender = sender
+        # Watched by maybe_reload() so arcade-mapper.py saves apply without a restart.
+        self._config_path = config_path
+        try:
+            self._config_mtime = os.stat(config_path).st_mtime_ns if config_path else None
+        except OSError:
+            self._config_mtime = None
         # button_map keys may be strings (from JSON) — normalise to int
         self._button_map: dict[int, str] = {int(k): v for k, v in button_map.items()}
         self._key_map: dict[str, str] = dict(key_map or DEFAULT_KEY_MAP)
@@ -359,6 +389,30 @@ class ArcadeDaemon:
             elif action == "add_water_gentle":
                 self._sender.send(f"addWaterGentle -{self._water_step_for(action)}")
         self._water_held.clear()
+
+    def maybe_reload(self):
+        """Pick up a changed "buttons" section of arcade-map.json (written by
+        arcade-mapper.py). A file that cannot be read keeps the current map."""
+        if not self._config_path:
+            return
+        try:
+            mtime = os.stat(self._config_path).st_mtime_ns
+        except OSError:
+            return
+        if mtime == self._config_mtime:
+            return
+        self._config_mtime = mtime
+        try:
+            with open(self._config_path) as f:
+                buttons = {int(k): v for k, v in json.load(f).get("buttons", {}).items()}
+        except (OSError, ValueError, AttributeError) as exc:
+            log.warning("%s changed but cannot be read (%s); keeping current buttons",
+                        self._config_path, exc)
+            return
+        if buttons != self._button_map:
+            self._release_all_water()  # held faucets belong to the old map
+            self._button_map = buttons
+            log.info("reloaded button map: %s", buttons)
 
     def _water_step_for(self, action: str):
         key = "drain_step" if action == "drain_water" else "water_step"
@@ -584,6 +638,7 @@ class ArcadeDaemon:
                 # Emit steering from the current stick position (keeps manual
                 # mode alive while the stick is held; silent when centered).
                 self.poll_steer(time.monotonic())
+                self.maybe_reload()
 
         except KeyboardInterrupt:
             log.info("interrupted, exiting")
@@ -1035,6 +1090,50 @@ def run_selftest():
     assert rc_mock.log == expected_rc, f"reaction_cycle dispatch fail: {rc_mock.log}"
     print("PASS  reaction_cycle → runs shared script per press")
 
+    # --- ACTIONS (the mapper's list) and dispatch() agree ---
+    unknown = []
+    real_warning = log.warning
+    log.warning = lambda msg, *a: (unknown.append(a[0]) if msg == "unknown action: %s"
+                                   else real_warning(msg, *a))
+    try:
+        for name in ACTIONS:
+            ArcadeDaemon(MockSender(), {}, params).dispatch(name, number=0, pressed=True)
+    finally:
+        log.warning = real_warning
+    assert not unknown, f"ACTIONS lists names dispatch() does not handle: {unknown}"
+    defaults = set(DEFAULT_BUTTON_MAP.values()) | set(DEFAULT_KEY_MAP.values())
+    assert defaults <= set(ACTIONS), f"defaults missing from ACTIONS: {defaults - set(ACTIONS)}"
+    print(f"PASS  all {len(ACTIONS)} ACTIONS dispatch; defaults all listed")
+
+    # --- live reload of a saved arcade-map.json ---
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = os.path.join(tmp, "arcade-map.json")
+
+        def write_cfg(text):
+            with open(cfg, "w") as f:
+                f.write(text)
+            # force a new mtime: two writes can land in one timestamp tick
+            t = os.stat(cfg).st_mtime_ns + 10**9 * (1 + len(text))
+            os.utime(cfg, ns=(t, t))
+
+        write_cfg(json.dumps({"buttons": {"3": "add_water"}}))
+        rl_mock = MockSender()
+        rl = ArcadeDaemon(rl_mock, {3: "add_water"}, params, config_path=cfg)
+        rl.maybe_reload()
+        assert rl._button_map == {3: "add_water"} and rl_mock.log == [], "unchanged file must not reload"
+        rl.dispatch("add_water", number=3, pressed=True)   # faucet held across the reload
+        rl_mock.log.clear()
+        write_cfg(json.dumps({"buttons": {"3": "next_world", "12": "wave_burst"}}))
+        rl.maybe_reload()
+        assert rl._button_map == {3: "next_world", 12: "wave_burst"}, f"reload fail: {rl._button_map}"
+        assert rl_mock.log == [f"addWater -{rl._water_step_for('add_water')}"], \
+            f"held faucet must be released on reload: {rl_mock.log}"
+        write_cfg("{half-written")
+        rl.maybe_reload()
+        assert rl._button_map == {3: "next_world", 12: "wave_burst"}, "bad file must keep current map"
+    print("PASS  changed arcade-map.json reloads; held water released; bad file ignored")
+
     # --- Summary ---
     print()
     if failures:
@@ -1074,7 +1173,8 @@ def main():
     bin_dir = os.path.dirname(os.path.abspath(__file__))
     button_map, params, steer, key_map = load_config(bin_dir)
     sender = Sender(bin_dir)
-    daemon = ArcadeDaemon(sender, button_map, params, steer, key_map)
+    daemon = ArcadeDaemon(sender, button_map, params, steer, key_map,
+                          config_path=os.path.join(bin_dir, "arcade-map.json"))
     if args.keyboard:
         daemon.run_keyboard()
     else:
